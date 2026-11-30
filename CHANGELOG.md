@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.3](https://github.com/mimi1vx/binscout/compare/v0.9.2...v0.9.3) - 2026-11-30
+
+### Other
+
+- *(deps)* bump the cargo-minor-patch group with 5 updates
+
 ## [0.9.2](https://github.com/mimi1vx/binscout/compare/v0.9.1...v0.9.2) - 2026-11-23
 
 ### Fixed
