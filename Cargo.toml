@@ -24,7 +24,7 @@ pdb = "0.8"
 petgraph = "0.8"
 powerpc = "0.4"
 rabbitizer = { version = "2.0.0-alpha.9", features = ["MIPS_IV"] }
-redb = "4.3"
+redb = "5.0"
 regex = "1"
 rmcp = { version = "3.5", features = ["transport-io"] }
 rvdasm = "0.4"
