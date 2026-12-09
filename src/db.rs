@@ -1075,116 +1075,72 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Discriminant of an [`XrefKind`](crate::analysis::XrefKind) for xref keys.
-///
-/// Order matches the kind's `Ord` (code, data, string, import,
-/// inferred-code) so key order equals the `(from, kind, to)` sort.
-fn xref_kind_code(kind: crate::analysis::XrefKind) -> u8 {
-    match kind {
-        crate::analysis::XrefKind::Code => 0,
-        crate::analysis::XrefKind::Data => 1,
-        crate::analysis::XrefKind::String => 2,
-        crate::analysis::XrefKind::Import => 3,
-        crate::analysis::XrefKind::InferredCode => 4,
+impl TryFrom<u8> for crate::analysis::XrefKind {
+    type Error = Error;
+
+    fn try_from(v: u8) -> Result<Self> {
+        match v {
+            0 => Ok(Self::Code),
+            1 => Ok(Self::Data),
+            2 => Ok(Self::String),
+            3 => Ok(Self::Import),
+            4 => Ok(Self::InferredCode),
+            _ => Err(Error::Storage(format!("decode row: bad xref kind {v}"))),
+        }
     }
 }
 
-/// Inverse of [`xref_kind_code`].
-fn decode_xref_kind(v: u8) -> Result<crate::analysis::XrefKind> {
-    match v {
-        0 => Ok(crate::analysis::XrefKind::Code),
-        1 => Ok(crate::analysis::XrefKind::Data),
-        2 => Ok(crate::analysis::XrefKind::String),
-        3 => Ok(crate::analysis::XrefKind::Import),
-        4 => Ok(crate::analysis::XrefKind::InferredCode),
-        _ => Err(Error::Storage(format!("decode row: bad xref kind {v}"))),
+impl TryFrom<u8> for crate::analysis::DiscoveryReason {
+    type Error = Error;
+
+    fn try_from(v: u8) -> Result<Self> {
+        match v {
+            0 => Ok(Self::Entry),
+            1 => Ok(Self::Export),
+            2 => Ok(Self::Symbol),
+            3 => Ok(Self::DirectCall),
+            4 => Ok(Self::Prologue),
+            5 => Ok(Self::User),
+            6 => Ok(Self::Pdata),
+            7 => Ok(Self::TlsCallback),
+            8 => Ok(Self::InitArray),
+            9 => Ok(Self::FunctionStarts),
+            10 => Ok(Self::Pointer),
+            11 => Ok(Self::Debug),
+            _ => Err(Error::Storage(format!("decode row: bad reason {v}"))),
+        }
     }
 }
 
-/// Discriminant of a [`DiscoveryReason`](crate::analysis::DiscoveryReason).
-fn reason_code(reason: crate::analysis::DiscoveryReason) -> u8 {
-    match reason {
-        crate::analysis::DiscoveryReason::Entry => 0,
-        crate::analysis::DiscoveryReason::Export => 1,
-        crate::analysis::DiscoveryReason::Symbol => 2,
-        crate::analysis::DiscoveryReason::DirectCall => 3,
-        crate::analysis::DiscoveryReason::Prologue => 4,
-        crate::analysis::DiscoveryReason::User => 5,
-        crate::analysis::DiscoveryReason::Pdata => 6,
-        crate::analysis::DiscoveryReason::TlsCallback => 7,
-        crate::analysis::DiscoveryReason::InitArray => 8,
-        crate::analysis::DiscoveryReason::FunctionStarts => 9,
-        crate::analysis::DiscoveryReason::Pointer => 10,
-        crate::analysis::DiscoveryReason::Debug => 11,
+impl TryFrom<u8> for crate::analysis::DiagnosticKind {
+    type Error = Error;
+
+    fn try_from(v: u8) -> Result<Self> {
+        match v {
+            0 => Ok(Self::UnresolvedIndirectJump),
+            1 => Ok(Self::UnresolvedIndirectCall),
+            2 => Ok(Self::DecodeFailure),
+            3 => Ok(Self::NoreturnCut),
+            _ => Err(Error::Storage(format!(
+                "decode row: bad diagnostic kind {v}"
+            ))),
+        }
     }
 }
 
-/// Inverse of [`reason_code`].
-fn decode_reason(v: u8) -> Result<crate::analysis::DiscoveryReason> {
-    match v {
-        0 => Ok(crate::analysis::DiscoveryReason::Entry),
-        1 => Ok(crate::analysis::DiscoveryReason::Export),
-        2 => Ok(crate::analysis::DiscoveryReason::Symbol),
-        3 => Ok(crate::analysis::DiscoveryReason::DirectCall),
-        4 => Ok(crate::analysis::DiscoveryReason::Prologue),
-        5 => Ok(crate::analysis::DiscoveryReason::User),
-        6 => Ok(crate::analysis::DiscoveryReason::Pdata),
-        7 => Ok(crate::analysis::DiscoveryReason::TlsCallback),
-        8 => Ok(crate::analysis::DiscoveryReason::InitArray),
-        9 => Ok(crate::analysis::DiscoveryReason::FunctionStarts),
-        10 => Ok(crate::analysis::DiscoveryReason::Pointer),
-        11 => Ok(crate::analysis::DiscoveryReason::Debug),
-        _ => Err(Error::Storage(format!("decode row: bad reason {v}"))),
-    }
-}
+impl TryFrom<u8> for crate::loader::strings::Encoding {
+    type Error = Error;
 
-/// Discriminant of a [`DiagnosticKind`](crate::analysis::DiagnosticKind)
-/// for diagnostics keys; order matches its `Ord` so key order equals the
-/// `(addr, kind)` sort.
-fn diagnostic_kind_code(kind: crate::analysis::DiagnosticKind) -> u8 {
-    match kind {
-        crate::analysis::DiagnosticKind::UnresolvedIndirectJump => 0,
-        crate::analysis::DiagnosticKind::UnresolvedIndirectCall => 1,
-        crate::analysis::DiagnosticKind::DecodeFailure => 2,
-        crate::analysis::DiagnosticKind::NoreturnCut => 3,
-    }
-}
-
-/// Inverse of [`diagnostic_kind_code`].
-fn decode_diagnostic_kind(v: u8) -> Result<crate::analysis::DiagnosticKind> {
-    match v {
-        0 => Ok(crate::analysis::DiagnosticKind::UnresolvedIndirectJump),
-        1 => Ok(crate::analysis::DiagnosticKind::UnresolvedIndirectCall),
-        2 => Ok(crate::analysis::DiagnosticKind::DecodeFailure),
-        3 => Ok(crate::analysis::DiagnosticKind::NoreturnCut),
-        _ => Err(Error::Storage(format!(
-            "decode row: bad diagnostic kind {v}"
-        ))),
-    }
-}
-
-/// Discriminant of a [`Encoding`](crate::loader::strings::Encoding).
-fn encoding_code(enc: crate::loader::strings::Encoding) -> u8 {
-    match enc {
-        crate::loader::strings::Encoding::Ascii => 0,
-        crate::loader::strings::Encoding::Utf16Le => 1,
-        crate::loader::strings::Encoding::Utf16Be => 2,
-        crate::loader::strings::Encoding::Utf8 => 3,
-        crate::loader::strings::Encoding::Utf16LeBmp => 4,
-        crate::loader::strings::Encoding::Base64 => 5,
-    }
-}
-
-/// Inverse of [`encoding_code`].
-fn decode_encoding(v: u8) -> Result<crate::loader::strings::Encoding> {
-    match v {
-        0 => Ok(crate::loader::strings::Encoding::Ascii),
-        1 => Ok(crate::loader::strings::Encoding::Utf16Le),
-        2 => Ok(crate::loader::strings::Encoding::Utf16Be),
-        3 => Ok(crate::loader::strings::Encoding::Utf8),
-        4 => Ok(crate::loader::strings::Encoding::Utf16LeBmp),
-        5 => Ok(crate::loader::strings::Encoding::Base64),
-        _ => Err(Error::Storage(format!("decode row: bad encoding {v}"))),
+    fn try_from(v: u8) -> Result<Self> {
+        match v {
+            0 => Ok(Self::Ascii),
+            1 => Ok(Self::Utf16Le),
+            2 => Ok(Self::Utf16Be),
+            3 => Ok(Self::Utf8),
+            4 => Ok(Self::Utf16LeBmp),
+            5 => Ok(Self::Base64),
+            _ => Err(Error::Storage(format!("decode row: bad encoding {v}"))),
+        }
     }
 }
 
@@ -1203,7 +1159,7 @@ fn encode_function(f: &crate::analysis::FunctionLayout) -> Vec<u8> {
     // Infallible: reasons stay in the single digits.
     w.u32(f.reasons.len() as u32);
     for &r in &f.reasons {
-        w.u8(reason_code(r));
+        w.u8(r as u8);
     }
     w.opt_str(f.arch.as_deref());
     let mut blocks: Vec<&crate::analysis::BlockLayout> = f.blocks.iter().collect();
@@ -1258,7 +1214,7 @@ fn decode_function(entry: u64, raw: &[u8]) -> Result<(crate::analysis::FunctionL
     let n_reasons = r.count(1)?;
     let mut reasons = Vec::with_capacity(n_reasons);
     for _ in 0..n_reasons {
-        reasons.push(decode_reason(r.u8()?)?);
+        reasons.push(crate::analysis::DiscoveryReason::try_from(r.u8()?)?);
     }
     let arch = r.opt_string()?;
     let n_blocks = r.count(8)?;
@@ -1340,7 +1296,7 @@ fn encode_string(h: &StringHit) -> Vec<u8> {
         }
         None => w.u8(0),
     }
-    w.u8(encoding_code(h.encoding));
+    w.u8(h.encoding as u8);
     w.str(&h.value);
     w.opt_str(h.section.as_deref());
     w.u8(u8::from(h.executable));
@@ -1352,7 +1308,7 @@ fn encode_string(h: &StringHit) -> Vec<u8> {
 fn decode_string(r: &mut Reader<'_>) -> Result<StringHit> {
     let offset = r.u32()? as usize;
     let vaddr = r.opt_u64()?;
-    let encoding = decode_encoding(r.u8()?)?;
+    let encoding = crate::loader::strings::Encoding::try_from(r.u8()?)?;
     let value = r.str()?.to_string();
     let section = r.opt_string()?;
     let executable = match r.u8()? {
@@ -1841,7 +1797,7 @@ pub fn save(
             w.u32(group.len() as u32);
             for x in group {
                 w.u64(x.from);
-                w.u8(xref_kind_code(x.kind));
+                w.u8(x.kind as u8);
                 w.u64(x.to);
             }
             t.insert(chunk as u64, w.finish())
@@ -1891,7 +1847,7 @@ pub fn save(
             .open_table(DIAGNOSTICS)
             .map_err(|e| Error::Storage(format!("open diagnostics: {e}")))?;
         for d in &analysis.diagnostics.records {
-            t.insert((d.addr, diagnostic_kind_code(d.kind)), ())
+            t.insert((d.addr, d.kind as u8), ())
                 .map_err(|e| Error::Storage(format!("write diagnostics: {e}")))?;
         }
     }
@@ -2052,7 +2008,7 @@ fn read_snapshot_parts(rtxn: &redb::ReadTransaction) -> Result<SnapshotParts> {
                     return Err(Error::Limit("snapshot xrefs exceed cap".to_string()));
                 }
                 let from = r.u64()?;
-                let kind = decode_xref_kind(r.u8()?)?;
+                let kind = crate::analysis::XrefKind::try_from(r.u8()?)?;
                 let to = r.u64()?;
                 xrefs.push(Xref { from, to, kind });
             }
@@ -2114,7 +2070,7 @@ fn read_diagnostics(rtxn: &redb::ReadTransaction) -> Result<Vec<crate::analysis:
         }
         diagnostics.push(crate::analysis::Diagnostic {
             addr,
-            kind: decode_diagnostic_kind(kind)?,
+            kind: crate::analysis::DiagnosticKind::try_from(kind)?,
         });
     }
     diagnostics.sort_unstable();
@@ -2602,10 +2558,17 @@ mod tests {
             );
         }
         for v in [255u8, 12] {
-            assert!(decode_xref_kind(v).is_err());
-            assert!(decode_diagnostic_kind(v).is_err());
-            assert!(decode_reason(v).is_err());
-            assert!(decode_encoding(v).is_err());
+            for err in [
+                crate::analysis::XrefKind::try_from(v).unwrap_err(),
+                crate::analysis::DiagnosticKind::try_from(v).unwrap_err(),
+                crate::analysis::DiscoveryReason::try_from(v).unwrap_err(),
+                crate::loader::strings::Encoding::try_from(v).unwrap_err(),
+            ] {
+                assert!(
+                    err.to_string().contains("decode row"),
+                    "unexpected: {err:?}"
+                );
+            }
         }
         // Truncations and trailing bytes fail.
         let good = encode_function(&sample_layout());
