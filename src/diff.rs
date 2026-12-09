@@ -1,7 +1,7 @@
 //! Bindiff-lite: function-level diff between two binaries, plus
 //! per-function block/instruction detail.
 //!
-//! Opens two [`crate::Project`]s read-only and matches their
+//! Takes two read-only [`crate::query::Query`]s and matches their
 //! functions by content, never by address: two builds of one fixture may
 //! shift every entry, so entry equality proves nothing. Each function gets
 //! a fingerprint of its raw bytes, its normalized IR, and its xref shape;
@@ -71,7 +71,7 @@ use crate::analysis::{BasicBlock, Function};
 use crate::disasm::{Arch, Insn};
 use crate::error::{Error, Result};
 use crate::ir::IrOp;
-use crate::{Project, addr_hex};
+use crate::{addr_hex, query::Query};
 
 /// Minimum IR-op multiset Jaccard similarity for a fuzzy `changed` pair.
 ///
@@ -550,9 +550,9 @@ fn xref_shape(froms: &[u64], tos: &[u64], range: Option<(u64, u64)>) -> (usize, 
     (out, inn)
 }
 
-/// Fingerprint every function in one project, ordered by entry.
-fn fingerprints(project: &Project) -> Vec<Fingerprint> {
-    let analysis = project.analysis();
+/// Fingerprint every function in one query view, ordered by entry.
+fn fingerprints(query: &Query<'_>) -> Vec<Fingerprint> {
+    let analysis = query.analysis();
     let froms: Vec<u64> = analysis.xrefs.iter().map(|x| x.from).collect();
     let mut tos: Vec<u64> = analysis.xrefs.iter().map(|x| x.to).collect();
     tos.sort_unstable();
@@ -614,7 +614,7 @@ fn take_live(queue: &mut VecDeque<usize>, used: &[bool]) -> Option<usize> {
 /// `offset` 0 and a full-page limit; `transfer` is always null here (see
 /// [`transfer_renames`]).
 #[must_use]
-pub fn diff_projects(a: &Project, b: &Project) -> DiffReport {
+pub fn diff_projects(a: &Query<'_>, b: &Query<'_>) -> DiffReport {
     diff_projects_page(a, b, 0, crate::protocol::MAX_ROWS)
 }
 
@@ -626,7 +626,7 @@ pub fn diff_projects(a: &Project, b: &Project) -> DiffReport {
 /// of losing rows to the cap. `limit` clips to the shared [`crate::protocol::MAX_ROWS`] budget.
 /// `transfer` is always null here (see [`transfer_renames`]).
 #[must_use]
-pub fn diff_projects_page(a: &Project, b: &Project, offset: usize, limit: usize) -> DiffReport {
+pub fn diff_projects_page(a: &Query<'_>, b: &Query<'_>, offset: usize, limit: usize) -> DiffReport {
     let fa = fingerprints(a);
     let fb = fingerprints(b);
     let full = match_all(a, b, &fa, &fb);
@@ -734,7 +734,7 @@ struct FullMatch {
 /// Returns index pairs into `fa`/`fb`; callers derive rows, used sets, and
 /// pages from these. Passes 1-4 mirror the module docs; pass 5 propagates
 /// from every matched pair (identical and changed alike).
-fn match_all(a: &Project, b: &Project, fa: &[Fingerprint], fb: &[Fingerprint]) -> FullMatch {
+fn match_all(a: &Query<'_>, b: &Query<'_>, fa: &[Fingerprint], fb: &[Fingerprint]) -> FullMatch {
     let mut used_b = vec![false; fb.len()];
     let mut identical: Vec<(usize, usize)> = Vec::new();
     let mut changed: Vec<(usize, usize, MatchReason, Option<f64>)> = Vec::new();
@@ -939,8 +939,8 @@ fn match_all(a: &Project, b: &Project, fa: &[Fingerprint], fb: &[Fingerprint]) -
 /// [`Error::Storage`] when side B cannot be re-read for its digest,
 /// [`Error::Limit`] past rename or document budgets.
 pub fn transfer_renames(
-    a: &Project,
-    b: &Project,
+    a: &Query<'_>,
+    b: &Query<'_>,
 ) -> Result<crate::annotations::AnnotationDocument> {
     let fa = fingerprints(a);
     let fb = fingerprints(b);
@@ -966,7 +966,13 @@ pub fn transfer_renames(
             });
         }
     }
-    b.transfer_document(rows)
+    crate::annotations::transfer_document(
+        rows,
+        &|addr| b.analysis().functions.contains_key(&addr),
+        b.ensure_sha256()?,
+        b.size(),
+        b.mapping(),
+    )
 }
 
 /// Block- and instruction-level delta between two functions.
@@ -981,7 +987,7 @@ pub fn transfer_renames(
 ///
 /// # Errors
 /// [`Error::NotFound`] when either address lies in no function.
-pub fn diff_func(a: &Project, addr_a: u64, b: &Project, addr_b: u64) -> Result<FuncDiffReport> {
+pub fn diff_func(a: &Query<'_>, addr_a: u64, b: &Query<'_>, addr_b: u64) -> Result<FuncDiffReport> {
     let entry_a = a
         .analysis()
         .containing_function(addr_a)
@@ -1328,10 +1334,10 @@ fn block_edits(
 }
 
 /// One-sided row for an unmatched fingerprint.
-fn func_row(project: &Project, f: &Fingerprint) -> FuncRow {
+fn func_row(query: &Query<'_>, f: &Fingerprint) -> FuncRow {
     FuncRow {
         entry: f.entry,
-        name: project.function_name(f.entry),
+        name: query.function_name(f.entry),
         bytes_hash: f.bytes_hash.clone(),
         ir_hash: f.ir_hash.clone(),
         blocks: f.blocks,

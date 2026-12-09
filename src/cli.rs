@@ -1754,9 +1754,9 @@ fn bindiff(
     }
     let a = binscout::open_mapped(binary_a, db_a, raw, fat_arch, debug)?;
     let b = binscout::open_mapped(binary_b, db_b, raw, fat_arch, debug)?;
-    let mut report = binscout::diff::diff_projects_page(&a, &b, offset, limit);
+    let mut report = binscout::diff::diff_projects_page(&a.query(), &b.query(), offset, limit);
     if transfer_renames {
-        report.transfer = Some(binscout::diff::transfer_renames(&a, &b)?);
+        report.transfer = Some(binscout::diff::transfer_renames(&a.query(), &b.query())?);
     }
     Ok(serde_json::to_value(report).expect("diff report serializes"))
 }
@@ -1790,9 +1790,9 @@ fn diff_func(
     let a = binscout::open_mapped(binary_a, db_a, raw, fat_arch, debug)?;
     let b = binscout::open_mapped(binary_b, db_b, raw, fat_arch, debug)?;
     let report = binscout::diff::diff_func(
-        &a,
+        &a.query(),
         binscout::parse_addr(addr_a)?,
-        &b,
+        &b.query(),
         binscout::parse_addr(addr_b)?,
     )?;
     Ok(serde_json::to_value(report).expect("func diff report serializes"))

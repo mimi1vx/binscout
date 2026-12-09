@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::addr_pair;
 use crate::analysis::{
-    BlockSummary, DiagnosticKind, DiagnosticRow, StringsFilter, Xref, XrefKind, diagnostic_detail,
-    import_index, import_slots,
+    Analysis, BlockSummary, DiagnosticKind, DiagnosticRow, StringsFilter, Xref, XrefKind,
+    diagnostic_detail, import_index, import_slots,
 };
 use crate::db::Annotation;
 use crate::db::ProjectInfo;
@@ -1089,6 +1089,60 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
 }
 
 impl Query<'_, Snapshot> {
+    /// Borrow the cached analysis backing every analysis-level query.
+    ///
+    /// [`crate::diff`] pairs whole analyses through this; transports use
+    /// the serialized rows instead.
+    #[must_use]
+    pub fn analysis(&self) -> &Analysis {
+        self.source.analysis()
+    }
+
+    /// Path of the analyzed binary.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        self.source.path()
+    }
+
+    /// Parsed binary headers, segments, and symbols.
+    #[must_use]
+    pub fn binary(&self) -> &LoadedBinary {
+        self.source.binary()
+    }
+
+    /// All annotations keyed by address.
+    #[must_use]
+    pub fn annotations(&self) -> &BTreeMap<u64, Annotation> {
+        self.source.annotations()
+    }
+
+    /// Rename-resolved display name of a known function entry, if any.
+    #[must_use]
+    pub fn function_name(&self, entry: u64) -> Option<String> {
+        self.source.function_name(entry)
+    }
+
+    /// Hex SHA-256 of the binary bytes, computing it on first use.
+    ///
+    /// # Errors
+    /// [`Error::Storage`] when the binary cannot be re-read or no longer
+    /// matches the opened identity.
+    pub fn ensure_sha256(&self) -> Result<&str> {
+        self.source.ensure_sha256()
+    }
+
+    /// Binary size in bytes the analysis was taken over.
+    #[must_use]
+    pub fn size(&self) -> u64 {
+        self.source.size()
+    }
+
+    /// Loader mapping this source was opened with.
+    #[must_use]
+    pub fn mapping(&self) -> &db::StoredMapping {
+        self.source.mapping()
+    }
+
     /// Seed row at `addr` as JSON (`mode`/`excluded`, with `addr` twins).
     ///
     /// Absent rows report `mode: null, excluded: false`, mirroring
