@@ -113,6 +113,19 @@ pub fn open_test_project(dir: &Path, name: &str) -> binscout::Project {
     binscout::Project::open_with_db(&bin, &db).expect("fixture must open")
 }
 
+/// `nop` x 1500, then `jmp +0` x 1200 (each targeting the next), then
+/// `ret`: one function with 1201 blocks / 2701 instructions, past the
+/// 1024-row page cap. Mirrors `tests/function_pages.rs`.
+#[must_use]
+pub fn big_blob() -> Vec<u8> {
+    let mut b = vec![0x90u8; 1500];
+    for _ in 0..1200 {
+        b.extend([0xEB, 0x00]);
+    }
+    b.push(0xC3);
+    b
+}
+
 /// Ground-truth scan for X2/A4: virtual addresses in `code` (loaded at
 /// `code_base`) holding a 4-byte little-endian occurrence of `target`.
 /// Counts absolute `imm32` data refs like the two `push`es of

@@ -8,7 +8,9 @@ use std::process::Command;
 
 use serde_json::Value;
 
-use common::{binscout_bin, cleanup, minimal_elf, temp_db, tmpdir, write_bin, write_fixture};
+use common::{
+    big_blob, binscout_bin, cleanup, minimal_elf, temp_db, tmpdir, write_bin, write_fixture,
+};
 
 /// Run the CLI; assert stdout is one valid JSON value. Returns exit success
 /// plus the parsed document.
@@ -1001,18 +1003,6 @@ fn diagnostics_reads_do_not_write_sidecars() {
     assert_eq!(v["total"], 3);
     assert!(!db.exists(), "diagnostics reads never create the sidecar");
     cleanup(&dir);
-}
-
-/// `nop` x 1500, then `jmp +0` x 1200 (each targeting the next), then
-/// `ret`: one function with 1201 blocks / 2701 instructions, past the
-/// 1024-row page cap. Mirrors `tests/function_pages.rs`.
-fn big_blob() -> Vec<u8> {
-    let mut b = vec![0x90u8; 1500];
-    for _ in 0..1200 {
-        b.extend([0xEB, 0x00]);
-    }
-    b.push(0xC3);
-    b
 }
 
 /// Raw stdout bytes of one CLI invocation (validates the byte-size side
