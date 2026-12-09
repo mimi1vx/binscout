@@ -332,8 +332,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use crate::disasm::{
-    Arch, Insn, Operand, resolve_adrp_pair, resolve_auipc_pair, resolve_mips_pair,
-    resolve_movw_pair,
+    ARM_CBRANCH, ARM_CONDS, ARM_RETURN, ARM32_STORE, Arch, ControlFlow, Insn, MIPS_CALL,
+    MIPS_CBRANCH, Operand, PPC_CBRANCH_BASES, RISCV_CALL, RISCV_CBRANCH, X86_CALL, X86_JCC,
+    X86_RETURN, control_flow, is_arm_call, is_arm_cbranch, is_arm_return, is_arm32_ldm,
+    is_arm32_store, is_mips_cbranch, is_riscv_cbranch, is_riscv_jump, is_x86_call, is_x86_jcc,
+    is_x86_return, mips_is_uncond_branch, ppc_is_branch, ppc_is_call, ppc_is_cbranch, ppc_is_ret,
+    resolve_adrp_pair, resolve_auipc_pair, resolve_mips_pair, resolve_movw_pair,
 };
 
 pub use crate::disasm::{Operand as IrOperand, stack_slot};
@@ -586,137 +590,6 @@ pub fn lift_range(arch: Arch, insns: &[Insn]) -> Vec<IrInsn> {
         out.extend(rows);
     }
     out
-}
-
-/// Control-flow effect of one instruction, without lifting.
-///
-/// Returns the control operation plus its direct target for branches,
-/// calls, and returns, or `None` when the instruction falls through
-/// (lifts to anything but [`IrOp::Branch`]/[`IrOp::CBranch`]/
-/// [`IrOp::Call`]/[`IrOp::Return`], including unmapped mnemonics).
-/// Same outcome as `lift(arch, insn).first()` restricted to the control
-/// ops, with no allocation: only the small control-flow tables are
-/// consulted, never the full data-movement/ALU tables, and no operand
-/// strings are cloned. Hot walker paths call this instead of [`lift`].
-#[must_use]
-pub fn control_op(arch: Arch, insn: &Insn) -> Option<(IrOp, Option<u64>)> {
-    match arch {
-        Arch::X86_64 | Arch::X86_32 => {
-            let mnem = insn.mnem.as_str();
-            if mnem == "jmp" {
-                Some((IrOp::Branch, insn.branch_target))
-            } else if is_x86_jcc(mnem) {
-                Some((IrOp::CBranch, insn.branch_target))
-            } else if is_x86_call(mnem) {
-                Some((IrOp::Call, insn.branch_target))
-            } else if is_x86_return(mnem) {
-                Some((IrOp::Return, None))
-            } else {
-                None
-            }
-        }
-        Arch::Aarch64 => {
-            let mnem = insn.mnem.as_str();
-            if matches!(mnem, "b" | "br" | "braa" | "brab" | "braaz" | "brabz") {
-                Some((IrOp::Branch, insn.branch_target))
-            } else if is_arm_cbranch(mnem) {
-                Some((IrOp::CBranch, insn.branch_target))
-            } else if matches!(mnem, "bl" | "blr" | "blraa" | "blrab" | "blraaz" | "blrabz") {
-                Some((IrOp::Call, insn.branch_target))
-            } else if is_arm_call(mnem) {
-                Some((IrOp::Call, None))
-            } else if is_arm_return(mnem) {
-                Some((IrOp::Return, None))
-            } else {
-                None
-            }
-        }
-        Arch::Arm32 | Arch::Thumb => {
-            let (base, cond) = split_arm_mnem(&insn.mnem);
-            // Same guards and outcomes as `lift_arm32`'s `pc`-write rule.
-            if !is_arm32_store(base)
-                && !is_arm32_branch(base)
-                && !is_arm32_ldm(base)
-                && arm32_dest_is_pc(insn)
-            {
-                if base == "mov" && !cond {
-                    return Some((IrOp::Return, None));
-                } else if cond {
-                    return Some((IrOp::CBranch, None));
-                } else {
-                    return Some((IrOp::Branch, insn.branch_target));
-                }
-            }
-            if is_arm32_ldm(base) && ops_contain_pc(insn) {
-                if cond {
-                    return Some((IrOp::CBranch, None));
-                } else {
-                    return Some((IrOp::Return, None));
-                }
-            }
-            match base {
-                "b" if cond => Some((IrOp::CBranch, insn.branch_target)),
-                "b" => Some((IrOp::Branch, insn.branch_target)),
-                "bl" | "blx" => Some((IrOp::Call, insn.branch_target)),
-                "bx" if !cond && insn.ops.as_slice() == ["lr"] => Some((IrOp::Return, None)),
-                "bx" if cond => Some((IrOp::CBranch, None)),
-                "bx" => Some((IrOp::Branch, insn.branch_target)),
-                "cbz" | "cbnz" => Some((IrOp::CBranch, insn.branch_target)),
-                "tbb" | "tbh" => Some((IrOp::Branch, None)),
-                _ if is_arm32_call(base) => Some((IrOp::Call, None)),
-                _ => None,
-            }
-        }
-        Arch::Riscv32 | Arch::Riscv64 => {
-            let mnem = insn.mnem.as_str();
-            // Same guards and outcomes as `lift_riscv`'s jump arms.
-            if riscv_is_ret(mnem, insn) || mnem == "ret" {
-                Some((IrOp::Return, None))
-            } else if is_riscv_cbranch(mnem) {
-                Some((IrOp::CBranch, insn.branch_target))
-            } else if is_riscv_call(mnem, insn) {
-                Some((IrOp::Call, insn.branch_target))
-            } else if is_riscv_jump(mnem) {
-                Some((IrOp::Branch, insn.branch_target))
-            } else {
-                None
-            }
-        }
-        Arch::Mips32 => {
-            let mnem = insn.mnem.as_str();
-            // Same guards and outcomes as `lift_mips`'s jump arms; the
-            // zero-zero `beq` reads as unconditional before the CBranch
-            // table claims it.
-            if mips_is_ret(mnem, insn) {
-                Some((IrOp::Return, None))
-            } else if mips_is_uncond_branch(mnem, insn) {
-                Some((IrOp::Branch, insn.branch_target))
-            } else if is_mips_cbranch(mnem) {
-                Some((IrOp::CBranch, insn.branch_target))
-            } else if is_mips_call(mnem, insn) {
-                Some((IrOp::Call, insn.branch_target))
-            } else if is_mips_jump(mnem, insn) {
-                Some((IrOp::Branch, insn.branch_target))
-            } else {
-                None
-            }
-        }
-        Arch::Ppc32 | Arch::Ppc64 => {
-            let mnem = insn.mnem.as_str();
-            // Same guards and outcomes as `lift_ppc`'s control arms.
-            if ppc_is_ret(mnem) {
-                Some((IrOp::Return, None))
-            } else if ppc_is_branch(mnem) {
-                Some((IrOp::Branch, insn.branch_target))
-            } else if ppc_is_cbranch(mnem) {
-                Some((IrOp::CBranch, insn.branch_target))
-            } else if ppc_is_call(mnem) {
-                Some((IrOp::Call, insn.branch_target))
-            } else {
-                None
-            }
-        }
-    }
 }
 
 /// Whether `mnem` has a lift mapping for `arch`.
@@ -1559,6 +1432,9 @@ pub fn coverage(arch: Arch) -> Coverage {
 /// [`lift`], which owns the arch context.
 #[must_use]
 pub fn lift_x86(insn: &Insn) -> Vec<IrInsn> {
+    if let Some(cf) = control_flow(Arch::X86_64, insn) {
+        return control_rows(insn, cf);
+    }
     let mnem = insn.mnem.as_str();
     // Read-modify-write with a single operand reads as well as writes.
     let alu_out_in = |insn: &Insn| -> (Vec<String>, Vec<String>) {
@@ -1618,15 +1494,6 @@ pub fn lift_x86(insn: &Insn) -> Vec<IrInsn> {
             (IrOp::Shr, inputs, outputs, None)
         }
         s if is_x86_cmp(s) => (IrOp::Cmp, insn.ops.clone(), Vec::new(), None),
-        "jmp" => direct_or_indirect(insn, IrOp::Branch),
-        s if is_x86_jcc(s) => (
-            IrOp::CBranch,
-            insn.ops.clone(),
-            Vec::new(),
-            insn.branch_target,
-        ),
-        s if is_x86_call(s) => direct_or_indirect(insn, IrOp::Call),
-        s if is_x86_return(s) => (IrOp::Return, Vec::new(), Vec::new(), None),
         s if is_x86_nop(s) => (IrOp::Nop, Vec::new(), Vec::new(), None),
         _ => return unlifted(insn),
     };
@@ -1649,20 +1516,11 @@ pub fn lift_x86(insn: &Insn) -> Vec<IrInsn> {
 /// Lift one AArch64 instruction.
 #[must_use]
 pub fn lift_aarch64(insn: &Insn) -> Vec<IrInsn> {
-    lift_aarch64_with_prev(insn, None)
-}
-
-/// Lift one AArch64 instruction with its immediate predecessor, if any.
-///
-/// When `prev` ends where `insn` begins and the two form an
-/// adrp+add/ldr pair resolving to a final address, the second row's
-/// `target` carries that address; otherwise the row is identical to
-/// [`lift_aarch64`]. Nonadjacent or unresolvable pairs keep current
-/// behavior exactly.
-#[must_use]
-pub fn lift_aarch64_with_prev(insn: &Insn, prev: Option<&Insn>) -> Vec<IrInsn> {
+    if let Some(cf) = control_flow(Arch::Aarch64, insn) {
+        return control_rows(insn, cf);
+    }
     let mnem = insn.mnem.as_str();
-    let (op, inputs, outputs, mut target) = match mnem {
+    let (op, inputs, outputs, target) = match mnem {
         s if is_arm_copy(s) => first_out_rest_in(insn, IrOp::Copy),
         s if is_arm_load(s) => first_out_rest_in(insn, IrOp::Load),
         s if is_arm_store(s) => (IrOp::Store, insn.ops.clone(), Vec::new(), None),
@@ -1676,28 +1534,9 @@ pub fn lift_aarch64_with_prev(insn: &Insn, prev: Option<&Insn>) -> Vec<IrInsn> {
         s if is_arm_alu(s, IrOp::Shl) => first_out_rest_in(insn, IrOp::Shl),
         s if is_arm_alu(s, IrOp::Shr) => first_out_rest_in(insn, IrOp::Shr),
         s if ARM_CMP.contains(&s) => (IrOp::Cmp, insn.ops.clone(), Vec::new(), None),
-        "b" | "br" | "braa" | "brab" | "braaz" | "brabz" => direct_or_indirect(insn, IrOp::Branch),
-        s if is_arm_cbranch(s) => (
-            IrOp::CBranch,
-            insn.ops.clone(),
-            Vec::new(),
-            insn.branch_target,
-        ),
-        "bl" | "blr" | "blraa" | "blrab" | "blraaz" | "blrabz" => {
-            direct_or_indirect(insn, IrOp::Call)
-        }
-        s if is_arm_call(s) => (IrOp::Call, insn.ops.clone(), Vec::new(), None),
-        s if is_arm_return(s) => (IrOp::Return, Vec::new(), Vec::new(), None),
         s if is_arm_nop(s) => (IrOp::Nop, Vec::new(), Vec::new(), None),
         _ => return unlifted(insn),
     };
-    if target.is_none()
-        && let Some(first) = prev
-        && first.addr.wrapping_add(u64::from(first.size)) == insn.addr
-        && let Some(resolved) = resolve_adrp_pair(first, insn)
-    {
-        target = Some(resolved);
-    }
     let sets_flags = matches!(op, IrOp::Add | IrOp::Sub | IrOp::Cmp) && arm_sets_flags(mnem);
     vec![IrInsn {
         addr: insn.addr,
@@ -1714,6 +1553,27 @@ pub fn lift_aarch64_with_prev(insn: &Insn, prev: Option<&Insn>) -> Vec<IrInsn> {
     }]
 }
 
+/// Lift one AArch64 instruction with its immediate predecessor, if any.
+///
+/// When `prev` ends where `insn` begins and the two form an
+/// adrp+add/ldr pair resolving to a final address, the second row's
+/// `target` carries that address; otherwise the row is identical to
+/// [`lift_aarch64`]. Nonadjacent or unresolvable pairs keep current
+/// behavior exactly.
+#[must_use]
+pub fn lift_aarch64_with_prev(insn: &Insn, prev: Option<&Insn>) -> Vec<IrInsn> {
+    let mut rows = lift_aarch64(insn);
+    if let [row] = rows.as_mut_slice()
+        && row.target.is_none()
+        && let Some(first) = prev
+        && first.addr.wrapping_add(u64::from(first.size)) == insn.addr
+        && let Some(resolved) = resolve_adrp_pair(first, insn)
+    {
+        row.target = Some(resolved);
+    }
+    rows
+}
+
 /// Lift one RISC-V (32- or 64-bit) instruction.
 ///
 /// Mode-agnostic by design (one table for both XLENs): RISC-V has no
@@ -1723,20 +1583,11 @@ pub fn lift_aarch64_with_prev(insn: &Insn, prev: Option<&Insn>) -> Vec<IrInsn> {
 /// lift as `Call`, `ra`-into-`x0` forms as `Return`, the rest as `Branch`.
 #[must_use]
 pub fn lift_riscv(insn: &Insn) -> Vec<IrInsn> {
-    lift_riscv_with_prev(insn, None)
-}
-
-/// Lift one RISC-V instruction with its immediate predecessor, if any.
-///
-/// When `prev` ends where `insn` begins and the two form an
-/// `auipc`+`addi`/`addiw`/`lw`/`ld`/`sw` pair resolving to a final
-/// address, the second row's `target` carries that address; otherwise the
-/// row is identical to [`lift_riscv`]. Nonadjacent or unresolvable pairs
-/// keep current behavior exactly.
-#[must_use]
-pub fn lift_riscv_with_prev(insn: &Insn, prev: Option<&Insn>) -> Vec<IrInsn> {
+    if let Some(cf) = control_flow(Arch::Riscv64, insn) {
+        return control_rows(insn, cf);
+    }
     let mnem = insn.mnem.as_str();
-    let (op, inputs, outputs, mut target) = match mnem {
+    let (op, inputs, outputs, target) = match mnem {
         s if is_riscv_copy(s) => first_out_rest_in(insn, IrOp::Copy),
         s if is_riscv_load(s) => first_out_rest_in(insn, IrOp::Load),
         s if is_riscv_store(s) => (IrOp::Store, insn.ops.clone(), Vec::new(), None),
@@ -1750,26 +1601,9 @@ pub fn lift_riscv_with_prev(insn: &Insn, prev: Option<&Insn>) -> Vec<IrInsn> {
         s if is_riscv_alu(s, IrOp::Shl) => first_out_rest_in(insn, IrOp::Shl),
         s if is_riscv_alu(s, IrOp::Shr) => first_out_rest_in(insn, IrOp::Shr),
         s if is_riscv_cmp(s) => (IrOp::Cmp, insn.ops.clone(), Vec::new(), None),
-        s if riscv_is_ret(s, insn) => (IrOp::Return, Vec::new(), Vec::new(), None),
-        "c.j" => direct_or_indirect(insn, IrOp::Branch),
-        s if is_riscv_cbranch(s) => (
-            IrOp::CBranch,
-            insn.ops.clone(),
-            Vec::new(),
-            insn.branch_target,
-        ),
-        s if is_riscv_call(s, insn) => direct_or_indirect(insn, IrOp::Call),
-        s if is_riscv_jump(s) => direct_or_indirect(insn, IrOp::Branch),
         s if is_riscv_nop(s) => (IrOp::Nop, Vec::new(), Vec::new(), None),
         _ => return unlifted(insn),
     };
-    if target.is_none()
-        && let Some(first) = prev
-        && first.addr.wrapping_add(u64::from(first.size)) == insn.addr
-        && let Some(resolved) = resolve_auipc_pair(first, insn)
-    {
-        target = Some(resolved);
-    }
     vec![IrInsn {
         addr: insn.addr,
         op,
@@ -1785,6 +1619,27 @@ pub fn lift_riscv_with_prev(insn: &Insn, prev: Option<&Insn>) -> Vec<IrInsn> {
     }]
 }
 
+/// Lift one RISC-V instruction with its immediate predecessor, if any.
+///
+/// When `prev` ends where `insn` begins and the two form an
+/// `auipc`+`addi`/`addiw`/`lw`/`ld`/`sw` pair resolving to a final
+/// address, the second row's `target` carries that address; otherwise the
+/// row is identical to [`lift_riscv`]. Nonadjacent or unresolvable pairs
+/// keep current behavior exactly.
+#[must_use]
+pub fn lift_riscv_with_prev(insn: &Insn, prev: Option<&Insn>) -> Vec<IrInsn> {
+    let mut rows = lift_riscv(insn);
+    if let [row] = rows.as_mut_slice()
+        && row.target.is_none()
+        && let Some(first) = prev
+        && first.addr.wrapping_add(u64::from(first.size)) == insn.addr
+        && let Some(resolved) = resolve_auipc_pair(first, insn)
+    {
+        row.target = Some(resolved);
+    }
+    rows
+}
+
 /// Lift one PowerPC (32- or 64-bit) instruction.
 ///
 /// Mode-agnostic by design (one table for both modes): PowerPC has no
@@ -1793,9 +1648,13 @@ pub fn lift_riscv_with_prev(insn: &Insn, prev: Option<&Insn>) -> Vec<IrInsn> {
 /// consult `ppc_base_mnem` (one overflow `o` and one record `.`
 /// stripped); control splits by suffix: `l`-suffixed direct branches and
 /// indirect-link `lr`/`ctr` forms lift as `Call`, `blr`/`rfi`/`rfid` as
-/// `Return`, the rest as `Branch`/`CBranch` (see `ppc_is_call`).
+/// `Return`, the rest as `Branch`/`CBranch` (see `ppc_is_call` in
+/// `crate::disasm`).
 #[must_use]
 pub fn lift_ppc(insn: &Insn) -> Vec<IrInsn> {
+    if let Some(cf) = control_flow(Arch::Ppc64, insn) {
+        return control_rows(insn, cf);
+    }
     let mnem = insn.mnem.as_str();
     let base = ppc_base_mnem(mnem);
     let (op, inputs, outputs, target) = match base {
@@ -1812,15 +1671,6 @@ pub fn lift_ppc(insn: &Insn) -> Vec<IrInsn> {
         s if is_ppc_alu(s, IrOp::Shl) => first_out_rest_in(insn, IrOp::Shl),
         s if is_ppc_alu(s, IrOp::Shr) => first_out_rest_in(insn, IrOp::Shr),
         s if is_ppc_cmp(s) => (IrOp::Cmp, insn.ops.clone(), Vec::new(), None),
-        _ if ppc_is_ret(mnem) => (IrOp::Return, Vec::new(), Vec::new(), None),
-        _ if ppc_is_branch(mnem) => direct_or_indirect(insn, IrOp::Branch),
-        _ if ppc_is_cbranch(mnem) => (
-            IrOp::CBranch,
-            insn.ops.clone(),
-            Vec::new(),
-            insn.branch_target,
-        ),
-        _ if ppc_is_call(mnem) => direct_or_indirect(insn, IrOp::Call),
         s if is_ppc_nop(s) => (IrOp::Nop, Vec::new(), Vec::new(), None),
         _ => return unlifted(insn),
     };
@@ -1849,6 +1699,24 @@ pub fn lift_ppc(insn: &Insn) -> Vec<IrInsn> {
 /// `mth*`) keep their operands as inputs.
 #[must_use]
 pub fn lift_mips(insn: &Insn) -> Vec<IrInsn> {
+    if let Some(cf) = control_flow(Arch::Mips32, insn) {
+        if mips_is_uncond_branch(insn.mnem.as_str(), insn) {
+            return vec![IrInsn {
+                addr: insn.addr,
+                op: IrOp::Branch,
+                inputs: insn.ops.clone(),
+                outputs: Vec::new(),
+                target: insn.branch_target,
+                warning: None,
+                effects: IrEffects {
+                    sets_flags: false,
+                    sp_delta: None,
+                },
+                operands: insn.operands.clone(),
+            }];
+        }
+        return control_rows(insn, cf);
+    }
     let mnem = insn.mnem.as_str();
     let (op, inputs, outputs, target) = match mnem {
         s if is_mips_copy(s) => first_out_rest_in(insn, IrOp::Copy),
@@ -1865,22 +1733,6 @@ pub fn lift_mips(insn: &Insn) -> Vec<IrInsn> {
         s if is_mips_alu(s, IrOp::Shl) => first_out_rest_in(insn, IrOp::Shl),
         s if is_mips_alu(s, IrOp::Shr) => first_out_rest_in(insn, IrOp::Shr),
         s if is_mips_cmp(s) => (IrOp::Cmp, insn.ops.clone(), Vec::new(), None),
-        s if mips_is_ret(s, insn) => (IrOp::Return, Vec::new(), Vec::new(), None),
-        "j" => direct_or_indirect(insn, IrOp::Branch),
-        s if mips_is_uncond_branch(s, insn) => (
-            IrOp::Branch,
-            insn.ops.clone(),
-            Vec::new(),
-            insn.branch_target,
-        ),
-        s if is_mips_cbranch(s) => (
-            IrOp::CBranch,
-            insn.ops.clone(),
-            Vec::new(),
-            insn.branch_target,
-        ),
-        s if is_mips_call(s, insn) => direct_or_indirect(insn, IrOp::Call),
-        s if is_mips_jump(s, insn) => direct_or_indirect(insn, IrOp::Branch),
         s if is_mips_nop(s) => (IrOp::Nop, Vec::new(), Vec::new(), None),
         _ => return unlifted(insn),
     };
@@ -2023,40 +1875,15 @@ fn arm32_strip_bang(op: &str) -> (&str, bool) {
 /// and keeps predicated returns on the fallthrough path.
 #[must_use]
 pub fn lift_arm32(insn: &Insn) -> Vec<IrInsn> {
-    let (base, cond) = split_arm_mnem(&insn.mnem);
+    if let Some(cf) = control_flow(Arch::Arm32, insn) {
+        return control_rows(insn, cf);
+    }
+    let (base, _) = split_arm_mnem(&insn.mnem);
     let (op, inputs, outputs, target) = match base {
-        // Any write to `pc` is control flow, not data movement. An
-        // unconditional `mov pc, lr` returns; everything else with a `pc`
-        // destination (`ldr pc, ...` veneers, `add pc, ...` table dispatch,
-        // predicated `mov pc, ...`) is an indirect branch. Load-multiples
-        // keep their own `pc`-in-list rule below (`pop {pc}` reads the whole
-        // list from `ops`, not `ops[0]`), and the branch/call arms never take
-        // this path (their first operand is not a destination).
-        s if !is_arm32_store(s)
-            && !is_arm32_branch(s)
-            && !is_arm32_ldm(s)
-            && arm32_dest_is_pc(insn) =>
-        {
-            if s == "mov" && !cond {
-                (IrOp::Return, Vec::new(), Vec::new(), None)
-            } else if cond {
-                (IrOp::CBranch, insn.ops.clone(), Vec::new(), None)
-            } else {
-                direct_or_indirect(insn, IrOp::Branch)
-            }
-        }
         s if is_arm32_copy(s) => first_out_rest_in(insn, IrOp::Copy),
         s if is_arm32_load(s) => {
-            if is_arm32_ldm(s) && ops_contain_pc(insn) {
-                if cond {
-                    (IrOp::CBranch, insn.ops.clone(), Vec::new(), None)
-                } else {
-                    (IrOp::Return, Vec::new(), Vec::new(), None)
-                }
-            } else {
-                let (inputs, outputs) = arm32_load_parts(s, insn);
-                (IrOp::Load, inputs, outputs, None)
-            }
+            let (inputs, outputs) = arm32_load_parts(s, insn);
+            (IrOp::Load, inputs, outputs, None)
         }
         s if is_arm32_store(s) => {
             let (inputs, outputs) = arm32_store_parts(s, insn);
@@ -2072,27 +1899,6 @@ pub fn lift_arm32(insn: &Insn) -> Vec<IrInsn> {
         s if is_arm32_alu(s, IrOp::Shl) => first_out_rest_in(insn, IrOp::Shl),
         s if is_arm32_alu(s, IrOp::Shr) => first_out_rest_in(insn, IrOp::Shr),
         s if ARM32_CMP.contains(&s) => (IrOp::Cmp, insn.ops.clone(), Vec::new(), None),
-        "b" if cond => (
-            IrOp::CBranch,
-            insn.ops.clone(),
-            Vec::new(),
-            insn.branch_target,
-        ),
-        "b" => direct_or_indirect(insn, IrOp::Branch),
-        "bl" | "blx" => direct_or_indirect(insn, IrOp::Call),
-        "bx" if !cond && insn.ops.as_slice() == ["lr"] => {
-            (IrOp::Return, Vec::new(), Vec::new(), None)
-        }
-        "bx" if cond => (IrOp::CBranch, insn.ops.clone(), Vec::new(), None),
-        "bx" => direct_or_indirect(insn, IrOp::Branch),
-        "cbz" | "cbnz" => (
-            IrOp::CBranch,
-            insn.ops.clone(),
-            Vec::new(),
-            insn.branch_target,
-        ),
-        "tbb" | "tbh" => (IrOp::Branch, insn.ops.clone(), Vec::new(), None),
-        s if is_arm32_call(s) => (IrOp::Call, insn.ops.clone(), Vec::new(), None),
         s if is_arm32_nop(s) => (IrOp::Nop, Vec::new(), Vec::new(), None),
         _ => return unlifted(insn),
     };
@@ -2156,12 +1962,6 @@ fn split_arm_mnem(mnem: &str) -> (&str, bool) {
     (base, false)
 }
 
-/// Condition suffixes of [`split_arm_mnem`], matching the decoder's
-/// `ConditionCode` names (`hs`/`lo`, never the `cs`/`cc` aliases).
-const ARM_CONDS: [&str; 14] = [
-    "eq", "ne", "hs", "lo", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le",
-];
-
 /// Whether `s` is a base mnemonic of [`lift_arm32`]: the load/store/copy
 /// tables, any ALU table, the compare table, or the control/nop words
 /// matched inline by the lifter.
@@ -2186,33 +1986,36 @@ fn arm_base_mnem(s: &str) -> bool {
         )
 }
 
-/// Whether any operand names `pc` (return-via-`pop`/`ldm` check).
-fn ops_contain_pc(insn: &Insn) -> bool {
-    insn.ops
-        .iter()
-        .any(|o| o.split(|c: char| !c.is_alphanumeric()).any(|w| w == "pc"))
-}
-
-/// Whether the first operand names `pc` as the written destination.
-///
-/// Operands split on commas, so `ldr pc, [pc, #-4]` arrives with `ops[0]`
-/// exactly `pc`; the match is on the first alphanumeric word for stray
-/// writeback/bracket punctuation. Only the destination position counts: a
-/// `pc` base in a later operand (`ldr r0, [pc, #4]`) is a literal load.
-fn arm32_dest_is_pc(insn: &Insn) -> bool {
-    insn.ops.first().is_some_and(|o| {
-        o.split(|c: char| !c.is_alphanumeric())
-            .find(|w| !w.is_empty())
-            == Some("pc")
-    })
-}
-
 /// Direct branch/call keeps only `target`; indirect keeps the operands.
 fn direct_or_indirect(insn: &Insn, op: IrOp) -> (IrOp, Vec<String>, Vec<String>, Option<u64>) {
     match insn.branch_target {
         Some(t) => (op, Vec::new(), Vec::new(), Some(t)),
         None => (op, insn.ops.clone(), Vec::new(), None),
     }
+}
+
+/// One control row from a decode-layer classification, without consulting
+/// the data tables.
+fn control_rows(insn: &Insn, cf: ControlFlow) -> Vec<IrInsn> {
+    let (op, inputs, outputs, target) = match cf {
+        ControlFlow::Branch(_) => direct_or_indirect(insn, IrOp::Branch),
+        ControlFlow::Call(_) => direct_or_indirect(insn, IrOp::Call),
+        ControlFlow::CBranch(t) => (IrOp::CBranch, insn.ops.clone(), Vec::new(), t),
+        ControlFlow::Return => (IrOp::Return, Vec::new(), Vec::new(), None),
+    };
+    vec![IrInsn {
+        addr: insn.addr,
+        op,
+        inputs,
+        outputs,
+        target,
+        warning: None,
+        effects: IrEffects {
+            sets_flags: false,
+            sp_delta: None,
+        },
+        operands: insn.operands.clone(),
+    }]
 }
 
 fn unlifted(insn: &Insn) -> Vec<IrInsn> {
@@ -2930,15 +2733,6 @@ const X86_CMP_PATTERNS: &[&str] = &[
     "vcmp<cond>ss",
     "vcmp<cond>sd",
 ];
-const X86_JCC: &[&str] = &[
-    "jo", "jno", "jb", "jnae", "jc", "jnb", "jae", "jnc", "je", "jz", "jne", "jnz", "jbe", "jna",
-    "jnbe", "ja", "js", "jns", "jp", "jpe", "jnp", "jpo", "jl", "jnge", "jnl", "jge", "jle", "jng",
-    "jnle", "jg", "jcxz", "jecxz", "jrcxz", "loop", "loope", "loopne",
-];
-const X86_CALL: &[&str] = &["call", "syscall", "sysenter", "int", "int3"];
-const X86_RETURN: &[&str] = &[
-    "ret", "retn", "retf", "iret", "iretd", "iretq", "sysret", "sysexit",
-];
 const X86_NOP: &[&str] = &[
     "nop",
     "pause",
@@ -3317,12 +3111,9 @@ const ARM_CMP: &[&str] = &[
     "facge", "facgt", "cas", "casl", "casa", "casal", "casb", "caslb", "casab", "casalb", "cash",
     "caslh", "casah", "casalh", "casp", "caspl", "caspa", "caspal",
 ];
-const ARM_CBRANCH: &[&str] = &["cbz", "cbnz", "tbz", "tbnz"];
 /// Non-literal AArch64 members: `b.<cond>` / `bc.<cond>` match the
-/// [`is_arm_cbranch`] prefix rule, so they publish as patterns, not mnemonics.
+/// [`crate::disasm::is_arm_cbranch`] prefix rule, so they publish as patterns, not mnemonics.
 const ARM_CBRANCH_PATTERNS: &[&str] = &["b.<cond>", "bc.<cond>"];
-const ARM_CALL: &[&str] = &["svc", "hvc", "smc"];
-const ARM_RETURN: &[&str] = &["ret", "eret", "retaa", "retab", "eretaa", "eretab"];
 const ARM_NOP: &[&str] = &[
     "nop", "hint", "dmb", "dsb", "isb", "brk", "hlt", "sb", "ssbb", "pssbb", "clrex", "wfe", "wfi",
     "sev", "sevl", "yield", "esb", "csdb", "psb", "tsb", "prfm", "prfum", "sys", "sysl", "rmif",
@@ -3336,10 +3127,6 @@ const ARM32_COPY: &[&str] = &[
 const ARM32_LOAD: &[&str] = &[
     "ldr", "ldrb", "ldrh", "ldrsb", "ldrsh", "ldrd", "ldm", "ldmia", "ldmdb", "ldmda", "pop",
     "ldrt", "ldrbt", "ldrht", "ldrsbt", "ldrsht", "ldrex", "ldrexb", "ldrexh", "ldrexd",
-];
-const ARM32_STORE: &[&str] = &[
-    "str", "strb", "strh", "strd", "stm", "stmia", "stmdb", "stmda", "push", "strt", "strbt",
-    "strht", "strex", "strexb", "strexh", "strexd",
 ];
 const ARM32_ADD: &[&str] = &[
     "add", "adc", "qadd", "qdadd", "qadd16", "qadd8", "uqadd16", "uqadd8",
@@ -3358,7 +3145,6 @@ const ARM32_XOR: &[&str] = &["eor"];
 const ARM32_SHL: &[&str] = &["lsl"];
 const ARM32_SHR: &[&str] = &["lsr", "asr", "ror", "rrx"];
 const ARM32_CMP: &[&str] = &["cmp", "cmn", "tst", "teq"];
-const ARM32_CALL: &[&str] = &["svc", "hvc", "smc"];
 const ARM32_NOP: &[&str] = &[
     "nop", "dmb", "dsb", "isb", "bkpt", "it", "hint", "wfe", "wfi", "sev", "yield", "cpsid",
     "cpsie", "setend", "dbg",
@@ -3480,10 +3266,6 @@ const RISCV_SHR: &[&str] = &[
 const RISCV_CMP: &[&str] = &[
     "slt", "slti", "sltu", "sltiu", "feq.s", "feq.d", "flt.s", "flt.d", "fle.s", "fle.d",
 ];
-const RISCV_CBRANCH: &[&str] = &[
-    "beq", "bne", "blt", "bge", "bltu", "bgeu", "c.beqz", "c.bnez",
-];
-const RISCV_CALL: &[&str] = &["c.jal", "call", "tail", "ecall", "ebreak", "c.ebreak"];
 const RISCV_NOP: &[&str] = &["nop", "fence", "unimp", "c.unimp"];
 
 /// Canonical rabbitizer mnemonics (pseudos disabled: `b`/`bal`/`beqz`/
@@ -3571,14 +3353,6 @@ const MIPS_CMP: &[&str] = &[
     "c.ule.d", "c.sf.d", "c.ngle.d", "c.seq.d", "c.ngl.d", "c.lt.d", "c.nge.d", "c.le.d",
     "c.ngt.d",
 ];
-const MIPS_CBRANCH: &[&str] = &[
-    "beq", "bne", "blez", "bgtz", "beql", "bnel", "blezl", "bgtzl", "bltz", "bgez", "bltzl",
-    "bgezl", "bc1f", "bc1t", "bc1fl", "bc1tl",
-];
-const MIPS_CALL: &[&str] = &[
-    "jal", "bgezal", "bgezall", "bltzal", "bltzall", "syscall", "break", "teq", "tge", "tgeu",
-    "tlt", "tltu", "tne", "teqi", "tgei", "tgeiu", "tlti", "tltiu", "tnei",
-];
 const MIPS_NOP: &[&str] = &["nop", "sync", "pref", "cache"];
 
 /// Whether `s` is a MIPS32 coprocessor-out move (`mtc*`, `mth*`): lifts as
@@ -3589,53 +3363,6 @@ fn is_mips_cop_out(s: &str) -> bool {
         s,
         "mtc0" | "dmtc0" | "ctc0" | "mtc1" | "dmtc1" | "ctc1" | "mthi" | "mtlo"
     )
-}
-
-/// Whether a MIPS32 jump is a return: `jr $ra`, `jalr $zero, $ra`, or the
-/// exception return `eret`.
-fn mips_is_ret(mnem: &str, insn: &Insn) -> bool {
-    if mnem == "eret" {
-        return true;
-    }
-    if mnem == "jr" {
-        return insn.ops.as_slice() == ["$ra"];
-    }
-    if mnem == "jalr" {
-        return insn.ops.as_slice() == ["$zero", "$ra"];
-    }
-    false
-}
-
-/// Whether `mnem` is an unconditional MIPS32 branch by operand: only the
-/// zero-zero `beq` (what the `b` pseudo prints as with pseudos off).
-fn mips_is_uncond_branch(mnem: &str, insn: &Insn) -> bool {
-    if mnem != "beq" {
-        return false;
-    }
-    matches!(insn.ops.as_slice(), [rs, rt, _] if rs == "$zero" && rt == "$zero")
-}
-
-/// Whether `insn` is a `jalr` writing `$zero`: no link is written, so the
-/// `ra`-targeting shape is a return and any other target is an indirect
-/// jump rather than a call.
-fn is_mips_jalr_branch_shape(insn: &Insn) -> bool {
-    matches!(insn.ops.as_slice(), [rd, _] if rd == "$zero")
-}
-
-/// Whether `mnem` is a MIPS32 jump handled by [`lift_mips`]'s branch arm
-/// (never a link-writing call or a return).
-fn is_mips_jump(mnem: &str, insn: &Insn) -> bool {
-    match mnem {
-        "j" | "jr" => true,
-        "jalr" => is_mips_jalr_branch_shape(insn),
-        _ => false,
-    }
-}
-
-/// Whether `mnem` is a MIPS32 call: the static trap/link forms, or a
-/// link-writing `jalr`.
-fn is_mips_call(mnem: &str, insn: &Insn) -> bool {
-    MIPS_CALL.contains(&mnem) || (mnem == "jalr" && !is_mips_jalr_branch_shape(insn))
 }
 
 fn is_mips_copy(s: &str) -> bool {
@@ -3667,10 +3394,6 @@ fn is_mips_alu(s: &str, op: IrOp) -> bool {
 
 fn is_mips_cmp(s: &str) -> bool {
     MIPS_CMP.contains(&s)
-}
-
-fn is_mips_cbranch(s: &str) -> bool {
-    MIPS_CBRANCH.contains(&s)
 }
 
 fn is_mips_nop(s: &str) -> bool {
@@ -3760,98 +3483,6 @@ fn ppc_base_known(s: &str) -> bool {
                 | "trap"
         )
         || PPC_CBRANCH_BASES.contains(&s)
-}
-
-/// Condition bases of the powerpc `simplified` branch mnemonics (link `l`,
-/// absolute `a`, `lr`/`ctr`, and `+`/`-` hints stripped by the control
-/// helpers; see [`ppc_control_core`]).
-const PPC_CBRANCH_BASES: &[&str] = &[
-    "blt", "ble", "beq", "bge", "bgt", "bso", "bns", "bdnz", "bdnzt", "bdnzf", "bdz", "bdzt",
-    "bdzf", "bne",
-];
-
-/// Strip one `+`/`-` branch-prediction hint.
-fn ppc_strip_hint(mnem: &str) -> &str {
-    mnem.strip_suffix(['+', '-']).unwrap_or(mnem)
-}
-
-/// Core of a branch mnemonic after stripping hint, absolute `a`, link
-/// `l`, and `lr`/`ctr` suffixes: `(core, has_link)`, or `None` when the
-/// shape is not a branch form. `blr`/`blrl`/`bctr`/`bctrl` and the `b`/
-/// `bl`/`ba`/`bla` unconditional forms are handled by the exact matches
-/// in the callers, never here.
-fn ppc_control_core(mnem: &str) -> Option<(&str, bool)> {
-    let s = ppc_strip_hint(mnem);
-    // Indirect `lr` forms: `beqlr` (no link) vs `beqlrl` (link).
-    if let Some(core) = s.strip_suffix("lrl") {
-        return Some((core, true));
-    }
-    if let Some(core) = s.strip_suffix("lr") {
-        return Some((core, false));
-    }
-    // Indirect `ctr` forms: `beqctr` vs `beqctrl`.
-    if let Some(core) = s.strip_suffix("ctrl") {
-        return Some((core, true));
-    }
-    if let Some(core) = s.strip_suffix("ctr") {
-        return Some((core, false));
-    }
-    // Direct forms: optional absolute `a`, then optional link `l`.
-    let s = s.strip_suffix('a').unwrap_or(s);
-    if let Some(core) = s.strip_suffix('l') {
-        return Some((core, true));
-    }
-    Some((s, false))
-}
-
-/// Whether `mnem` is an unconditional PowerPC return: exactly `blr`
-/// (branch to LR, no link) or the interrupt returns `rfi`/`rfid`.
-fn ppc_is_ret(mnem: &str) -> bool {
-    matches!(ppc_strip_hint(mnem), "blr" | "rfi" | "rfid")
-}
-
-/// Whether `mnem` is an unconditional PowerPC branch: `b`/`ba` direct or
-/// `bctr` indirect (each with an optional hint, no link).
-fn ppc_is_branch(mnem: &str) -> bool {
-    matches!(ppc_strip_hint(mnem), "b" | "ba" | "bctr")
-}
-
-/// Whether `mnem` is a conditional PowerPC branch: a `bc`-family
-/// condition, `lr`, or `ctr` form without link (direct forms carry
-/// `branch_target`; indirect forms keep operands).
-fn ppc_is_cbranch(mnem: &str) -> bool {
-    if ppc_is_ret(mnem) || ppc_is_branch(mnem) || ppc_is_call(mnem) {
-        return false;
-    }
-    let Some((core, link)) = ppc_control_core(mnem) else {
-        return false;
-    };
-    if link {
-        return false;
-    }
-    core == "bc" || PPC_CBRANCH_BASES.contains(&core)
-}
-
-/// Whether `mnem` is a PowerPC call: unconditional-link `bl`/`bla`,
-/// indirect-link `blrl`/`bctrl`, link-suffixed conditionals (`bnel`,
-/// `bltl`, `bnelrl`, `beqctrl`, `bcctrl`, `bclrl`), or traps (`sc`,
-/// `tw*`, `td*`, `trap`, mirror x86 `int3`).
-fn ppc_is_call(mnem: &str) -> bool {
-    let s = ppc_strip_hint(mnem);
-    if matches!(s, "bl" | "bla" | "blrl" | "bctrl" | "sc" | "trap") {
-        return true;
-    }
-    if s == "tw" || s == "td" || s.starts_with("twi") || s.starts_with("tdi") {
-        return true;
-    }
-    if s.starts_with("tw") || s.starts_with("td") {
-        // `tweq`, `twgti`, `tdge`, ... (simplified_tw/twi/td/tdi aliases).
-        return true;
-    }
-    let Some((core, link)) = ppc_control_core(mnem) else {
-        return false;
-    };
-    link && (core == "bc" || PPC_CBRANCH_BASES.contains(&core))
 }
 
 /// Canonical powerpc `simplified` mnemonics (base forms before
@@ -3945,10 +3576,6 @@ fn is_ppc_nop(s: &str) -> bool {
     PPC_NOP.contains(&s)
 }
 
-fn is_x86_jcc(s: &str) -> bool {
-    X86_JCC.contains(&s)
-}
-
 /// Whether `s` is an x86 compare: the literal table plus iced-x86's
 /// imm-folded pseudo-ops (`cmpeqps`, `vcmpltps`, ...), which never print in
 /// their generic `cmpps`/`vcmpps` form. The `cmp`/`vcmp` prefix with a lane
@@ -3960,14 +3587,6 @@ fn is_x86_cmp(s: &str) -> bool {
     }
     let t = s.strip_prefix('v').unwrap_or(s);
     t.starts_with("cmp") && ["ps", "pd", "ss", "sd"].iter().any(|w| t.ends_with(w))
-}
-
-fn is_x86_call(s: &str) -> bool {
-    X86_CALL.contains(&s)
-}
-
-fn is_x86_return(s: &str) -> bool {
-    X86_RETURN.contains(&s)
 }
 
 fn is_x86_nop(s: &str) -> bool {
@@ -4001,18 +3620,6 @@ fn is_arm_alu(s: &str, op: IrOp) -> bool {
     }
 }
 
-fn is_arm_cbranch(s: &str) -> bool {
-    ARM_CBRANCH.contains(&s) || s.starts_with("b.") || s.starts_with("bc.")
-}
-
-fn is_arm_call(s: &str) -> bool {
-    ARM_CALL.contains(&s)
-}
-
-fn is_arm_return(s: &str) -> bool {
-    ARM_RETURN.contains(&s)
-}
-
 fn is_arm_nop(s: &str) -> bool {
     ARM_NOP.contains(&s)
 }
@@ -4023,10 +3630,6 @@ fn is_arm32_copy(s: &str) -> bool {
 
 fn is_arm32_load(s: &str) -> bool {
     ARM32_LOAD.contains(&s)
-}
-
-fn is_arm32_store(s: &str) -> bool {
-    ARM32_STORE.contains(&s)
 }
 
 fn is_arm32_alu(s: &str, op: IrOp) -> bool {
@@ -4042,25 +3645,6 @@ fn is_arm32_alu(s: &str, op: IrOp) -> bool {
         IrOp::Shr => ARM32_SHR.contains(&s),
         _ => false,
     }
-}
-
-fn is_arm32_call(s: &str) -> bool {
-    ARM32_CALL.contains(&s)
-}
-
-/// Whether `s` is an ARM32 branch mnemonic handled by [`lift_arm32`]'s
-/// explicit control-flow arms (never a `pc`-writing data instruction).
-fn is_arm32_branch(s: &str) -> bool {
-    matches!(
-        s,
-        "b" | "bl" | "blx" | "bx" | "cbz" | "cbnz" | "tbb" | "tbh"
-    ) || is_arm32_call(s)
-}
-
-/// Whether `s` is a load-multiple covered by the `pop`/`ldm`-with-`pc`
-/// return rule (`ldm` and its `ia`/`db`/`da` addressing-mode spellings).
-fn is_arm32_ldm(s: &str) -> bool {
-    s == "pop" || s == "ldm" || s == "ldmia" || s == "ldmdb" || s == "ldmda"
 }
 
 /// Whether `s` is a store-multiple covered by the register-list store
@@ -4082,47 +3666,6 @@ fn strip_riscv_atomic(s: &str) -> &str {
         .or_else(|| s.strip_suffix(".aq"))
         .or_else(|| s.strip_suffix(".rl"))
         .unwrap_or(s)
-}
-
-/// Base register of an `imm(rs1)` memory operand, if it has that shape.
-fn riscv_mem_base(slot: &str) -> Option<&str> {
-    slot.split_once('(')?.1.strip_suffix(')')
-}
-
-/// Whether a RISC-V jump writes a link register (`ra`/`t0`): the call
-/// forms of `jal`/`jalr`. Compressed `c.jal` has no destination operand
-/// and always links `ra`, so it is matched statically instead.
-fn riscv_writes_link(insn: &Insn) -> bool {
-    matches!(insn.ops.first().map(String::as_str), Some("ra" | "t0"))
-}
-
-/// Whether a RISC-V indirect jump is a return: `jalr x0, 0(ra)` and its
-/// `jr`/`c.jr`/`c.jalr` spellings (what objdump prints as `ret`).
-fn riscv_is_ret(mnem: &str, insn: &Insn) -> bool {
-    if mnem == "ret" {
-        return true;
-    }
-    if !matches!(mnem, "jalr" | "jr" | "c.jalr" | "c.jr") {
-        return false;
-    }
-    match insn.ops.as_slice() {
-        [rd, slot] => rd == "zero" && riscv_mem_base(slot) == Some("ra"),
-        [rs1] => mnem == "c.jr" && rs1 == "ra",
-        _ => false,
-    }
-}
-
-/// Whether `mnem` is a RISC-V jump mnemonic handled by [`lift_riscv`]'s
-/// explicit control-flow arms (never a link-writing call or a return).
-fn is_riscv_jump(mnem: &str) -> bool {
-    matches!(mnem, "jal" | "jalr" | "jr" | "c.jalr" | "c.jr" | "c.j")
-}
-
-/// Whether `mnem` is a RISC-V call: the static trap/pseudo forms, or a
-/// link-writing `jal`/`jalr`/`c.jalr`.
-fn is_riscv_call(mnem: &str, insn: &Insn) -> bool {
-    RISCV_CALL.contains(&mnem)
-        || (matches!(mnem, "jal" | "jalr" | "c.jalr") && riscv_writes_link(insn))
 }
 
 fn is_riscv_copy(s: &str) -> bool {
@@ -4154,10 +3697,6 @@ fn is_riscv_alu(s: &str, op: IrOp) -> bool {
 
 fn is_riscv_cmp(s: &str) -> bool {
     RISCV_CMP.contains(&s)
-}
-
-fn is_riscv_cbranch(s: &str) -> bool {
-    RISCV_CBRANCH.contains(&s)
 }
 
 fn is_riscv_nop(s: &str) -> bool {
