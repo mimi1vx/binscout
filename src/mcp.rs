@@ -1479,14 +1479,16 @@ fn run_batch_op(
                 .map(crate::loader::strings::parse_decode_spec)
                 .transpose()
                 .map_err(invalid_msg)?;
-            let filter = crate::analysis::StringsFilter {
+            let filter = crate::protocol::StringsRequest {
                 pattern: a.pattern,
                 min_len: a.min_len,
                 section: a.section,
-                include_code: a.include_code.unwrap_or(false),
-                start: a.start.or(a.offset).unwrap_or(0),
-                limit: a.limit.unwrap_or(50),
-            };
+                include_code: a.include_code,
+                start: a.start,
+                offset: a.offset,
+                limit: a.limit,
+            }
+            .into();
             let with_xrefs = a.with_xrefs.unwrap_or(false);
             if a.envelope == Some(false) {
                 eprintln!("warning: strings envelope is always on; envelope:false is ignored");
@@ -2312,14 +2314,16 @@ impl BinscoutMcp {
             )
             .await?;
         let proj = entry.lock_project();
-        let filter = crate::analysis::StringsFilter {
+        let filter = crate::protocol::StringsRequest {
             pattern,
             min_len,
             section,
-            include_code: include_code.unwrap_or(false),
-            start: start.or(offset).unwrap_or(0),
-            limit: limit.unwrap_or(50),
-        };
+            include_code,
+            start,
+            offset,
+            limit,
+        }
+        .into();
         let page = match decode {
             Some(spec) => proj.query_strings_decoded_rows_envelope(&filter, spec, with_xrefs),
             None => proj.query_strings_rows_envelope(&filter, with_xrefs),
@@ -2619,7 +2623,7 @@ impl BinscoutMcp {
         let addr = parse_addr(&addr_s).map_err(error_data)?;
         let mode = mode_s
             .as_deref()
-            .map(crate::analysis::SeedMode::parse)
+            .map(crate::parse_seed_mode)
             .transpose()
             .map_err(error_data)?;
         proj.define_func(addr, mode).map_err(error_data)?;

@@ -379,3 +379,60 @@ fn cli_strings_defaults_to_the_page_envelope() {
     assert_eq!(v, flagged, "--envelope must not change the output");
     cleanup(&dir);
 }
+
+#[test]
+fn strings_request_defaults_match_filter_defaults() {
+    use binscout::analysis::StringsFilter;
+    use binscout::protocol::StringsRequest;
+
+    let filter = StringsFilter::from(StringsRequest::default());
+    let expected = StringsFilter::default();
+    assert_eq!(filter.pattern, expected.pattern);
+    assert_eq!(filter.min_len, expected.min_len);
+    assert_eq!(filter.section, expected.section);
+    assert_eq!(filter.include_code, expected.include_code);
+    assert_eq!(filter.start, expected.start);
+    assert_eq!(filter.limit, expected.limit);
+}
+
+#[test]
+fn strings_request_offset_is_a_deprecated_alias_of_start() {
+    use binscout::analysis::StringsFilter;
+    use binscout::protocol::StringsRequest;
+
+    let via_offset = StringsFilter::from(StringsRequest {
+        offset: Some(7),
+        ..StringsRequest::default()
+    });
+    assert_eq!(via_offset.start, 7);
+
+    let start_wins = StringsFilter::from(StringsRequest {
+        start: Some(3),
+        offset: Some(7),
+        ..StringsRequest::default()
+    });
+    assert_eq!(start_wins.start, 3);
+
+    let via_limit = StringsFilter::from(StringsRequest {
+        include_code: Some(true),
+        limit: Some(9),
+        ..StringsRequest::default()
+    });
+    assert!(via_limit.include_code);
+    assert_eq!(via_limit.limit, 9);
+}
+
+#[test]
+fn parse_seed_mode_accepts_arm_and_thumb_and_rejects_the_rest() {
+    use binscout::analysis::SeedMode;
+
+    assert_eq!(
+        binscout::parse_seed_mode("arm").expect("arm"),
+        SeedMode::Arm
+    );
+    assert_eq!(
+        binscout::parse_seed_mode(" THUMB ").expect("thumb"),
+        SeedMode::Thumb
+    );
+    assert!(binscout::parse_seed_mode("x86").is_err());
+}

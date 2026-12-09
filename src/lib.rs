@@ -29,8 +29,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::{Deserialize, Serialize};
 
 use crate::analysis::{
-    Analysis, AnalysisSummary, BlockSummary, DiagnosticKind, DiagnosticRow, StringsFilter, Xref,
-    XrefKind, analyze_with_seeds, diagnostic_detail, import_index, import_slots,
+    Analysis, AnalysisSummary, BlockSummary, DiagnosticKind, DiagnosticRow, SeedMode,
+    StringsFilter, Xref, XrefKind, analyze_with_seeds, diagnostic_detail, import_index,
+    import_slots,
 };
 use crate::db::{Annotation, BinaryMeta, ProjectInfo};
 use crate::disasm::{Disassembler, Insn, PartialDisasm, resolve_const_pair};
@@ -4923,6 +4924,15 @@ pub fn parse_xref_kind(s: &str) -> Result<XrefKind> {
         "inferred-code" => Ok(XrefKind::InferredCode),
         _ => Err(Error::Invalid(format!("bad xref kind: {s:?}"))),
     }
+}
+
+/// Parse a function seed decode mode: `arm` or `thumb`
+/// (case-insensitive, trimmed; see [`SeedMode`]).
+///
+/// # Errors
+/// [`Error::Invalid`] for anything else.
+pub fn parse_seed_mode(s: &str) -> Result<SeedMode> {
+    SeedMode::parse(s)
 }
 
 /// Parse a diagnostics kind filter: `unresolved-indirect-jump`,

@@ -695,13 +695,14 @@ impl Cli {
                     raw_opts,
                     fat_arch,
                     &debug,
-                    &binscout::analysis::StringsFilter {
+                    &binscout::protocol::StringsRequest {
                         pattern,
                         min_len,
                         section,
-                        include_code,
-                        start: start.or(offset).unwrap_or(0),
-                        limit,
+                        include_code: Some(include_code),
+                        start,
+                        offset,
+                        limit: Some(limit),
                     },
                     with_xrefs,
                     decode,
@@ -1356,7 +1357,7 @@ fn strings(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
-    filter: &binscout::analysis::StringsFilter,
+    filter: &binscout::protocol::StringsRequest,
     with_xrefs: bool,
     decode: Option<binscout::loader::strings::DecodeSpec>,
     _envelope: bool,
@@ -1373,25 +1374,27 @@ fn strings(
 
 fn strings_from_loader(
     p: &binscout::LoaderProject,
-    filter: &binscout::analysis::StringsFilter,
+    filter: &binscout::protocol::StringsRequest,
     decode: Option<binscout::loader::strings::DecodeSpec>,
 ) -> binscout::error::Result<serde_json::Value> {
+    let filter = filter.clone().into();
     let page = match decode {
-        Some(spec) => p.query_strings_decoded_envelope(filter, spec)?,
-        None => p.query_strings_envelope(filter)?,
+        Some(spec) => p.query_strings_decoded_envelope(&filter, spec)?,
+        None => p.query_strings_envelope(&filter)?,
     };
     Ok(serde_json::to_value(page).expect("strings envelope serializes"))
 }
 
 fn strings_from_project(
     p: &binscout::Project,
-    filter: &binscout::analysis::StringsFilter,
+    filter: &binscout::protocol::StringsRequest,
     decode: Option<binscout::loader::strings::DecodeSpec>,
     with_xrefs: bool,
 ) -> binscout::error::Result<serde_json::Value> {
+    let filter = filter.clone().into();
     let page = match decode {
-        Some(spec) => p.query_strings_decoded_rows_envelope(filter, spec, with_xrefs)?,
-        None => p.query_strings_rows_envelope(filter, with_xrefs)?,
+        Some(spec) => p.query_strings_decoded_rows_envelope(&filter, spec, with_xrefs)?,
+        None => p.query_strings_rows_envelope(&filter, with_xrefs)?,
     };
     Ok(serde_json::to_value(page).expect("strings envelope serializes"))
 }
@@ -1592,7 +1595,7 @@ fn define_func(
 ) -> binscout::error::Result<serde_json::Value> {
     let mut p = open(binary, db, raw, fat_arch, debug)?;
     let addr = binscout::parse_addr(addr)?;
-    let mode = mode.map(binscout::analysis::SeedMode::parse).transpose()?;
+    let mode = mode.map(binscout::parse_seed_mode).transpose()?;
     p.define_func(addr, mode)?;
     Ok(p.seed_json(addr))
 }

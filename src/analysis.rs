@@ -1689,6 +1689,20 @@ impl Default for StringsFilter {
     }
 }
 
+impl From<crate::protocol::StringsRequest> for StringsFilter {
+    fn from(req: crate::protocol::StringsRequest) -> Self {
+        let defaults = Self::default();
+        Self {
+            pattern: req.pattern,
+            min_len: req.min_len,
+            section: req.section,
+            include_code: req.include_code.unwrap_or(defaults.include_code),
+            start: req.start.or(req.offset).unwrap_or(defaults.start),
+            limit: req.limit.unwrap_or(defaults.limit),
+        }
+    }
+}
+
 fn page_slice<T: Clone>(items: &[T], offset: usize, limit: usize) -> Vec<T> {
     items
         .iter()
