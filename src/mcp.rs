@@ -2532,7 +2532,9 @@ impl BinscoutMcp {
         let _db_guard = db_mutex.lock().unwrap_or_else(|e| e.into_inner());
         let mut proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
-        proj.rename_function(addr, &name).map_err(error_data)?;
+        proj.annotate()
+            .rename_function(addr, &name)
+            .map_err(error_data)?;
         ok(proj.query().annotation_json(addr))
     }
 
@@ -2556,7 +2558,9 @@ impl BinscoutMcp {
         let _db_guard = db_mutex.lock().unwrap_or_else(|e| e.into_inner());
         let mut proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
-        proj.set_comment(addr, &comment).map_err(error_data)?;
+        proj.annotate()
+            .set_comment(addr, &comment)
+            .map_err(error_data)?;
         ok(proj.query().annotation_json(addr))
     }
 
@@ -2580,7 +2584,9 @@ impl BinscoutMcp {
         let _db_guard = db_mutex.lock().unwrap_or_else(|e| e.into_inner());
         let mut proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
-        proj.set_type_hint_json(addr, &hint).map_err(error_data)?;
+        proj.annotate()
+            .set_type_hint_json(addr, &hint)
+            .map_err(error_data)?;
         hint_envelope(&proj, addr).and_then(ok)
     }
 
@@ -2651,7 +2657,9 @@ impl BinscoutMcp {
             .map(crate::parse_seed_mode)
             .transpose()
             .map_err(error_data)?;
-        proj.define_func(addr, mode).map_err(error_data)?;
+        proj.annotate()
+            .define_func(addr, mode)
+            .map_err(error_data)?;
         ok(proj.query().seed_json(addr))
     }
 
@@ -2675,7 +2683,7 @@ impl BinscoutMcp {
         let _db_guard = db_mutex.lock().unwrap_or_else(|e| e.into_inner());
         let mut proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
-        proj.undefine_func(addr).map_err(error_data)?;
+        proj.annotate().undefine_func(addr).map_err(error_data)?;
         ok(proj.query().seed_json(addr))
     }
 
@@ -2845,7 +2853,8 @@ impl BinscoutMcp {
         // layer; the core re-checks the 16 MiB serialized cap plus row/text
         // budgets during validation, before any write, and every failure
         // leaves the DB and memory unchanged.
-        proj.import_annotations(&document, overwrite.unwrap_or(false))
+        proj.annotate()
+            .import_annotations(&document, overwrite.unwrap_or(false))
             .map_err(error_data)
             .and_then(|s| ok(serde_json::json!({"rows": s.rows, "changed": s.changed})))
     }

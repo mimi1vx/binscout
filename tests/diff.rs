@@ -148,11 +148,18 @@ fn lib_diff_func_rows_carry_renames_without_affecting_pairing() {
     // Raw blobs carry no symbol names. Renames are per-side display
     // labels: they must surface in the one-sided rows yet never affect
     // content pairing.
-    pa.rename_function(0x1F, "old_gone")
+    pa.annotate()
+        .rename_function(0x1F, "old_gone")
         .expect("rename removed");
-    pb.rename_function(0x1F, "new_here").expect("rename added");
-    pa.rename_function(0x14, "alpha").expect("rename changed A");
-    pb.rename_function(0x14, "beta").expect("rename changed B");
+    pb.annotate()
+        .rename_function(0x1F, "new_here")
+        .expect("rename added");
+    pa.annotate()
+        .rename_function(0x14, "alpha")
+        .expect("rename changed A");
+    pb.annotate()
+        .rename_function(0x14, "beta")
+        .expect("rename changed B");
 
     let r = binscout::diff::diff_projects(&pa.query(), &pb.query());
     assert_eq!(r.summary.matched, 1);

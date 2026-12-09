@@ -262,8 +262,12 @@ fn diff_func_on_changed_pair_shows_ir_match_edits() {
 fn transfer_renames_round_trips_through_import() {
     let dir = tmpdir("diffdepth-transfer");
     let (mut pa, mut pb) = open_pair(&dir, &transfer_a(), &transfer_b());
-    pa.rename_function(0x0, "first").expect("rename kept");
-    pa.rename_function(0xB, "second").expect("rename changed");
+    pa.annotate()
+        .rename_function(0x0, "first")
+        .expect("rename kept");
+    pa.annotate()
+        .rename_function(0xB, "second")
+        .expect("rename changed");
 
     let doc = binscout::diff::transfer_renames(&pa.query(), &pb.query()).expect("transfer");
     assert_eq!(doc.annotations.len(), 2);
@@ -275,7 +279,10 @@ fn transfer_renames_round_trips_through_import() {
 
     // The document imports into B through the standard machinery.
     let text = serde_json::to_string(&doc).expect("doc serializes");
-    let summary = pb.import_annotations(&text, false).expect("import");
+    let summary = pb
+        .annotate()
+        .import_annotations(&text, false)
+        .expect("import");
     assert_eq!(summary.rows, 2);
     assert_eq!(summary.changed, 2);
     assert_eq!(pb.function_name(0x0).as_deref(), Some("first"));
@@ -400,7 +407,9 @@ fn cli_diff_transfer_embeds_an_importable_document() {
     let db_a = temp_db(&dir, "persist-a");
     {
         let mut pa = binscout::Project::open_with_db(&a, &db_a).expect("open a");
-        pa.rename_function(0xB, "ported").expect("rename");
+        pa.annotate()
+            .rename_function(0xB, "ported")
+            .expect("rename");
     }
 
     let (ok, v) = run(&[

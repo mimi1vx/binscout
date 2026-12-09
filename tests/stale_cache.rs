@@ -55,8 +55,12 @@ fn ident(bytes: &[u8]) -> (u64, String, u64) {
 /// snapshot on the fresh sidecar), and return the binary bytes.
 fn bootstrap_with_annotations(bin: &Path, db: &Path) -> Vec<u8> {
     let mut p = Project::open_with_db(bin, db).expect("open");
-    p.rename_function(0x400000, "main").expect("rename");
-    p.set_comment(0x400001, "second nop").expect("comment");
+    p.annotate()
+        .rename_function(0x400000, "main")
+        .expect("rename");
+    p.annotate()
+        .set_comment(0x400001, "second nop")
+        .expect("comment");
     assert!(db.exists(), "setters persist the sidecar");
     std::fs::read(bin).expect("reread fixture")
 }
@@ -188,7 +192,9 @@ fn hit_loads_cached_snapshot() {
     let db = common::temp_db(&dir, "hit");
 
     let mut p = Project::open_with_db(&bin, &db).expect("open");
-    p.rename_function(0x400000, "main").expect("rename");
+    p.annotate()
+        .rename_function(0x400000, "main")
+        .expect("rename");
     let before = p.analysis().clone();
     let before_edges = p.analysis().call_edges();
     drop(p);
@@ -749,12 +755,18 @@ fn stale_snapshot_reads_one_coherent_sidecar_generation() {
     let db = common::temp_db(&dir, "shared");
 
     let mut proj_a = Project::open_with_db(&bin_a, &db).expect("open a");
-    proj_a.rename_function(0x400000, "aaa").expect("rename a");
+    proj_a
+        .annotate()
+        .rename_function(0x400000, "aaa")
+        .expect("rename a");
     drop(proj_a);
 
     let entry_b = common::builders::BASIC_ENTRY_VA;
     let mut proj_b = Project::open_with_db(&bin_b, &db).expect("open b");
-    proj_b.set_comment(entry_b, "bee").expect("comment b");
+    proj_b
+        .annotate()
+        .set_comment(entry_b, "bee")
+        .expect("comment b");
     proj_b.save().expect("overwrite sidecar with b");
     drop(proj_b);
 
@@ -1145,7 +1157,10 @@ fn unrelated_binary_drops_annotations_with_warning() {
     let db = common::temp_db(&dir, "shared");
 
     let mut proj_a = Project::open_with_db(&bin_a, &db).expect("open a");
-    proj_a.rename_function(0x400000, "aaa").expect("rename a");
+    proj_a
+        .annotate()
+        .rename_function(0x400000, "aaa")
+        .expect("rename a");
     drop(proj_a);
 
     let q = Project::open_with_db(&bin_b, &db).expect("open unrelated b");
@@ -1173,7 +1188,7 @@ fn unrelated_binary_drops_annotations_with_warning() {
     // rename stays dropped instead of being resurrected by the full save.
     let mut r = q;
     let entry_b = common::builders::BASIC_ENTRY_VA;
-    r.set_comment(entry_b, "bee").expect("comment b");
+    r.annotate().set_comment(entry_b, "bee").expect("comment b");
     drop(r);
     let s = Project::open_with_db(&bin_b, &db).expect("reopen b");
     assert_eq!(
@@ -1207,7 +1222,9 @@ fn relative_vs_absolute_path_takes_fast_path() {
         abs_bin.display().to_string(),
         "test needs distinct path spellings"
     );
-    q.rename_function(0x400000, "via-dot").expect("rename");
+    q.annotate()
+        .rename_function(0x400000, "via-dot")
+        .expect("rename");
 
     let handle = db::open_db(&db).expect("open db");
     let stored = db::load(&handle).expect("load").expect("snapshot exists");

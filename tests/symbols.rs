@@ -238,10 +238,13 @@ fn rename_still_wins_over_symbol_name() {
     let path = common::write_bin(&dir, "sym.obj", &coff_static_case());
     let db = common::temp_db(&dir, "sym");
     let mut p = binscout::Project::open_with_db(&path, &db).expect("fixture must open");
-    p.rename_function(RELOC_BASE + 2, "custom")
+    p.annotate()
+        .rename_function(RELOC_BASE + 2, "custom")
         .expect("rename works");
     assert_eq!(p.function_name(RELOC_BASE + 2).as_deref(), Some("custom"));
-    p.rename_function(RELOC_BASE + 2, "").expect("clear works");
+    p.annotate()
+        .rename_function(RELOC_BASE + 2, "")
+        .expect("clear works");
     assert_eq!(p.function_name(RELOC_BASE + 2).as_deref(), Some("sthelp"));
     common::cleanup(&dir);
 }

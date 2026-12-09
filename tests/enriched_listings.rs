@@ -79,8 +79,9 @@ fn open_project(dir: &std::path::Path) -> (binscout::Project, u64, u64, u64) {
         },
     )
     .expect("blob opens");
-    p.rename_function(b, "helper").expect("rename B");
-    p.set_comment(BASE + 5, "calls the helper")
+    p.annotate().rename_function(b, "helper").expect("rename B");
+    p.annotate()
+        .set_comment(BASE + 5, "calls the helper")
         .expect("comment call site");
     (p, b, c, str_va)
 }

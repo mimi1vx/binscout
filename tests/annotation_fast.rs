@@ -90,7 +90,9 @@ fn fast_rename_matches_full_reference() {
     let before_edges = p.analysis().call_edges();
     let meta = persisted_meta(&bin, &db);
 
-    p.rename_function(entry, "fast_entry").expect("rename");
+    p.annotate()
+        .rename_function(entry, "fast_entry")
+        .expect("rename");
     assert_eq!(p.function_name(entry).as_deref(), Some("fast_entry"));
 
     drop(p);
@@ -140,7 +142,9 @@ fn fast_comment_matches_full_reference() {
     let before_summary = p.analysis().summary();
     let meta = persisted_meta(&bin, &db);
 
-    p.set_comment(string_va, "string note").expect("comment");
+    p.annotate()
+        .set_comment(string_va, "string note")
+        .expect("comment");
     drop(p);
     let q = Project::open_with_db(&bin, &db).expect("reopen");
     assert_eq!(q.analysis().summary(), before_summary);
@@ -178,8 +182,8 @@ fn fast_clear_keeps_sibling_field_and_matches_full() {
 
     let mut p = bootstrap(&bin, &db);
     let before_summary = p.analysis().summary();
-    p.rename_function(entry, "both").expect("rename");
-    p.set_comment(entry, "keep me").expect("comment");
+    p.annotate().rename_function(entry, "both").expect("rename");
+    p.annotate().set_comment(entry, "keep me").expect("comment");
     assert_eq!(
         p.annotation(entry).and_then(|a| a.name.as_deref()),
         Some("both")
@@ -189,7 +193,9 @@ fn fast_clear_keeps_sibling_field_and_matches_full() {
         Some("keep me")
     );
 
-    p.rename_function(entry, "").expect("clear rename");
+    p.annotate()
+        .rename_function(entry, "")
+        .expect("clear rename");
     assert!(p.annotation(entry).is_some(), "comment keeps row alive");
     assert_eq!(
         p.annotation(entry).and_then(|a| a.comment.as_deref()),
@@ -218,7 +224,7 @@ fn fast_clear_keeps_sibling_field_and_matches_full() {
             .is_none()
     );
 
-    q.set_comment(entry, "").expect("clear comment");
+    q.annotate().set_comment(entry, "").expect("clear comment");
     assert!(q.annotation(entry).is_none());
     drop(q);
     let r = Project::open_with_db(&bin, &db).expect("reopen after clear");
@@ -272,7 +278,8 @@ fn fresh_db_bootstraps_full_snapshot() {
 
     let mut p = Project::open_with_db(&bin, &db).expect("open fresh");
     let fresh_summary = p.analysis().summary();
-    p.rename_function(entry, "first")
+    p.annotate()
+        .rename_function(entry, "first")
         .expect("first rename bootstraps");
     assert!(db.exists());
     drop(p);
@@ -291,8 +298,12 @@ fn changed_binary_forces_full_save_and_keeps_annotations() {
     let string_va = common::builders::BASIC_STRING_VA;
 
     let mut p = bootstrap(&bin, &db);
-    p.rename_function(entry, "survivor").expect("rename");
-    p.set_comment(string_va, "survives patch").expect("comment");
+    p.annotate()
+        .rename_function(entry, "survivor")
+        .expect("rename");
+    p.annotate()
+        .set_comment(string_va, "survives patch")
+        .expect("comment");
     let old_hash = p.content_hash();
     drop(p);
 
@@ -311,7 +322,8 @@ fn changed_binary_forces_full_save_and_keeps_annotations() {
     assert_eq!(q.function_name(entry).as_deref(), Some("survivor"));
     let reanalyzed_summary = q.analysis().summary();
 
-    q.set_comment(entry, "after patch")
+    q.annotate()
+        .set_comment(entry, "after patch")
         .expect("comment after patch");
     drop(q);
     let r = Project::open_with_db(&bin, &db).expect("reopen after full");
@@ -342,10 +354,10 @@ fn unrelated_annotations_survive_fast_writes() {
 
     let mut p = bootstrap(&bin, &db);
     let before_summary = p.analysis().summary();
-    p.rename_function(entry, "keep-a").expect("a");
-    p.set_comment(string_va, "keep-b").expect("b");
+    p.annotate().rename_function(entry, "keep-a").expect("a");
+    p.annotate().set_comment(string_va, "keep-b").expect("b");
     let data_va = common::builders::DATA_VA;
-    p.set_comment(data_va, "third").expect("third");
+    p.annotate().set_comment(data_va, "third").expect("third");
     drop(p);
 
     let q = Project::open_with_db(&bin, &db).expect("reopen");
@@ -362,7 +374,9 @@ fn unrelated_annotations_survive_fast_writes() {
     assert_eq!(q.query().project_info().annotations, 3);
 
     let mut r = Project::open_with_db(&bin, &db).expect("reopen");
-    r.set_comment(string_va, "keep-b2").expect("mutate b");
+    r.annotate()
+        .set_comment(string_va, "keep-b2")
+        .expect("mutate b");
     drop(r);
     let s = Project::open_with_db(&bin, &db).expect("reopen");
     assert_eq!(s.function_name(entry).as_deref(), Some("keep-a"));
@@ -386,7 +400,7 @@ fn failed_rename_leaves_db_untouched() {
 
     {
         let mut p = Project::open_with_db(&bin, &db).expect("open");
-        let err = p.rename_function(0xdead, "nope").unwrap_err();
+        let err = p.annotate().rename_function(0xdead, "nope").unwrap_err();
         assert!(matches!(err, Error::NotFound(_)), "got {err:?}");
         drop(p);
         assert!(!db.exists(), "failed rename must not create a sidecar");
@@ -394,12 +408,15 @@ fn failed_rename_leaves_db_untouched() {
 
     let mut p = bootstrap(&bin, &db);
     let entry = common::builders::BASIC_ENTRY_VA;
-    p.rename_function(entry, "real").expect("rename");
+    p.annotate().rename_function(entry, "real").expect("rename");
     let before = {
         let (analysis, annotations, meta) = load_rebuilt(&db, &bin);
         (analysis.summary(), annotations, meta)
     };
-    let err = p.rename_function(0xdead_beef, "nope").unwrap_err();
+    let err = p
+        .annotate()
+        .rename_function(0xdead_beef, "nope")
+        .unwrap_err();
     assert!(matches!(err, Error::NotFound(_)), "got {err:?}");
     drop(p);
     let after = {
@@ -497,14 +514,18 @@ fn analysis_tables_untouched_by_fast_path() {
     let mut p = bootstrap(&bin, &db);
     let before = dump(&db);
 
-    p.rename_function(entry, "untouched").expect("rename");
+    p.annotate()
+        .rename_function(entry, "untouched")
+        .expect("rename");
     let after_rename = dump(&db);
     for t in ["meta", "binaries", "functions", "xrefs", "strings"] {
         assert_eq!(before[t], after_rename[t], "table {t} rewritten by rename");
     }
     assert_ne!(before["annotations"], after_rename["annotations"]);
 
-    p.set_comment(string_va, "note").expect("comment");
+    p.annotate()
+        .set_comment(string_va, "note")
+        .expect("comment");
     let after_comment = dump(&db);
     for t in ["meta", "binaries", "functions", "xrefs", "strings"] {
         assert_eq!(
@@ -513,7 +534,7 @@ fn analysis_tables_untouched_by_fast_path() {
         );
     }
 
-    p.set_comment(string_va, "").expect("clear");
+    p.annotate().set_comment(string_va, "").expect("clear");
     let after_clear = dump(&db);
     for t in ["meta", "binaries", "functions", "xrefs", "strings"] {
         assert_eq!(
@@ -576,6 +597,7 @@ fn concurrent_sidecar_change_falls_back_to_full() {
     }
 
     proj_a
+        .annotate()
         .rename_function(entry_a, "after-race")
         .expect("race rename");
     drop(proj_a);

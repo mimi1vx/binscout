@@ -34,13 +34,13 @@ pub struct Snapshot {
     content_sha256: OnceLock<String>,
     size: u64,
     binary: LoadedBinary,
-    analysis: Analysis,
+    pub(crate) analysis: Analysis,
     /// Seed identity the in-memory analysis was taken over (see
     /// [`db::seeds_hash`]): the fallback writers re-analyze when merged
     /// seeds diverge from this instead of saving stale layouts.
-    analysis_seeds_hash: u64,
-    annotations: BTreeMap<u64, Annotation>,
-    func_seeds: BTreeMap<u64, crate::db::FuncSeed>,
+    pub(crate) analysis_seeds_hash: u64,
+    pub(crate) annotations: BTreeMap<u64, Annotation>,
+    pub(crate) func_seeds: BTreeMap<u64, crate::db::FuncSeed>,
     mapping: db::StoredMapping,
     /// Debug inputs the in-memory analysis was taken over (see
     /// [`crate::db::DebugId`]): persisted with the snapshot so a later open
@@ -52,7 +52,7 @@ pub struct Snapshot {
     /// open replayed a cache hit, or after a full rewrite (see
     /// [`Snapshot::snapshot_fresh`]). Atomic so [`Snapshot::save`] can mark
     /// the snapshot fresh through `&self` while `Snapshot` stays `Send + Sync`.
-    snapshot_fresh: AtomicBool,
+    pub(crate) snapshot_fresh: AtomicBool,
 }
 
 impl Snapshot {
@@ -426,7 +426,7 @@ impl Snapshot {
     ///
     /// # Errors
     /// Same as [`Snapshot::ensure_sha256`].
-    fn meta_for(
+    pub(crate) fn meta_for(
         &self,
         analysis: &Analysis,
         seeds: &BTreeMap<u64, crate::db::FuncSeed>,
@@ -457,7 +457,7 @@ impl Snapshot {
     ///
     /// # Errors
     /// Same as [`Snapshot::ensure_sha256`].
-    fn meta(&self) -> Result<BinaryMeta> {
+    pub(crate) fn meta(&self) -> Result<BinaryMeta> {
         self.meta_for(&self.analysis, &self.func_seeds)
     }
 
@@ -489,137 +489,6 @@ impl Snapshot {
     #[must_use]
     pub fn query(&self) -> Query<'_, Snapshot> {
         Query::new(self)
-    }
-
-    /// Persist one changed annotation row, falling back to a full snapshot.
-    ///
-    /// Tries [`db::save_annotation`](crate::db::save_annotation) first: when
-    /// the sidecar holds a snapshot for this binary and mapping, only the
-    /// `annotations` row changes. Otherwise (fresh DB or same-mapping
-    /// content mismatch) rewrites the full snapshot, re-analyzing first
-    /// when the seeds diverged. The fallback merges
-    /// the single changed row onto the sidecar's current user rows when
-    /// the stored lineage is plausible (see [`db::stale_carry_plausible`),
-    /// so rows another process wrote in between are kept; an unrelated
-    /// sidecar is replaced with the in-memory state instead. A populated
-    /// sidecar under an incompatible mapping errors instead of
-    /// overwriting.
-    fn persist_annotation(&mut self, addr: u64) -> Result<()> {
-        let ann = self.annotations.get(&addr).filter(|a| !a.is_empty());
-        let fast = {
-            let db = db::open_db(&self.db_path)?;
-            db::save_annotation(&db, &self.meta()?, addr, ann)?
-        };
-        match fast {
-            db::AnnotationSave::Fast => Ok(()),
-            db::AnnotationSave::NeedsFull => {
-                let changes = BTreeMap::from([(addr, ann.cloned())]);
-                self.persist_merged(changes, BTreeMap::new())
-            }
-        }
-    }
-
-    /// Merge pending changes over the sidecar state, re-analyze when the
-    /// seeds diverged, save, and adopt the merged seeds.
-    ///
-    /// Reads the sidecar's current user rows and, when the stored lineage
-    /// is plausible for this project, applies `ann_changes` and
-    /// `seed_changes` on top so concurrent rows survive. Otherwise (fresh
-    /// DB or unrelated sidecar) falls back to the in-memory rows with the
-    /// changes applied. When the merged seeds differ from the seeds the
-    /// in-memory analysis was taken over
-    /// ([`Snapshot`](Self::analysis_seeds_hash)), the analysis is rebuilt
-    /// from the current bytes before saving, so derived rows always match
-    /// the stored seeds. Memory adopts the merged seeds (and the rebuilt
-    /// analysis, if any); annotations keep the existing apply-changes
-    /// semantics. A populated sidecar under an incompatible mapping errors
-    /// from the save instead of overwriting.
-    fn persist_merged(
-        &mut self,
-        ann_changes: BTreeMap<u64, Option<Annotation>>,
-        seed_changes: BTreeMap<u64, Option<crate::db::FuncSeed>>,
-    ) -> Result<()> {
-        let mut db = db::open_db(&self.db_path)?;
-        let (merged_ann, merged_seeds) =
-            self.merged_fallback_state(&db, &ann_changes, &seed_changes)?;
-        let merged_hash = db::seeds_hash(&merged_seeds);
-        let analysis = if merged_hash != self.analysis_seeds_hash {
-            let user = active_user_seeds(&merged_seeds);
-            analyze_with_seeds(&self.binary, &user)?
-        } else {
-            self.analysis.clone()
-        };
-        db::save(
-            &db,
-            &self.meta_for(&analysis, &merged_seeds)?,
-            &analysis,
-            &merged_ann,
-            &merged_seeds,
-        )?;
-        db.compact(redb::CompactionMode::Balanced)
-            .map_err(|e| Error::Storage(format!("compact {}: {e}", self.db_path.display())))?;
-        crate::annotations::apply_changes(&mut self.annotations, &ann_changes);
-        // Seeds adopt the merged map wholesale: the saved analysis was
-        // taken over exactly these rows.
-        self.func_seeds = merged_seeds;
-        if merged_hash != self.analysis_seeds_hash {
-            self.analysis = analysis;
-            self.analysis_seeds_hash = merged_hash;
-        }
-        self.snapshot_fresh.store(true, Ordering::Relaxed);
-        Ok(())
-    }
-
-    /// Merge fallback user rows for a full-snapshot rewrite.
-    ///
-    /// Reads the sidecar's current annotations and seeds and, when the
-    /// stored lineage is plausible for this project, applies `ann_changes`
-    /// (`None` deletes) and `seed_changes` on top so concurrent rows
-    /// survive. Otherwise (fresh DB or unrelated sidecar) falls back to the
-    /// in-memory rows with the changes applied. Annotation and seed write
-    /// paths share this helper.
-    fn merged_fallback_state(
-        &self,
-        db: &redb::Database,
-        ann_changes: &BTreeMap<u64, Option<Annotation>>,
-        seed_changes: &BTreeMap<u64, Option<crate::db::FuncSeed>>,
-    ) -> Result<(
-        BTreeMap<u64, Annotation>,
-        BTreeMap<u64, crate::db::FuncSeed>,
-    )> {
-        let ours = self.meta()?;
-        let base = match db::load_meta_and_annotations(db)? {
-            Some((persisted_meta, annotations, seeds)) => {
-                if persisted_meta.mapping != ours.mapping {
-                    None
-                } else {
-                    let plausible = persisted_meta.fast_write_eq(&ours)
-                        || db::stale_carry_plausible(
-                            &persisted_meta,
-                            &ours.binary_path,
-                            &ours.arch,
-                            &ours.format,
-                            ours.entry,
-                        );
-                    plausible.then_some((annotations, seeds))
-                }
-            }
-            None => None,
-        };
-        match base {
-            Some((mut annotations, mut seeds)) => {
-                crate::annotations::apply_changes(&mut annotations, ann_changes);
-                crate::annotations::apply_seed_changes(&mut seeds, seed_changes);
-                Ok((annotations, seeds))
-            }
-            None => {
-                let mut annotations = self.annotations.clone();
-                crate::annotations::apply_changes(&mut annotations, ann_changes);
-                let mut seeds = self.func_seeds.clone();
-                crate::annotations::apply_seed_changes(&mut seeds, seed_changes);
-                Ok((annotations, seeds))
-            }
-        }
     }
 
     /// Path of the analyzed binary.
@@ -743,347 +612,10 @@ impl Snapshot {
         self.analysis.functions.get(&entry)?.name.clone()
     }
 
-    /// Rename a function in the DB only; the binary is never modified.
-    ///
-    /// An empty `name` clears the rename. Persists immediately via a
-    /// single-row transaction when the cached snapshot matches, else a full
-    /// snapshot rewrite.
-    ///
-    /// # Errors
-    /// [`Error::NotFound`] for unknown function entries, [`Error::Limit`]
-    /// when the name exceeds 8 KiB, [`Error::Storage`] when the annotation
-    /// cannot be persisted.
-    pub fn rename_function(&mut self, entry: u64, name: &str) -> Result<()> {
-        if !self.analysis.functions.contains_key(&entry) {
-            return Err(Error::NotFound(format!("function {entry:#x}")));
-        }
-        if name.len() > crate::db::MAX_ANNOTATION_BYTES {
-            return Err(Error::Limit(format!(
-                "rename of {} bytes exceeds {}",
-                name.len(),
-                crate::db::MAX_ANNOTATION_BYTES
-            )));
-        }
-        let ann = self.annotations.entry(entry).or_default();
-        ann.name = (!name.is_empty()).then(|| name.to_string());
-        if ann.is_empty() {
-            self.annotations.remove(&entry);
-        }
-        self.persist_annotation(entry)
-    }
-
-    /// Comment an address in the DB only; the binary is never modified.
-    ///
-    /// Any address is commentable (instructions, functions, strings, data).
-    /// An empty `comment` clears the comment. Persists immediately via a
-    /// single-row transaction when the cached snapshot matches, else a full
-    /// snapshot rewrite. Structured struct-layout/sizeof hints also travel
-    /// through this channel: format them with
-    /// [`crate::annotations::format_type_hint`] (or store them directly
-    /// with [`Snapshot::set_type_hint`]) and read them back with
-    /// [`Query::type_hint_at`]; they are never validated against the
-    /// binary.
-    ///
-    /// # Errors
-    /// [`Error::Limit`] when the comment exceeds 8 KiB, [`Error::Storage`]
-    /// when the annotation cannot be persisted.
-    pub fn set_comment(&mut self, addr: u64, comment: &str) -> Result<()> {
-        if comment.len() > crate::db::MAX_ANNOTATION_BYTES {
-            return Err(Error::Limit(format!(
-                "comment of {} bytes exceeds {}",
-                comment.len(),
-                crate::db::MAX_ANNOTATION_BYTES
-            )));
-        }
-        let ann = self.annotations.entry(addr).or_default();
-        ann.comment = (!comment.is_empty()).then(|| comment.to_string());
-        if ann.is_empty() {
-            self.annotations.remove(&addr);
-        }
-        self.persist_annotation(addr)
-    }
-
-    /// Atomically rename and/or comment the annotation at `addr`.
-    ///
-    /// Validates both inputs before touching memory or disk, then persists
-    /// the merged row in one transaction (single-row fast path or full
-    /// snapshot rewrite, like [`Snapshot::import_annotations`]). A failing
-    /// comment never leaves a rename behind and vice versa. `None` leaves
-    /// the field untouched; an empty string clears it. Both `None` is a
-    /// no-op that never touches the sidecar, so `annotate` without flags
-    /// stays read-only.
-    ///
-    /// Rename targets must be known function entries; comments accept any
-    /// address. The binary is never modified.
-    ///
-    /// # Errors
-    /// [`Error::NotFound`] for unknown rename targets, [`Error::Limit`]
-    /// when either field exceeds 8 KiB, [`Error::Storage`] when the
-    /// annotation cannot be persisted.
-    pub fn annotate(
-        &mut self,
-        addr: u64,
-        rename: Option<&str>,
-        comment: Option<&str>,
-    ) -> Result<()> {
-        if rename.is_some() && !self.analysis.functions.contains_key(&addr) {
-            return Err(Error::NotFound(format!("function {addr:#x}")));
-        }
-        if let Some(name) = rename
-            && name.len() > crate::db::MAX_ANNOTATION_BYTES
-        {
-            return Err(Error::Limit(format!(
-                "rename of {} bytes exceeds {}",
-                name.len(),
-                crate::db::MAX_ANNOTATION_BYTES
-            )));
-        }
-        if let Some(text) = comment
-            && text.len() > crate::db::MAX_ANNOTATION_BYTES
-        {
-            return Err(Error::Limit(format!(
-                "comment of {} bytes exceeds {}",
-                text.len(),
-                crate::db::MAX_ANNOTATION_BYTES
-            )));
-        }
-        if rename.is_none() && comment.is_none() {
-            return Ok(());
-        }
-        let current = self.annotations.get(&addr).cloned();
-        let mut merged = current.clone().unwrap_or_default();
-        if let Some(name) = rename {
-            merged.name = (!name.is_empty()).then(|| name.to_string());
-        }
-        if let Some(text) = comment {
-            merged.comment = (!text.is_empty()).then(|| text.to_string());
-        }
-        let next = (!merged.is_empty()).then_some(merged);
-        if next == current {
-            return Ok(());
-        }
-        let mut changes = BTreeMap::new();
-        changes.insert(addr, next);
-        let fast = {
-            let db = db::open_db(&self.db_path)?;
-            db::save_annotation_batch(&db, &self.meta()?, &changes)?
-        };
-        match fast {
-            db::AnnotationSave::Fast => {
-                crate::annotations::apply_changes(&mut self.annotations, &changes);
-            }
-            db::AnnotationSave::NeedsFull => {
-                self.persist_merged(changes, BTreeMap::new())?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Define a user function seed at `addr`.
-    ///
-    /// Records the agent assertion "there is code at `addr`" (shellcode,
-    /// firmware vectors, obfuscated code, missed callbacks) and
-    /// re-analyzes immediately so the function materializes when the bytes
-    /// decode. Any address is accepted, like [`Snapshot::set_comment`];
-    /// undecodable seeds are inert (no function, no error). Defining an
-    /// excluded address re-activates it. Persists immediately via a full
-    /// snapshot rewrite carrying the new seeds hash.
-    ///
-    /// `mode` selects the 32-bit ARM decode (`Arm`/`Thumb`) and is
-    /// rejected on other architectures; `None` decodes with the project
-    /// arch. The binary is never modified.
-    ///
-    /// # Errors
-    /// [`Error::Invalid`] when `mode` is set on a non-32-bit-ARM project,
-    /// [`Error::Limit`] past the seed row budget or analysis budgets,
-    /// [`Error::Storage`] when the snapshot cannot be persisted.
-    pub fn define_func(
-        &mut self,
-        addr: u64,
-        mode: Option<crate::analysis::SeedMode>,
-    ) -> Result<()> {
-        self.check_seed_mode(mode)?;
-        let mut seeds = self.func_seeds.clone();
-        if !seeds.contains_key(&addr) && seeds.len() >= crate::db::MAX_SNAPSHOT_SEEDS {
-            return Err(Error::Limit("func seeds exceed cap".to_string()));
-        }
-        seeds.insert(
-            addr,
-            crate::db::FuncSeed {
-                mode,
-                excluded: false,
-            },
-        );
-        let mut changes = BTreeMap::new();
-        changes.insert(addr, seeds.get(&addr).copied());
-        self.persist_merged(BTreeMap::new(), changes)
-    }
-
-    /// Undefine the function seed at `addr`.
-    ///
-    /// Records the agent assertion "this isn't a function": the address is
-    /// excluded from seeding and re-analysis drops the function unless
-    /// another seed path still reaches it. The row is kept as data (not
-    /// deleted), so the verdict survives reloads and transfers. Any
-    /// address is accepted, even one never defined. Persists immediately
-    /// via a full snapshot rewrite. The binary is never modified.
-    ///
-    /// # Errors
-    /// [`Error::Limit`] past analysis budgets, [`Error::Storage`] when the
-    /// snapshot cannot be persisted.
-    pub fn undefine_func(&mut self, addr: u64) -> Result<()> {
-        let mode = self.func_seeds.get(&addr).and_then(|s| s.mode);
-        let mut changes = BTreeMap::new();
-        changes.insert(
-            addr,
-            Some(crate::db::FuncSeed {
-                mode,
-                excluded: true,
-            }),
-        );
-        self.persist_merged(BTreeMap::new(), changes)
-    }
-
-    /// Reject a seed decode mode outside 32-bit ARM projects.
-    fn check_seed_mode(&self, mode: Option<crate::analysis::SeedMode>) -> Result<()> {
-        if mode.is_some()
-            && !matches!(
-                self.binary.arch,
-                crate::disasm::Arch::Arm32 | crate::disasm::Arch::Thumb
-            )
-        {
-            return Err(Error::Invalid(format!(
-                "func seed mode needs a 32-bit ARM project (arch {})",
-                crate::db::arch_name(self.binary.arch),
-            )));
-        }
-        Ok(())
-    }
-
     /// All user-defined function seeds keyed by address.
     #[must_use]
     pub fn func_seeds(&self) -> &BTreeMap<u64, crate::db::FuncSeed> {
         &self.func_seeds
-    }
-
-    /// Store a structured struct-layout/sizeof hint at `addr`.
-    ///
-    /// Formats `hint` with [`crate::annotations::format_type_hint`] and
-    /// stores it as an ordinary comment, so the any-address contract, the
-    /// 8 KiB cap, the immediate persistence, and the export/import
-    /// round-trip all behave exactly like [`Snapshot::set_comment`]. There
-    /// is no type system: the layout is a hint for agents, never checked
-    /// against the binary.
-    ///
-    /// # Errors
-    /// [`Error::Invalid`] on hint shape violations,
-    /// [`Error::Limit`] when the formatted hint exceeds 8 KiB,
-    /// [`Error::Storage`] when the annotation cannot be persisted.
-    pub fn set_type_hint(&mut self, addr: u64, hint: &crate::annotations::TypeHint) -> Result<()> {
-        let comment = crate::annotations::format_type_hint(hint)?;
-        self.set_comment(addr, &comment)
-    }
-
-    /// Store a structured struct-layout/sizeof hint from its wire JSON.
-    ///
-    /// Parses `json` as the `{"kind":"struct",..}` object
-    /// [`crate::annotations::format_type_hint`] emits (see
-    /// [`crate::annotations::parse_type_hint_json`]) and stores it exactly
-    /// like [`Snapshot::set_type_hint`]: any address, the 8 KiB cap,
-    /// immediate persistence, and the export/import round-trip. An empty
-    /// (or whitespace-only) `json` clears the hint, mirroring the empty
-    /// comment clear: when the comment at `addr` carries a hint (or a
-    /// corrupt hint prefix) it is cleared, otherwise a plain free-text
-    /// comment is left alone and clearing is a no-op.
-    ///
-    /// # Errors
-    /// [`Error::Invalid`] on malformed JSON or hint shape violations,
-    /// [`Error::Limit`] when the formatted hint exceeds 8 KiB,
-    /// [`Error::Storage`] when the annotation cannot be persisted.
-    pub fn set_type_hint_json(&mut self, addr: u64, json: &str) -> Result<()> {
-        if json.trim().is_empty() {
-            let carries = self
-                .annotation(addr)
-                .and_then(|a| a.comment.as_deref())
-                .is_some_and(|c| c.starts_with(crate::annotations::TYPE_HINT_PREFIX));
-            if carries {
-                self.set_comment(addr, "")?;
-            }
-            return Ok(());
-        }
-        let hint = crate::annotations::parse_type_hint_json(json)?;
-        self.set_type_hint(addr, &hint)
-    }
-
-    /// Import a document from [`Query::export_annotations`] atomically.
-    ///
-    /// The whole document is validated before a single transaction:
-    /// identity, mapping, duplicates, budgets, rename targets, seed modes,
-    /// and merge conflicts. On success the changes persist in one
-    /// transaction (an annotation-only batch write, or a full snapshot
-    /// rewrite when no matching snapshot exists or the seeds changed, with
-    /// a re-analysis first so derived rows match the stored seeds) and
-    /// memory updates only after the commit; on any failure the DB and the
-    /// in-memory rows are unchanged.
-    /// Default (`overwrite == false`) fails on differing existing field
-    /// values while equal values and fills of absent fields succeed;
-    /// `overwrite == true` replaces supplied fields only (absent fields
-    /// untouched, empty strings clear). Rows outside the document remain.
-    /// Rename targets must be known function entries; comments keep the
-    /// any-address contract, as do seed rows (with seed modes restricted
-    /// to 32-bit ARM projects).
-    ///
-    /// # Errors
-    /// [`Error::Invalid`] on malformed documents, duplicates, bad seed
-    /// modes, and default-mode conflicts; [`Error::Storage`] on
-    /// identity/mapping mismatches; [`Error::NotFound`] on unknown rename
-    /// targets; [`Error::Limit`] past input/field/row budgets.
-    pub fn import_annotations(
-        &mut self,
-        document: &str,
-        overwrite: bool,
-    ) -> Result<crate::annotations::ImportSummary> {
-        let doc = crate::annotations::parse_document(document)?;
-        let is_function = |addr: u64| self.analysis.functions.contains_key(&addr);
-        let changes = crate::annotations::validate_document(
-            &doc,
-            self.ensure_sha256()?,
-            self.size,
-            &self.mapping,
-            &is_function,
-            &self.annotations,
-            overwrite,
-        )?;
-        let seed_changes = crate::annotations::validate_seed_rows(
-            &doc.func_seeds,
-            self.binary.arch,
-            &self.func_seeds,
-            overwrite,
-        )?;
-        let summary = crate::annotations::ImportSummary {
-            rows: doc.annotations.len() + doc.func_seeds.len(),
-            changed: changes.len() + seed_changes.len(),
-        };
-        if changes.is_empty() && seed_changes.is_empty() {
-            return Ok(summary);
-        }
-        if seed_changes.is_empty() {
-            let fast = {
-                let db = db::open_db(&self.db_path)?;
-                db::save_annotation_batch(&db, &self.meta()?, &changes)?
-            };
-            match fast {
-                db::AnnotationSave::Fast => {
-                    crate::annotations::apply_changes(&mut self.annotations, &changes);
-                }
-                db::AnnotationSave::NeedsFull => {
-                    self.persist_merged(changes, BTreeMap::new())?;
-                }
-            }
-        } else {
-            self.persist_merged(changes, seed_changes)?;
-        }
-        Ok(summary)
     }
 }
 

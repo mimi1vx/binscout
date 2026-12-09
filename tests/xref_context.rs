@@ -122,8 +122,12 @@ fn xref_rows_resolve_code_target_names() {
     assert_eq!(rows[0].to_name.as_deref(), Some("func@0xa"));
 
     // Rename-resolved names win over the fallback on both ends.
-    p.rename_function(0xa, "callee").expect("rename works");
-    p.rename_function(0, "entry_fn").expect("rename works");
+    p.annotate()
+        .rename_function(0xa, "callee")
+        .expect("rename works");
+    p.annotate()
+        .rename_function(0, "entry_fn")
+        .expect("rename works");
     let (_, rows) = p
         .query()
         .xref_rows_page(None, None, Some(XrefKind::Code), 0, 50);

@@ -1212,7 +1212,7 @@ fn type_hint(
     let mut p = open(binary, db, raw, fat_arch, debug)?;
     let addr = binscout::parse_addr(addr)?;
     if let Some(json) = json {
-        p.set_type_hint_json(addr, json)?;
+        p.annotate().set_type_hint_json(addr, json)?;
     }
     let hint = p.query().type_hint_at(addr)?;
     let (addr_json, addr_hex) = binscout::addr_pair(addr);
@@ -1587,7 +1587,7 @@ fn annotate(
 ) -> binscout::error::Result<serde_json::Value> {
     let mut p = open(binary, db, raw, fat_arch, debug)?;
     let addr = binscout::parse_addr(addr)?;
-    p.annotate(addr, rename, comment)?;
+    p.annotate().set(addr, rename, comment)?;
     Ok(p.query().annotation_json(addr))
 }
 
@@ -1603,7 +1603,7 @@ fn define_func(
     let mut p = open(binary, db, raw, fat_arch, debug)?;
     let addr = binscout::parse_addr(addr)?;
     let mode = mode.map(binscout::parse_seed_mode).transpose()?;
-    p.define_func(addr, mode)?;
+    p.annotate().define_func(addr, mode)?;
     Ok(p.query().seed_json(addr))
 }
 
@@ -1617,7 +1617,7 @@ fn undefine_func(
 ) -> binscout::error::Result<serde_json::Value> {
     let mut p = open(binary, db, raw, fat_arch, debug)?;
     let addr = binscout::parse_addr(addr)?;
-    p.undefine_func(addr)?;
+    p.annotate().undefine_func(addr)?;
     Ok(p.query().seed_json(addr))
 }
 
@@ -1718,7 +1718,7 @@ fn annotations_import(
 ) -> binscout::error::Result<serde_json::Value> {
     let text = read_transfer_document(input)?;
     let mut p = open(binary, db, raw, fat_arch, debug)?;
-    let summary = p.import_annotations(&text, overwrite)?;
+    let summary = p.annotate().import_annotations(&text, overwrite)?;
     Ok(serde_json::json!({"rows": summary.rows, "changed": summary.changed}))
 }
 

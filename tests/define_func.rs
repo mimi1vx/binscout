@@ -64,7 +64,7 @@ fn define_materializes_unreachable_code_with_user_reason() {
         !p.analysis().functions.contains_key(&0x2),
         "trailing ret is unreachable before define"
     );
-    p.define_func(0x2, None).expect("define");
+    p.annotate().define_func(0x2, None).expect("define");
     assert!(
         p.analysis().functions.contains_key(&0x2),
         "define must materialize the function"
@@ -97,7 +97,8 @@ fn define_materializes_unreachable_code_with_user_reason() {
     );
     // The new entry is a known function: renames resolve to it.
     let mut q = q;
-    q.rename_function(0x2, "gap_tail")
+    q.annotate()
+        .rename_function(0x2, "gap_tail")
         .expect("rename defined entry");
     assert_eq!(q.function_name(0x2).as_deref(), Some("gap_tail"));
     common::cleanup(&dir);
@@ -107,8 +108,8 @@ fn define_materializes_unreachable_code_with_user_reason() {
 fn undefine_excludes_seed_but_keeps_row() {
     let dir = tmpdir("undefine");
     let (mut p, _) = open_gap(&dir, "a");
-    p.define_func(0x2, None).expect("define");
-    p.undefine_func(0x2).expect("undefine");
+    p.annotate().define_func(0x2, None).expect("define");
+    p.annotate().undefine_func(0x2).expect("undefine");
     assert!(
         !p.analysis().functions.contains_key(&0x2),
         "undefined seed must not seed analysis"
@@ -154,7 +155,7 @@ fn comment_after_define_preserves_seed_and_function() {
     // changed; the rewrite must carry the seeds, not drop them.
     let dir = tmpdir("define-comment");
     let (mut p, _) = open_gap(&dir, "a");
-    p.define_func(0x2, None).expect("define");
+    p.annotate().define_func(0x2, None).expect("define");
     drop(p);
     let bin = gap_blob(&dir);
     let db = temp_db(&dir, "a");
@@ -168,7 +169,7 @@ fn comment_after_define_preserves_seed_and_function() {
         },
     )
     .expect("reopen");
-    q.set_comment(0x2, "tail").expect("comment");
+    q.annotate().set_comment(0x2, "tail").expect("comment");
     drop(q);
     let r = binscout::Project::open_raw(
         &bin,
@@ -200,6 +201,7 @@ fn seed_mode_rejected_off_arm() {
     let dir = tmpdir("define-mode");
     let (mut p, _) = open_gap(&dir, "a");
     let err = p
+        .annotate()
         .define_func(0x2, Some(SeedMode::Thumb))
         .expect_err("thumb mode on x86_64 must fail");
     assert!(
@@ -234,12 +236,15 @@ fn thumb_seed_decodes_thumb_in_arm32_project() {
         p.analysis().functions.is_empty(),
         "bx lr does not decode as ARM32"
     );
-    p.define_func(0x1000, None).expect("plain define stores");
+    p.annotate()
+        .define_func(0x1000, None)
+        .expect("plain define stores");
     assert!(
         p.analysis().functions.is_empty(),
         "modeless seed still decodes as ARM32"
     );
-    p.define_func(0x1000, Some(SeedMode::Thumb))
+    p.annotate()
+        .define_func(0x1000, Some(SeedMode::Thumb))
         .expect("thumb define");
     let f = p
         .analysis()
@@ -262,7 +267,8 @@ fn thumb_seed_decodes_thumb_in_arm32_project() {
     // An odd Thumb-bit address canonicalizes to the even function entry.
     let db2 = temp_db(&dir, "b");
     let mut r = binscout::Project::open_raw(&bin, &db2, opts).expect("fresh open");
-    r.define_func(0x1001, Some(SeedMode::Thumb))
+    r.annotate()
+        .define_func(0x1001, Some(SeedMode::Thumb))
         .expect("odd thumb seed");
     assert!(
         r.analysis().functions.contains_key(&0x1000),
@@ -275,8 +281,10 @@ fn thumb_seed_decodes_thumb_in_arm32_project() {
 fn export_import_round_trip_includes_seeds() {
     let dir = tmpdir("define-xfer");
     let (mut p, _) = open_gap(&dir, "a");
-    p.define_func(0x2, None).expect("define");
-    p.undefine_func(0x9).expect("undefine keeps row too");
+    p.annotate().define_func(0x2, None).expect("define");
+    p.annotate()
+        .undefine_func(0x9)
+        .expect("undefine keeps row too");
     let doc = p.query().export_annotations().expect("export");
     let v: Value = serde_json::from_str(&doc).expect("export is JSON");
     let seeds = v["func_seeds"].as_array().expect("func_seeds array");
@@ -298,7 +306,10 @@ fn export_import_round_trip_includes_seeds() {
         },
     )
     .expect("fresh open");
-    let summary = q.import_annotations(&doc, false).expect("import");
+    let summary = q
+        .annotate()
+        .import_annotations(&doc, false)
+        .expect("import");
     assert_eq!(summary.rows, 2);
     assert_eq!(summary.changed, 2);
     assert!(
@@ -353,9 +364,10 @@ fn stale_writer_reanalyzes_when_seeds_diverged() {
     assert!(!stale.analysis().functions.contains_key(&0x2));
     {
         let mut other = binscout::Project::open_raw(&bin, &db, opts).expect("A opens");
-        other.define_func(0x2, None).expect("A defines");
+        other.annotate().define_func(0x2, None).expect("A defines");
     }
     stale
+        .annotate()
         .rename_function(0x0, "entry")
         .expect("stale rename falls back");
     drop(stale);
