@@ -8,15 +8,6 @@
 # failing on any match. Only yanked remains configurable.
 yanked = "deny"
 
-# bincode 2.0.1 enters exclusively via yara-x (optional `yara` feature); the
-# bincode team ceased development permanently, so no fixed version exists and
-# only a yara-x release dropping bincode can resolve this. Revisit after
-# `cargo update` moves bincode out of the graph.
-# Upstream: https://github.com/VirtuosoAI/yara-x
-[[advisories.ignore]]
-id = "RUSTSEC-2025-0141"
-reason = "unmaintained bincode 2.0.1 enters only via yara-x; no fixed version exists upstream, revisit after yara-x drops bincode"
-
 [licenses]
 # Exact set reported by `cargo deny list`. Every license in the graph is
 # allowed; any new license fails the check and needs an explicit addition.
@@ -144,30 +135,30 @@ name = "cpufeatures"
 version = "0.3"
 reason = "blocked on upstream: pulled by binscout's sha2 0.11 while wasmtime 48 pins the cpufeatures 0.2 line; unresolvable by cargo update"
 
-# itertools 0.14 vs 0.15 and object 0.39 vs 0.40: both splits are internal to
-# the yara-x 1.22 subtree (wasmtime-internal-cranelift pins itertools 0.14
+# itertools 0.14 vs 0.15 and object 0.39 vs 0.41: both splits are internal to
+# the yara-x 1.25 subtree (wasmtime-internal-cranelift pins itertools 0.14
 # while yara-x uses 0.15; wasmtime 48 pins object 0.39 while binscout uses
-# 0.40 directly). Unfixable by `cargo update`.
+# 0.41 directly). Unfixable by `cargo update`.
 # Upstream: https://github.com/VirtuosoAI/yara-x
 [[bans.skip]]
 name = "itertools"
 version = "0.14"
-reason = "blocked on upstream: wasmtime-internal-cranelift 48 pins itertools 0.14 while yara-x 1.22 uses 0.15; split is internal to the yara-x subtree, unresolvable by cargo update"
+reason = "blocked on upstream: wasmtime-internal-cranelift 48 pins itertools 0.14 while yara-x 1.25 uses 0.15; split is internal to the yara-x subtree, unresolvable by cargo update"
 
 [[bans.skip]]
 name = "itertools"
 version = "0.15"
-reason = "blocked on upstream: yara-x 1.22 uses itertools 0.15 while wasmtime-internal-cranelift 48 pins 0.14; split is internal to the yara-x subtree, unresolvable by cargo update"
+reason = "blocked on upstream: yara-x 1.25 uses itertools 0.15 while wasmtime-internal-cranelift 48 pins 0.14; split is internal to the yara-x subtree, unresolvable by cargo update"
 
 [[bans.skip]]
 name = "object"
 version = "0.39"
-reason = "blocked on upstream: wasmtime 48 pins object 0.39 while binscout uses object 0.40 directly; unresolvable by cargo update"
+reason = "blocked on upstream: wasmtime 48 pins object 0.39 while binscout uses object 0.41 directly; unresolvable by cargo update"
 
 [[bans.skip]]
 name = "object"
-version = "0.40"
-reason = "blocked on upstream: binscout uses object 0.40 directly while wasmtime 48 pins object 0.39; unresolvable by cargo update"
+version = "0.41"
+reason = "blocked on upstream: binscout uses object 0.41 directly while wasmtime 48 pins object 0.39; unresolvable by cargo update"
 
 # wasm-encoder / wasmparser 0.245 vs 0.254: walrus 0.27 (via yara-x) pins the
 # 0.245 line while wasmtime-environ 48 pulls 0.254. Split is internal to the
@@ -193,18 +184,19 @@ name = "wasmparser"
 version = "0.254"
 reason = "blocked on upstream: wasmtime-environ 48 pulls wasmparser 0.254 while walrus 0.27 (via yara-x) pins 0.245; unresolvable by cargo update"
 
-# gimli 0.32 vs 0.33: walrus 0.27 (via yara-x) pins gimli 0.32 while binscout
-# uses gimli 0.33 directly. Unfixable by `cargo update`.
+# gimli 0.33 vs 0.34: cranelift 0.135 (via wasmtime/yara-x) pins gimli 0.33
+# while binscout uses gimli 0.34 directly (and walrus 0.29 via yara-x 1.25
+# also pulls 0.34). Unfixable by `cargo update`.
 # Upstream: https://github.com/VirtuosoAI/yara-x
 [[bans.skip]]
 name = "gimli"
-version = "0.32"
-reason = "blocked on upstream: walrus 0.27 (via yara-x) pins gimli 0.32 while binscout uses gimli 0.33 directly; unresolvable by cargo update"
+version = "0.33"
+reason = "blocked on upstream: cranelift 0.135 (via wasmtime/yara-x) pins gimli 0.33 while binscout uses gimli 0.34 directly; unresolvable by cargo update"
 
 [[bans.skip]]
 name = "gimli"
-version = "0.33"
-reason = "blocked on upstream: binscout uses gimli 0.33 directly while walrus 0.27 (via yara-x) pins gimli 0.32; unresolvable by cargo update"
+version = "0.34"
+reason = "blocked on upstream: binscout uses gimli 0.34 directly (and walrus 0.29 via yara-x 1.25 pulls 0.34) while cranelift 0.135 pins gimli 0.33; unresolvable by cargo update"
 
 # thiserror 1 vs 2 (+ thiserror-impl): protobuf 3.7 (via yara-x) pins
 # thiserror 1 while binscout and the rest of the graph are on thiserror 2.
@@ -242,20 +234,6 @@ reason = "blocked on upstream: rowan 0.17 (via yara-x-parser) pins rustc-hash 1 
 name = "rustc-hash"
 version = "2"
 reason = "blocked on upstream: cranelift 0.135 pulls rustc-hash 2 while rowan 0.17 (via yara-x-parser) pins rustc-hash 1; unresolvable by cargo update"
-
-# fallible-iterator 0.2 vs 0.3: pdb 0.8 pins 0.2 (binscout uses the
-# pdb::FallibleIterator re-export, no direct pin) while gimli 0.32
-# (via walrus/yara-x) pulls 0.3. Unfixable by `cargo update`.
-# Upstream: https://github.com/VirtuosoAI/yara-x
-[[bans.skip]]
-name = "fallible-iterator"
-version = "0.2"
-reason = "blocked on upstream: pdb 0.8 pins fallible-iterator 0.2 while gimli 0.32 (via walrus/yara-x) pulls 0.3; unresolvable by cargo update"
-
-[[bans.skip]]
-name = "fallible-iterator"
-version = "0.3"
-reason = "blocked on upstream: gimli 0.32 (via walrus/yara-x) pulls fallible-iterator 0.3 while pdb 0.8 pins 0.2; unresolvable by cargo update"
 
 # foldhash 0.1 vs 0.2 is fallout of the hashbrown multi-line split above:
 # hashbrown 0.15 (via petgraph) pulls foldhash 0.1 while hashbrown 0.16/0.17
