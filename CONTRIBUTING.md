@@ -11,6 +11,10 @@ cargo fmt --check
 cargo doc --no-deps                     # warning-free; `#![warn(missing_docs)]` is on
 ```
 
+Intentional analysis-output changes must update the goldens in
+`tests/analysis_revision.rs`; `ANALYSIS_REVISION` is derived at build
+time and invalidates caches automatically.
+
 ## Supply chain
 
 ```sh

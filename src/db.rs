@@ -407,7 +407,7 @@ pub struct BinaryMeta {
     /// `None` marks a pre-v3 snapshot; a mismatch re-analyzes while
     /// carrying same-mapping annotations forward.
     #[serde(default)]
-    pub analysis_rev: Option<u32>,
+    pub analysis_rev: Option<u64>,
     /// Hash of the active user-seed set the snapshot was taken over.
     ///
     /// Computed by [`seeds_hash`] over the non-excluded rows: a change
@@ -651,7 +651,7 @@ pub struct ProjectInfo {
     /// Analysis revision the in-memory result was taken over (see
     /// [`crate::analysis::ANALYSIS_REVISION`]).
     #[serde(default)]
-    pub analysis_revision: u32,
+    pub analysis_revision: u64,
     /// Debug-info function rows attached at open (DWARF subprograms and
     /// PDB publics/procedures): zero without debug info.
     #[serde(default)]
