@@ -20,13 +20,16 @@ use crate::flirt::FlirtHint;
 use crate::loader::strings::{Encoding, StringHit};
 use crate::loader::{LoadedBinary, RawOptions, load_raw_vec};
 use crate::protocol::{MAX_ROWS, Page, page_envelope};
+use crate::query::{
+    BytesAs, BytesEndian, BytesView, CallNode, FuncMeta, MAX_COVERAGE_MNEMONICS, MAX_STRING_XREFS,
+    SliceNode, StringRow, StringXref, XrefRow, bytes_at_in, bytes_view_as_type_of, bytes_view_of,
+    file_off_of_in, section_of_in,
+};
 use crate::search::{ByteMatch, BytePattern};
 use crate::{
-    BytesAs, BytesEndian, BytesView, CallNode, DebugOptions, EnrichCtx, FuncMeta, FunctionFilter,
-    MAX_COVERAGE_MNEMONICS, MAX_STRING_XREFS, OpenDebug, OpenInputs, SliceNode, StringRow,
-    StringXref, WIRE_PROTOCOL, XrefRow, active_user_seeds, addr_pair, bytes_at_in,
-    bytes_view_as_type_of, bytes_view_of, cache_sha256, db, file_off_of_in, load_or_raw,
-    mapping_for, read_input_bytes, read_open_inputs, reload_binary, section_of_in, version,
+    DebugOptions, EnrichCtx, FunctionFilter, OpenDebug, OpenInputs, WIRE_PROTOCOL,
+    active_user_seeds, addr_pair, cache_sha256, db, load_or_raw, mapping_for, read_input_bytes,
+    read_open_inputs, reload_binary, version,
 };
 
 /// Opened analysis project: binary plus its cached analysis and annotations.

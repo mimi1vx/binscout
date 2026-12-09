@@ -1885,9 +1885,9 @@ fn loader_only_open_matches_full_open() {
         "annotations-export"
     );
 
-    let as_u8 = binscout::BytesAs::U8;
-    let as_cstr = binscout::BytesAs::CStr;
-    let le = binscout::BytesEndian::Le;
+    let as_u8 = binscout::query::BytesAs::U8;
+    let as_cstr = binscout::query::BytesAs::CStr;
+    let le = binscout::query::BytesEndian::Le;
     for (addr, len, as_view) in [(0u64, 16usize, as_u8), (string_base, 32usize, as_cstr)] {
         assert_eq!(
             serde_json::to_value(
