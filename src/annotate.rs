@@ -18,7 +18,7 @@ use crate::{active_user_seeds, db};
 /// Mutable borrow behind every persisting operation.
 ///
 /// Built by [`Snapshot`] owners via
-/// `Project::annotate`; holds no state beyond the borrow.
+/// Built by the crate-root wrapper's `annotate`; holds no state beyond the borrow.
 #[derive(Debug)]
 pub struct Annotate<'a>(&'a mut Snapshot);
 

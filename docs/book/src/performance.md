@@ -29,8 +29,8 @@ investigation pass using the bounded views:
 mapped to `project_info`, `functions_resolved(0, 1024)`,
 `func_meta`, `func_blocks_page(_, 0, 1024)`,
 `func_block_insns_page(_, first_block, 0, 1024)`,
-`query_xrefs(None, None, None, 0, 1024)`, and
-`query_strings(&StringsFilter::default())`. Every response is serialized
+`xrefs(None, None, None, 0, 1024)`, and
+`strings(&StringsFilter::default())`. Every response is serialized
 to JSON; the byte count covers the path-free canonical output so
 fresh/cached runs are comparable exactly.
 

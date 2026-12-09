@@ -488,7 +488,7 @@ pub struct RawOptions {
 /// True when `bytes` carry a recognized container magic (LE included),
 /// whether or not the full parse succeeds.
 ///
-/// [`crate::Project`] falls back to raw only below this line:
+/// Read opens fall back to raw only below this line:
 /// recognized-but-malformed containers report their parse error instead
 /// of silently opening as raw x86-64.
 #[must_use]
@@ -500,8 +500,8 @@ pub fn is_recognized(bytes: &[u8]) -> bool {
 ///
 /// Input longer than [`MAX_INPUT_BYTES`] is rejected before sniffing so a
 /// huge blob cannot allocate before table caps run; oversize returns
-/// [`Error::Limit`] (never [`Error::Invalid`]) so
-/// [`crate::load_or_raw`](crate::Project) does not fall back to raw.
+/// [`Error::Limit`] (never [`Error::Invalid`]) so the raw fallback
+/// does not apply.
 ///
 /// Fat (universal) Mach-O containers need a slice selection; without one
 /// this errors listing the available slice archs (see [`load_with_slice`]).
