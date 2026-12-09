@@ -39,7 +39,7 @@ use crate::error::{Error, Result};
 use crate::flirt::FlirtHint;
 use crate::loader::strings::{Encoding, StringHit};
 use crate::loader::{LoadedBinary, RawOptions, load_raw, load_raw_vec, load_with_debug};
-use crate::protocol::MAX_ROWS;
+use crate::protocol::{MAX_ROWS, Page, page_envelope};
 use crate::search::{ByteMatch, BytePattern};
 
 /// Crate version, also served via CLI `--version` and MCP `project_info`.
@@ -809,58 +809,6 @@ impl serde::Serialize for BytesView {
             st.skip_field("values_hex")?;
         }
         st.end()
-    }
-}
-
-/// One page of rows under the protocol-1 envelope
-/// (`docs/book/src/json-protocol.md`).
-///
-/// `total` is the exact row count before paging; `offset` echoes the
-/// request; `limit` is the effective limit clipped to the [`MAX_ROWS`] cap;
-/// `next_offset` is the next page's offset, or null when the page is
-/// exhausted (`offset + limit >= total`) or the effective limit is zero;
-/// `items` holds this page's rows in deterministic address order. An
-/// offset past the end is a normal empty page, not an error.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Page<T> {
-    /// Wire revision (see [`WIRE_PROTOCOL`]).
-    pub protocol: u32,
-    /// Exact row count before paging.
-    pub total: usize,
-    /// Requested offset, echoed back.
-    pub offset: usize,
-    /// Effective limit after the [`MAX_ROWS`] clip.
-    pub limit: usize,
-    /// Offset for the next page, or null when exhausted.
-    pub next_offset: Option<usize>,
-    /// This page's rows.
-    pub items: Vec<T>,
-}
-
-/// Wrap `items` in the protocol-1 [`Page`] envelope.
-///
-/// `limit` is clipped to [`MAX_ROWS`]; `next_offset` uses the effective
-/// limit with saturating arithmetic, so extreme offsets cannot wrap.
-pub(crate) fn page_envelope<T>(
-    total: usize,
-    offset: usize,
-    limit: usize,
-    items: Vec<T>,
-) -> Page<T> {
-    let effective = limit.min(MAX_ROWS);
-    let end = offset.saturating_add(effective);
-    let next_offset = if effective == 0 || end >= total {
-        None
-    } else {
-        Some(end)
-    };
-    Page {
-        protocol: WIRE_PROTOCOL,
-        total,
-        offset,
-        limit: effective,
-        next_offset,
-        items,
     }
 }
 

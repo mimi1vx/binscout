@@ -49,7 +49,7 @@
 //!    fixpoint: newly propagated pairs seed further rounds.
 //!
 //! [`diff_projects_page`] pages each of `added`/`removed`/`changed` under
-//! the protocol-1 [`crate::Page`] envelope with exact totals in
+//! the protocol-1 [`crate::protocol::Page`] envelope with exact totals in
 //! [`DiffSummary`]; [`diff_projects`] is the first page. [`diff_func`]
 //! drills into one function pair: blocks match by IR hash, then leftover
 //! blocks pair by address-order position, and every matched block carries
@@ -213,7 +213,7 @@ pub struct DiffSummary {
 
 /// Function-level diff between two binaries.
 ///
-/// `added`/`removed`/`changed` are protocol-1 [`crate::Page`]s over entry-
+/// `added`/`removed`/`changed` are protocol-1 [`crate::protocol::Page`]s over entry-
 /// or pair-ordered rows: `total` is the exact match count and `items` holds
 /// the requested page. `transfer` carries the side-B annotation document
 /// only when the caller asked for it (CLI `--transfer-renames` / MCP
@@ -232,11 +232,11 @@ pub struct DiffReport {
     /// Outcome counts.
     pub summary: DiffSummary,
     /// Functions only in side B, ordered by entry (paged).
-    pub added: crate::Page<FuncRow>,
+    pub added: crate::protocol::Page<FuncRow>,
     /// Functions only in side A, ordered by entry (paged).
-    pub removed: crate::Page<FuncRow>,
+    pub removed: crate::protocol::Page<FuncRow>,
     /// Matched-but-differing pairs, ordered by `(entry_a, entry_b)` (paged).
-    pub changed: crate::Page<ChangedRow>,
+    pub changed: crate::protocol::Page<ChangedRow>,
     /// Side-B rename transfer document, when requested.
     pub transfer: Option<crate::annotations::AnnotationDocument>,
 }
@@ -676,7 +676,7 @@ pub fn diff_projects_page(a: &Project, b: &Project, offset: usize, limit: usize)
     let added_total = added.len();
     let removed_total = removed.len();
     let changed_total = changed.len();
-    let added = crate::page_envelope(
+    let added = crate::protocol::page_envelope(
         added_total,
         offset,
         limit,
@@ -686,7 +686,7 @@ pub fn diff_projects_page(a: &Project, b: &Project, offset: usize, limit: usize)
             .take(limit.min(cap))
             .collect(),
     );
-    let removed = crate::page_envelope(
+    let removed = crate::protocol::page_envelope(
         removed_total,
         offset,
         limit,
@@ -696,7 +696,7 @@ pub fn diff_projects_page(a: &Project, b: &Project, offset: usize, limit: usize)
             .take(limit.min(cap))
             .collect(),
     );
-    let changed = crate::page_envelope(
+    let changed = crate::protocol::page_envelope(
         changed_total,
         offset,
         limit,
