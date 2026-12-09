@@ -245,8 +245,8 @@ fn macho_lc_main_entryoff_translates_to_va() {
     let path = common::write_bin(&dir, "lc-main-macho", &bytes);
     let db = common::temp_db(&dir, "lc-main-macho");
     let p = binscout::Project::open_with_db(&path, &db).expect("LC_MAIN image must open");
-    assert_eq!(p.binary().entry, Some(0x10000));
-    assert!(p.analysis().functions.contains_key(&0x10000));
+    assert_eq!(p.snapshot().binary().entry, Some(0x10000));
+    assert!(p.snapshot().analysis().functions.contains_key(&0x10000));
     common::cleanup(&dir);
 }
 
@@ -367,8 +367,8 @@ fn coff_opens_end_to_end_with_project() {
     // Full open path: section maps, analysis runs, format surfaces.
     let dir = common::tmpdir("coff-e2e");
     let p = common::open_test_project(&dir, builders::COFF_NAME);
-    assert_eq!(p.binary().format, BinaryFormat::Coff);
-    assert_eq!(p.binary().arch, Arch::X86_64);
+    assert_eq!(p.snapshot().binary().format, BinaryFormat::Coff);
+    assert_eq!(p.snapshot().binary().arch, Arch::X86_64);
     assert_eq!(p.query().project_info().format, "coff");
     common::cleanup(&dir);
 }

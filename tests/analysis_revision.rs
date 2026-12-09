@@ -185,7 +185,7 @@ fn fingerprint(a: &Analysis) -> u64 {
 fn open_fixture(name: &str) -> Analysis {
     let dir = common::tmpdir("analysis-rev");
     let p = common::open_test_project(&dir, name);
-    let a = p.analysis().clone();
+    let a = p.snapshot().analysis().clone();
     common::cleanup(&dir);
     a
 }
@@ -196,7 +196,7 @@ fn open_bytes(name: &str, bytes: &[u8]) -> Analysis {
     let db = common::temp_db(&dir, name);
     let p = binscout::Project::open_with_db(&bin, &db).expect("corpus binary must open");
     assert!(!db.exists(), "corpus opens must not save");
-    let a = p.analysis().clone();
+    let a = p.snapshot().analysis().clone();
     common::cleanup(&dir);
     a
 }

@@ -264,7 +264,7 @@ fn tags_survive_sidecar_round_trip() {
     let bin = write_fixture(&dir, builders::BASIC_NAME);
     let db = temp_db(&dir, "basic");
     let p = binscout::Project::open_with_db(&bin, &db).expect("fixture must open");
-    p.save().expect("snapshot saves");
+    p.snapshot().save().expect("snapshot saves");
     let q = binscout::Project::open_with_db(&bin, &db).expect("snapshot must reopen");
     let rows = q.query().strings(&filter()).expect("default query works");
     let marker = rows
@@ -280,7 +280,7 @@ fn tags_survive_sidecar_round_trip() {
 fn unfiltered_compat_view_still_sees_code_noise() {
     let dir = tmpdir("strings-compat");
     let p = open_test_project(&dir, builders::GARBAGE_NAME);
-    let rows = p.analysis().strings_page(0, 100);
+    let rows = p.snapshot().analysis().strings_page(0, 100);
     assert_eq!(
         values(&rows),
         [builders::GARBAGE_STR1, builders::GARBAGE_STR2]

@@ -35,8 +35,12 @@ fn write_raw(dir: &Path, name: &str, bytes: &[u8]) -> std::path::PathBuf {
 /// Open `bin` with `o`, save a full snapshot, and return the content identity.
 fn bootstrap_raw(bin: &Path, db: &Path, o: RawOptions) -> (u64, String, u64) {
     let p = Project::open_raw(bin, db, o).expect("raw open");
-    p.save().expect("bootstrap save");
-    (p.content_hash(), p.content_sha256().to_string(), p.size())
+    p.snapshot().save().expect("bootstrap save");
+    (
+        p.snapshot().content_hash(),
+        p.snapshot().content_sha256().to_string(),
+        p.snapshot().size(),
+    )
 }
 
 fn cached_with(db: &Path, hash: u64, sha256: &str, size: u64, m: &StoredMapping) -> db::Snapshot {
@@ -68,7 +72,7 @@ fn same_explicit_mapping_hits() {
         other => panic!("expected Hit, got {other:?}"),
     }
     let q = Project::open_raw(&bin, &db, o).expect("reopen hits");
-    assert!(q.analysis().functions.contains_key(&0x1000));
+    assert!(q.snapshot().analysis().functions.contains_key(&0x1000));
     common::cleanup(&dir);
 }
 
@@ -87,8 +91,8 @@ fn arch_change_is_stale_not_hit() {
     // Same bytes, no annotations: the other arch rebuilds instead of
     // reusing layouts, and records its own arch.
     let q = Project::open_raw(&bin, &db, b).expect("other arch rebuilds");
-    assert_eq!(q.binary().arch, Arch::X86_32);
-    assert!(q.analysis().functions.contains_key(&0x1000));
+    assert_eq!(q.snapshot().binary().arch, Arch::X86_32);
+    assert!(q.snapshot().analysis().functions.contains_key(&0x1000));
     common::cleanup(&dir);
 }
 
@@ -105,8 +109,8 @@ fn base_change_is_stale_not_hit() {
     assert_stale(cached_with(&db, hash, &sha256, size, &mapping_of(b)));
 
     let q = Project::open_raw(&bin, &db, b).expect("other base rebuilds");
-    assert!(q.analysis().functions.contains_key(&0x2000));
-    assert!(!q.analysis().functions.contains_key(&0x1000));
+    assert!(q.snapshot().analysis().functions.contains_key(&0x2000));
+    assert!(!q.snapshot().analysis().functions.contains_key(&0x1000));
     common::cleanup(&dir);
 }
 
@@ -133,11 +137,11 @@ fn auto_and_explicit_never_alias() {
 
     // Auto open falls back to raw x86-64 at base 0 for these bytes.
     let auto = Project::open_with_db(&bin, &db).expect("auto open");
-    assert_eq!(auto.binary().arch, Arch::X86_64);
-    auto.save().expect("save auto snapshot");
-    let hash = auto.content_hash();
-    let sha256 = auto.content_sha256().to_string();
-    let size = auto.size();
+    assert_eq!(auto.snapshot().binary().arch, Arch::X86_64);
+    auto.snapshot().save().expect("save auto snapshot");
+    let hash = auto.snapshot().content_hash();
+    let sha256 = auto.snapshot().content_sha256().to_string();
+    let size = auto.snapshot().size();
     drop(auto);
 
     // The identical effective mapping requested explicitly still misses:
@@ -182,7 +186,7 @@ fn same_mapping_stale_content_carries_annotations() {
     p.annotate()
         .set_comment(0x1001, "second nop")
         .expect("comment");
-    let old_hash = p.content_hash();
+    let old_hash = p.snapshot().content_hash();
     drop(p);
 
     let mut patched_bytes = bytes.clone();
@@ -192,9 +196,11 @@ fn same_mapping_stale_content_carries_annotations() {
     assert_ne!(old_hash, new_hash);
 
     let q = Project::open_raw(&bin, &db, o).expect("stale same-mapping open");
-    assert_eq!(q.function_name(0x1000).as_deref(), Some("entry"));
+    assert_eq!(q.snapshot().function_name(0x1000).as_deref(), Some("entry"));
     assert_eq!(
-        q.annotation(0x1001).and_then(|a| a.comment.as_deref()),
+        q.snapshot()
+            .annotation(0x1001)
+            .and_then(|a| a.comment.as_deref()),
         Some("second nop")
     );
     // No read-side save: the sidecar still holds the old snapshot.
@@ -262,24 +268,31 @@ fn mapping_conflict_with_annotations_errors_without_writes() {
     let meta = db::BinaryMeta {
         version: db::SCHEMA_VERSION,
         binary_path: bin.display().to_string(),
-        content_hash: q.content_hash(),
-        content_sha256: q.content_sha256().to_string(),
+        content_hash: q.snapshot().content_hash(),
+        content_sha256: q.snapshot().content_sha256().to_string(),
         size: bytes.len() as u64,
-        arch: db::arch_name(q.binary().arch).to_string(),
-        format: db::format_name(q.binary().format).to_string(),
-        entry: q.binary().entry,
+        arch: db::arch_name(q.snapshot().binary().arch).to_string(),
+        format: db::format_name(q.snapshot().binary().format).to_string(),
+        entry: q.snapshot().binary().entry,
         supported: true,
         reason: None,
-        mapping: Some(q.mapping().clone()),
+        mapping: Some(q.snapshot().mapping().clone()),
         analysis_rev: Some(db::ANALYSIS_REVISION),
-        diagnostics_truncated: q.analysis().diagnostics.truncated,
-        diagnostics_omitted: q.analysis().diagnostics.omitted,
-        inferred_truncated: q.analysis().diagnostics.inferred_truncated,
-        inferred_omitted: q.analysis().diagnostics.inferred_omitted,
+        diagnostics_truncated: q.snapshot().analysis().diagnostics.truncated,
+        diagnostics_omitted: q.snapshot().analysis().diagnostics.omitted,
+        inferred_truncated: q.snapshot().analysis().diagnostics.inferred_truncated,
+        inferred_omitted: q.snapshot().analysis().diagnostics.inferred_omitted,
         debug: db::DebugId::default(),
         seeds_hash: 0,
     };
-    let err = db::save(&hog, &meta, q.analysis(), q.annotations(), q.func_seeds()).unwrap_err();
+    let err = db::save(
+        &hog,
+        &meta,
+        q.snapshot().analysis(),
+        q.snapshot().annotations(),
+        q.snapshot().func_seeds(),
+    )
+    .unwrap_err();
     assert!(
         err.to_string().contains("separate --db"),
         "save must refuse cross-mapping overwrite: {err:?}"
@@ -298,8 +311,8 @@ fn mapping_conflict_without_annotations_rebuilds() {
 
     bootstrap_raw(&bin, &db, a);
     let q = Project::open_raw(&bin, &db, b).expect("empty sidecar rebuilds");
-    assert!(q.annotations().is_empty());
-    assert!(q.analysis().functions.contains_key(&0x2000));
+    assert!(q.snapshot().annotations().is_empty());
+    assert!(q.snapshot().analysis().functions.contains_key(&0x2000));
     common::cleanup(&dir);
 }
 
@@ -344,7 +357,7 @@ fn legacy_empty_rebuilds_not_trusted() {
     let size = bytes.len() as u64;
     assert_stale(cached_with(&db, hash, &sha256, size, &mapping_of(o)));
     let q = Project::open_raw(&bin, &db, o).expect("legacy rebuilds");
-    assert!(q.analysis().functions.contains_key(&0x1000));
+    assert!(q.snapshot().analysis().functions.contains_key(&0x1000));
     common::cleanup(&dir);
 }
 
@@ -433,8 +446,8 @@ fn analysis_rev_mismatch_reanalyzes_same_mapping() {
     // Same mapping and bytes, stale revision: re-analyze, annotations survive.
     assert_stale(cached_with(&db, hash, &sha256, size, &mapping_of(o)));
     let q = Project::open_raw(&bin, &db, o).expect("rev-mismatched open");
-    assert_eq!(q.function_name(0x1000).as_deref(), Some("entry"));
-    assert!(q.analysis().functions.contains_key(&0x1000));
+    assert_eq!(q.snapshot().function_name(0x1000).as_deref(), Some("entry"));
+    assert!(q.snapshot().analysis().functions.contains_key(&0x1000));
     common::cleanup(&dir);
 }
 
@@ -447,16 +460,19 @@ fn reads_never_create_sidecars() {
     let o = opts(Arch::X86_64, 0x1000, None);
 
     let p = Project::open_raw(&bin, &db, o).expect("fresh raw open");
-    assert!(p.analysis().functions.contains_key(&0x1000));
+    assert!(p.snapshot().analysis().functions.contains_key(&0x1000));
     assert!(!db.exists(), "reads never create the sidecar");
 
     // A stale same-mapping open also leaves the sidecar alone.
-    p.save().expect("save once");
+    p.snapshot().save().expect("save once");
     let mut patched_bytes = bytes.clone();
     patched_bytes[2] = 0x90;
     std::fs::write(&bin, &patched_bytes).expect("patch");
     let q = Project::open_raw(&bin, &db, o).expect("stale open");
-    assert_eq!(q.content_hash(), db::content_hash(&patched_bytes));
+    assert_eq!(
+        q.snapshot().content_hash(),
+        db::content_hash(&patched_bytes)
+    );
     let handle = db::open_db(&db).expect("open db");
     let stored = db::load(&handle)
         .expect("load")
@@ -521,9 +537,9 @@ fn explicit_raw_parity_across_arches() {
         let o = opts(arch, base, None);
 
         let p = Project::open_raw(&bin, &db, o).expect("explicit raw open");
-        assert_eq!(p.binary().arch, arch, "{arch:?}");
+        assert_eq!(p.snapshot().binary().arch, arch, "{arch:?}");
         assert!(
-            p.analysis().functions.contains_key(&base),
+            p.snapshot().analysis().functions.contains_key(&base),
             "{arch:?} must find a function at its base {base:#x}"
         );
         let info = p.query().project_info();
@@ -551,12 +567,12 @@ fn explicit_raw_entry_reports_and_seeds() {
     let o = opts(Arch::X86_64, base, Some(base));
 
     let p = Project::open_raw(&bin, &db, o).expect("raw open with entry");
-    assert_eq!(p.binary().entry, Some(base));
+    assert_eq!(p.snapshot().binary().entry, Some(base));
     let info = p.query().project_info();
     assert_eq!(info.mode, "raw");
     assert_eq!(info.base, Some(base));
     assert_eq!(info.entry, Some(base));
-    assert!(p.analysis().functions.contains_key(&base));
+    assert!(p.snapshot().analysis().functions.contains_key(&base));
     common::cleanup(&dir);
 }
 

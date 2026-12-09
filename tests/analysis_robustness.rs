@@ -64,7 +64,7 @@ fn pattern_filter_compiles_lazily_without_panic() {
 fn project_open_and_pattern_query_survive_edge_cases() {
     let dir = tmpdir("analysis-robustness");
     let p = open_test_project(&dir, builders::BASIC_NAME);
-    assert!(!p.analysis().functions.is_empty());
+    assert!(!p.snapshot().analysis().functions.is_empty());
     let hit = p
         .query()
         .strings(&StringsFilter {

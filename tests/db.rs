@@ -78,8 +78,8 @@ fn save_load_round_trip_preserves_analysis_and_annotations() {
     let (bin, db) = write_fixture(&dir, "t.bin", &bytes);
 
     let mut p = Project::open_with_db(&bin, &db).expect("open analyzes");
-    assert_eq!(p.analysis().summary().functions, 1);
-    assert!(p.analysis().functions.contains_key(&0x400000));
+    assert_eq!(p.snapshot().analysis().summary().functions, 1);
+    assert!(p.snapshot().analysis().functions.contains_key(&0x400000));
     p.annotate()
         .rename_function(0x400000, "main")
         .expect("rename");
@@ -87,18 +87,23 @@ fn save_load_round_trip_preserves_analysis_and_annotations() {
         .set_comment(0x400000, "entry point")
         .expect("comment");
     assert!(db.exists(), "annotation setters persist to the db file");
-    let before = p.analysis().summary();
-    let before_edges = p.analysis().call_edges();
-    let before_xrefs = p.analysis().xrefs.len();
+    let before = p.snapshot().analysis().summary();
+    let before_edges = p.snapshot().analysis().call_edges();
+    let before_xrefs = p.snapshot().analysis().xrefs.len();
 
     drop(p);
     let q = Project::open_with_db(&bin, &db).expect("reopen loads snapshot");
-    assert_eq!(q.analysis().summary(), before);
-    assert_eq!(q.analysis().call_edges(), before_edges);
-    assert_eq!(q.analysis().xrefs.len(), before_xrefs);
-    assert_eq!(q.function_name(0x400000).as_deref(), Some("main"));
+    assert_eq!(q.snapshot().analysis().summary(), before);
+    assert_eq!(q.snapshot().analysis().call_edges(), before_edges);
+    assert_eq!(q.snapshot().analysis().xrefs.len(), before_xrefs);
     assert_eq!(
-        q.annotation(0x400000).map(|a| a.comment.as_deref()),
+        q.snapshot().function_name(0x400000).as_deref(),
+        Some("main")
+    );
+    assert_eq!(
+        q.snapshot()
+            .annotation(0x400000)
+            .map(|a| a.comment.as_deref()),
         Some(Some("entry point"))
     );
     assert_eq!(q.query().project_info().annotations, 1);
@@ -118,7 +123,7 @@ fn content_hash_change_reanalyzes_but_annotations_survive() {
     let (bin, db) = write_fixture(&dir, "r.bin", &bytes);
 
     let mut p = Project::open_with_db(&bin, &db).expect("open");
-    let old_hash = p.content_hash();
+    let old_hash = p.snapshot().content_hash();
     p.annotate()
         .rename_function(0x400000, "main")
         .expect("rename");
@@ -135,14 +140,19 @@ fn content_hash_change_reanalyzes_but_annotations_survive() {
     std::fs::write(&bin, &patched).expect("patch fixture");
 
     let q = Project::open_with_db(&bin, &db).expect("reopen re-analyzes");
-    assert_ne!(q.content_hash(), old_hash);
-    assert_eq!(q.function_name(0x400000).as_deref(), Some("main"));
+    assert_ne!(q.snapshot().content_hash(), old_hash);
     assert_eq!(
-        q.annotation(0x400001).map(|a| a.comment.as_deref()),
+        q.snapshot().function_name(0x400000).as_deref(),
+        Some("main")
+    );
+    assert_eq!(
+        q.snapshot()
+            .annotation(0x400001)
+            .map(|a| a.comment.as_deref()),
         Some(Some("second nop")),
         "annotations survive re-analysis by address"
     );
-    let entry_block = &q.analysis().functions[&0x400000]
+    let entry_block = &q.snapshot().analysis().functions[&0x400000]
         .blocks
         .values()
         .next()
@@ -169,13 +179,13 @@ fn project_info_is_json_with_matching_counts() {
     assert!(info.reason.is_none());
     assert_eq!(v["supported"], true);
     assert!(v["reason"].is_null());
-    let s = p.analysis().summary();
+    let s = p.snapshot().analysis().summary();
     assert_eq!(info.functions, s.functions);
     assert_eq!(info.blocks, s.blocks);
     assert_eq!(info.insns, s.insns);
     assert_eq!(info.xrefs, s.xrefs);
     assert_eq!(info.strings, s.strings);
-    assert_eq!(info.content_hash, p.content_hash());
+    assert_eq!(info.content_hash, p.snapshot().content_hash());
     cleanup(&dir);
 }
 
@@ -224,16 +234,19 @@ fn rename_unknown_function_errors_and_clears() {
     p.annotate()
         .rename_function(0x400000, "main")
         .expect("rename");
-    assert_eq!(p.function_name(0x400000).as_deref(), Some("main"));
+    assert_eq!(
+        p.snapshot().function_name(0x400000).as_deref(),
+        Some("main")
+    );
     p.annotate().rename_function(0x400000, "").expect("clear");
-    assert!(p.annotation(0x400000).is_none());
+    assert!(p.snapshot().annotation(0x400000).is_none());
     assert_eq!(p.query().project_info().annotations, 0);
     // Empty comment clears the same way.
     p.annotate().set_comment(0x400000, "hi").expect("comment");
     p.annotate()
         .set_comment(0x400000, "")
         .expect("clear comment");
-    assert!(p.annotation(0x400000).is_none());
+    assert!(p.snapshot().annotation(0x400000).is_none());
     cleanup(&dir);
 }
 
@@ -249,9 +262,13 @@ fn save_only_writes_db_path() {
         .rename_function(0x400000, "main")
         .expect("rename");
     p.annotate().set_comment(0x400001, "note").expect("comment");
-    p.save().expect("explicit save");
+    p.snapshot().save().expect("explicit save");
 
-    assert_ne!(p.db_path(), p.path(), "db and binary paths differ");
+    assert_ne!(
+        p.snapshot().db_path(),
+        p.snapshot().path(),
+        "db and binary paths differ"
+    );
     assert_eq!(std::fs::read(&bin).expect("read"), bytes);
     let after_meta = std::fs::metadata(&bin).expect("meta");
     assert_eq!(
@@ -299,12 +316,12 @@ fn stats_reports_db_size_and_matching_counts() {
     );
 
     // After a save the sidecar exists and db_size matches the file.
-    p.save().expect("save");
+    p.snapshot().save().expect("save");
     let file_size = std::fs::metadata(&db).expect("sidecar").len();
     assert!(file_size > 0);
     let v = p.query().stats_json().expect("stats");
     assert_eq!(v["db_size"], file_size);
-    assert_eq!(v["content_hash"], p.content_hash());
+    assert_eq!(v["content_hash"], p.snapshot().content_hash());
     assert_eq!(v["size"], std::fs::metadata(&bin).expect("binary").len());
     let info = serde_json::to_value(p.query().project_info()).expect("info serializes");
     for k in [
@@ -335,16 +352,20 @@ fn snapshot_round_trip_preserves_every_instruction() {
         let bin = common::write_fixture(&dir, name);
         let db = common::temp_db(&dir, "fidelity");
         let p = Project::open_with_db(&bin, &db).expect("fixture must open");
-        let entries: Vec<u64> = p.analysis().functions.keys().copied().collect();
+        let entries: Vec<u64> = p.snapshot().analysis().functions.keys().copied().collect();
         let before: Vec<serde_json::Value> = entries
             .iter()
             .map(|e| p.query().func_detail(*e).expect("detail"))
             .collect();
-        let summary = p.analysis().summary();
-        p.save().expect("save");
+        let summary = p.snapshot().analysis().summary();
+        p.snapshot().save().expect("save");
         drop(p);
         let q = Project::open_with_db(&bin, &db).expect("reopen loads snapshot");
-        assert_eq!(q.analysis().summary(), summary, "{name} summary differs");
+        assert_eq!(
+            q.snapshot().analysis().summary(),
+            summary,
+            "{name} summary differs"
+        );
         for (entry, want) in entries.iter().zip(before.iter()) {
             let got = q.query().func_detail(*entry).expect("detail after reopen");
             assert_eq!(&got, want, "{name} func {entry:#x} differs");
@@ -369,7 +390,7 @@ fn fixture_snapshots_stay_under_size_cap() {
         let bin = common::write_fixture(&dir, name);
         let db = common::temp_db(&dir, "cap");
         let p = Project::open_with_db(&bin, &db).expect("fixture must open");
-        p.save().expect("save");
+        p.snapshot().save().expect("save");
         let size = std::fs::metadata(&db).expect("sidecar").len();
         assert!(
             size < CAP,
@@ -385,7 +406,7 @@ fn compact_db_reclaims_and_keeps_snapshot_loadable() {
     let bin = common::write_fixture(&dir, common::builders::BASIC_NAME);
     let db = common::temp_db(&dir, "compact");
     let p = Project::open_with_db(&bin, &db).expect("open");
-    p.save().expect("save");
+    p.snapshot().save().expect("save");
     let before = std::fs::metadata(&db).expect("sidecar").len();
     // Compact on a fresh snapshot is a no-op or a shrink, never a failure,
     // and the snapshot stays loadable afterwards.
@@ -394,8 +415,8 @@ fn compact_db_reclaims_and_keeps_snapshot_loadable() {
     assert!(after <= before, "compact must not grow the file");
     let q = Project::open_with_db(&bin, &db).expect("reopen after compact");
     assert_eq!(
-        q.analysis().summary(),
-        p.analysis().summary(),
+        q.snapshot().analysis().summary(),
+        p.snapshot().analysis().summary(),
         "snapshot survives compaction"
     );
     common::cleanup(&dir);
@@ -412,9 +433,9 @@ fn annotate_round_trip_rename_comment_reopen_clear() {
     let string_va = common::builders::BASIC_STRING_VA;
 
     let mut p = Project::open_with_db(&bin, &db).expect("open");
-    assert!(p.analysis().functions.contains_key(&entry));
+    assert!(p.snapshot().analysis().functions.contains_key(&entry));
     assert_eq!(
-        p.function_name(entry).as_deref(),
+        p.snapshot().function_name(entry).as_deref(),
         Some(common::builders::BASIC_EXPORT)
     );
 
@@ -422,9 +443,14 @@ fn annotate_round_trip_rename_comment_reopen_clear() {
     p.annotate()
         .rename_function(entry, "renamed_entry")
         .expect("rename");
-    assert_eq!(p.function_name(entry).as_deref(), Some("renamed_entry"));
     assert_eq!(
-        p.annotation(entry).and_then(|a| a.name.as_deref()),
+        p.snapshot().function_name(entry).as_deref(),
+        Some("renamed_entry")
+    );
+    assert_eq!(
+        p.snapshot()
+            .annotation(entry)
+            .and_then(|a| a.name.as_deref()),
         Some("renamed_entry")
     );
     assert_eq!(p.query().annotation_json(entry)["name"], "renamed_entry");
@@ -446,14 +472,19 @@ fn annotate_round_trip_rename_comment_reopen_clear() {
     );
     assert!(p.query().annotation_json(string_va)["name"].is_null());
     assert_eq!(
-        p.annotation(string_va).and_then(|a| a.comment.as_deref()),
+        p.snapshot()
+            .annotation(string_va)
+            .and_then(|a| a.comment.as_deref()),
         Some("string note")
     );
 
     // Both survive a DB reopen.
     drop(p);
     let mut q = Project::open_with_db(&bin, &db).expect("reopen");
-    assert_eq!(q.function_name(entry).as_deref(), Some("renamed_entry"));
+    assert_eq!(
+        q.snapshot().function_name(entry).as_deref(),
+        Some("renamed_entry")
+    );
     assert_eq!(q.query().annotation_json(entry)["name"], "renamed_entry");
     assert_eq!(
         q.query().annotation_json(string_va)["comment"],
@@ -470,29 +501,29 @@ fn annotate_round_trip_rename_comment_reopen_clear() {
     q.annotate()
         .rename_function(entry, "")
         .expect("clear rename");
-    assert!(q.annotation(entry).is_none());
+    assert!(q.snapshot().annotation(entry).is_none());
     assert!(q.query().annotation_json(entry)["name"].is_null());
     assert_eq!(
-        q.function_name(entry).as_deref(),
+        q.snapshot().function_name(entry).as_deref(),
         Some(common::builders::BASIC_EXPORT)
     );
     q.annotate()
         .set_comment(string_va, "")
         .expect("clear comment");
-    assert!(q.annotation(string_va).is_none());
+    assert!(q.snapshot().annotation(string_va).is_none());
     let cleared = q.query().annotation_json(string_va);
     assert!(cleared["name"].is_null() && cleared["comment"].is_null());
 
     // Cleared state survives a reopen too.
     drop(q);
     let r = Project::open_with_db(&bin, &db).expect("reopen after clear");
-    assert!(r.annotation(entry).is_none());
+    assert!(r.snapshot().annotation(entry).is_none());
     assert!(r.query().annotation_json(entry)["name"].is_null());
     assert_eq!(
-        r.function_name(entry).as_deref(),
+        r.snapshot().function_name(entry).as_deref(),
         Some(common::builders::BASIC_EXPORT)
     );
-    assert!(r.annotation(string_va).is_none());
+    assert!(r.snapshot().annotation(string_va).is_none());
     assert!(r.query().annotation_json(string_va)["comment"].is_null());
     assert_eq!(r.query().project_info().annotations, 0);
 

@@ -1015,8 +1015,8 @@ fn load(
             // Stale or missing snapshot: same skip as before, so repeat
             // loads on an unchanged binary neither rewrite tables nor grow
             // free pages. Misses and stale opens still save below.
-            if !p.snapshot_fresh() {
-                p.save()?;
+            if !p.snapshot().is_fresh() {
+                p.snapshot().save()?;
             }
             Ok(serde_json::to_value(p.query().project_info()).expect("project_info serializes"))
         }

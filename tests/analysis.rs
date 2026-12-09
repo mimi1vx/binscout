@@ -350,7 +350,8 @@ fn garbage_fixture_yields_no_string_xrefs() {
     let dir = common::tmpdir("x2-garbage");
     let p = common::open_test_project(&dir, builders::GARBAGE_NAME);
     assert!(
-        p.analysis()
+        p.snapshot()
+            .analysis()
             .xrefs_page(Some(XrefKind::String), 0, 64)
             .is_empty(),
         "garbage must produce zero false string xrefs"
@@ -452,7 +453,7 @@ fn backward_jump_below_first_entry_stays_unowned() {
         entry: Some(0x1010),
     };
     let p = binscout::Project::open_raw(&bin, &db, opts).expect("raw open");
-    assert_eq!(p.analysis().containing_function(0x1000), None);
+    assert_eq!(p.snapshot().analysis().containing_function(0x1000), None);
     assert!(p.query().func_detail(0x1000).is_err());
     let page = p.query().slice_page(0x1010, 5, 0, 64).expect("slice pages");
     let row = page
@@ -461,9 +462,12 @@ fn backward_jump_below_first_entry_stays_unowned() {
         .find(|n| n.addr == 0x1000)
         .expect("call xref reaches below-entry addr");
     assert_eq!(row.func, None);
-    assert_eq!(row.func, p.analysis().containing_function(row.addr));
+    assert_eq!(
+        row.func,
+        p.snapshot().analysis().containing_function(row.addr)
+    );
     for n in &page.items {
-        assert_eq!(n.func, p.analysis().containing_function(n.addr));
+        assert_eq!(n.func, p.snapshot().analysis().containing_function(n.addr));
     }
     common::cleanup(&dir);
 }

@@ -28,7 +28,7 @@ fn open_raw_fixture_ok() {
         "/tests/fixtures/raw-x64.bin"
     )))
     .expect("raw fixture must open");
-    assert!(p.path().is_file());
+    assert!(p.snapshot().path().is_file());
 }
 
 // --- F0 synthetic fixtures: builders-over-blobs, hermetic, deterministic ---
@@ -123,7 +123,8 @@ fn pe32_basic_opens_end_to_end() {
     assert!(info.reason.is_none());
     assert!(info.functions >= 1, "entry func must be found");
     assert!(
-        p.analysis()
+        p.snapshot()
+            .analysis()
             .strings
             .iter()
             .any(|h| h.value == builders::BASIC_STRING),
@@ -174,10 +175,13 @@ fn le_fixture_opens_and_analyzes_as_x86_32() {
     let bin = common::write_fixture(&dir, builders::LE_NAME);
     let db = common::temp_db(&dir, "le");
     let p = binscout::Project::open_with_db(&bin, &db).expect("synthetic LE must open");
-    assert_eq!(p.binary().format, binscout::loader::BinaryFormat::Le);
-    assert_eq!(p.binary().arch, binscout::disasm::Arch::X86_32);
-    assert_eq!(p.binary().entry, Some(0x10000));
-    assert_eq!(p.binary().sections.len(), 1);
+    assert_eq!(
+        p.snapshot().binary().format,
+        binscout::loader::BinaryFormat::Le
+    );
+    assert_eq!(p.snapshot().binary().arch, binscout::disasm::Arch::X86_32);
+    assert_eq!(p.snapshot().binary().entry, Some(0x10000));
+    assert_eq!(p.snapshot().binary().sections.len(), 1);
     assert!(
         !p.query().functions_resolved(0, 10).is_empty(),
         "LE code must yield functions"
@@ -212,8 +216,11 @@ fn truncated_le_never_falls_back_to_raw() {
 fn unrecognized_bytes_still_fall_back_to_raw() {
     let dir = common::tmpdir("l1-raw");
     let p = common::open_test_project(&dir, builders::GARBAGE_NAME);
-    assert_eq!(p.binary().format, binscout::loader::BinaryFormat::Raw);
-    assert_eq!(p.binary().arch, binscout::disasm::Arch::X86_64);
+    assert_eq!(
+        p.snapshot().binary().format,
+        binscout::loader::BinaryFormat::Raw
+    );
+    assert_eq!(p.snapshot().binary().arch, binscout::disasm::Arch::X86_64);
     common::cleanup(&dir);
 }
 

@@ -50,7 +50,7 @@ pub struct Snapshot {
     stale_warning: Option<String>,
     /// Whether the sidecar already holds this exact snapshot: set when the
     /// open replayed a cache hit, or after a full rewrite (see
-    /// [`Snapshot::snapshot_fresh`]). Atomic so [`Snapshot::save`] can mark
+    /// [`Snapshot::is_fresh`]). Atomic so [`Snapshot::save`] can mark
     /// the snapshot fresh through `&self` while `Snapshot` stays `Send + Sync`.
     pub(crate) snapshot_fresh: AtomicBool,
 }
@@ -393,7 +393,7 @@ impl Snapshot {
     /// Rewriting every table and re-inserting identical rows still strands
     /// free pages, so the compaction runs on every full rewrite; repeat
     /// `load`s skip [`Snapshot::save`] entirely while
-    /// [`Snapshot::snapshot_fresh`] holds.
+    /// [`Snapshot::is_fresh`] holds.
     ///
     /// # Errors
     /// [`Error::Storage`] on any `redb`, encoding, or compaction failure.
@@ -481,7 +481,7 @@ impl Snapshot {
     /// pages. Single-row annotation writes keep the sidecar in sync without
     /// clearing this; full-rewrite fallbacks re-mark it on commit.
     #[must_use]
-    pub fn snapshot_fresh(&self) -> bool {
+    pub fn is_fresh(&self) -> bool {
         self.snapshot_fresh.load(Ordering::Relaxed)
     }
 
@@ -869,7 +869,7 @@ impl LoaderSnapshot {
     /// Always true: a [`LoaderSnapshot`] only exists for a cache hit, so
     /// `load` skips its `save` exactly like a fresh full open.
     #[must_use]
-    pub fn snapshot_fresh(&self) -> bool {
+    pub fn is_fresh(&self) -> bool {
         true
     }
 

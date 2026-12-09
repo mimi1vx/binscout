@@ -227,7 +227,10 @@ fn symbols_output_exposes_locals_with_hex_twins() {
     assert_eq!(rows[1]["address"], RELOC_BASE + 2);
     assert_eq!(rows[1]["address_hex"], "0x10002");
     // Project display names resolve through the symbol table.
-    assert_eq!(p.function_name(RELOC_BASE + 2).as_deref(), Some("sthelp"));
+    assert_eq!(
+        p.snapshot().function_name(RELOC_BASE + 2).as_deref(),
+        Some("sthelp")
+    );
     common::cleanup(&dir);
 }
 
@@ -241,11 +244,17 @@ fn rename_still_wins_over_symbol_name() {
     p.annotate()
         .rename_function(RELOC_BASE + 2, "custom")
         .expect("rename works");
-    assert_eq!(p.function_name(RELOC_BASE + 2).as_deref(), Some("custom"));
+    assert_eq!(
+        p.snapshot().function_name(RELOC_BASE + 2).as_deref(),
+        Some("custom")
+    );
     p.annotate()
         .rename_function(RELOC_BASE + 2, "")
         .expect("clear works");
-    assert_eq!(p.function_name(RELOC_BASE + 2).as_deref(), Some("sthelp"));
+    assert_eq!(
+        p.snapshot().function_name(RELOC_BASE + 2).as_deref(),
+        Some("sthelp")
+    );
     common::cleanup(&dir);
 }
 

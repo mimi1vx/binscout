@@ -58,9 +58,9 @@ fn open_bss(tag: &str) -> (Project, std::path::PathBuf, std::path::PathBuf) {
     let bin = write_bin(&dir, "bss.elf", &bss_elf());
     let db = temp_db(&dir, "bss");
     let p = Project::open_with_db(&bin, &db).expect("bss ELF must open");
-    assert_eq!(p.binary().segments.len(), 1);
-    assert_eq!(p.binary().segments[0].data.len(), FILE_LEN);
-    assert_eq!(p.binary().segments[0].mem_size, MEM_SIZE);
+    assert_eq!(p.snapshot().binary().segments.len(), 1);
+    assert_eq!(p.snapshot().binary().segments[0].data.len(), FILE_LEN);
+    assert_eq!(p.snapshot().binary().segments[0].mem_size, MEM_SIZE);
     (p, bin, dir)
 }
 

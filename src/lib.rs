@@ -533,20 +533,6 @@ pub struct Project {
     snapshot: Snapshot,
 }
 
-impl std::ops::Deref for Project {
-    type Target = Snapshot;
-
-    fn deref(&self) -> &Snapshot {
-        &self.snapshot
-    }
-}
-
-impl std::ops::DerefMut for Project {
-    fn deref_mut(&mut self) -> &mut Snapshot {
-        &mut self.snapshot
-    }
-}
-
 impl Project {
     /// Borrow the underlying snapshot: every read and write lives there.
     #[must_use]

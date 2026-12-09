@@ -142,7 +142,8 @@ fn raw_open_sees_notrack_jmp_as_indirect() {
     )
     .expect("raw open must analyze");
     assert_eq!(
-        p.analysis()
+        p.snapshot()
+            .analysis()
             .diagnostics
             .records
             .iter()

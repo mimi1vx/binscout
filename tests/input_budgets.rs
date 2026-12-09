@@ -612,7 +612,7 @@ fn snapshot_annotation_row_cap_exact_and_over() {
     let db_path = temp_db(&dir, "rows");
     // Seed a valid snapshot first.
     let proj = binscout::Project::open_with_db(&bin, &db_path).expect("opens");
-    proj.save().expect("saves");
+    proj.snapshot().save().expect("saves");
     assert_eq!(db::MAX_SNAPSHOT_ANNOTATIONS, 10_000);
 
     // Forge exactly 10k annotation rows in one transaction: Hit-path decode
@@ -632,7 +632,7 @@ fn snapshot_annotation_row_cap_exact_and_over() {
         }
     }
     let proj = binscout::Project::open_with_db(&bin, &db_path).expect("10k annotations pass");
-    assert_eq!(proj.annotations().len(), 10_000);
+    assert_eq!(proj.snapshot().annotations().len(), 10_000);
 
     // One more row trips the cap on the Hit path.
     {
@@ -676,15 +676,15 @@ fn save_rejects_oversize_annotations_before_writing() {
     let meta = binscout::db::BinaryMeta {
         version: binscout::db::SCHEMA_VERSION,
         binary_path: bin.display().to_string(),
-        content_hash: proj.content_hash(),
-        content_sha256: proj.content_sha256().to_string(),
+        content_hash: proj.snapshot().content_hash(),
+        content_sha256: proj.snapshot().content_sha256().to_string(),
         size: 1,
         arch: "x86_32".to_string(),
         format: "pe".to_string(),
         entry: None,
         supported: true,
         reason: None,
-        mapping: Some(proj.mapping().clone()),
+        mapping: Some(proj.snapshot().mapping().clone()),
         analysis_rev: Some(binscout::db::ANALYSIS_REVISION),
         diagnostics_truncated: false,
         diagnostics_omitted: 0,
@@ -705,9 +705,9 @@ fn save_rejects_oversize_annotations_before_writing() {
     let err = db::save(
         &database,
         &meta,
-        proj.analysis(),
+        proj.snapshot().analysis(),
         &annotations,
-        proj.func_seeds(),
+        proj.snapshot().func_seeds(),
     )
     .unwrap_err();
     assert!(

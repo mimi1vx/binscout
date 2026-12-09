@@ -1850,8 +1850,8 @@ impl BinscoutMcp {
         let _db_guard = db_mutex.lock().unwrap_or_else(|e| e.into_inner());
         let proj = entry.lock_project();
         // Same skip as CLI `load`: a fresh snapshot needs no rewrite.
-        if !proj.snapshot_fresh() {
-            proj.save().map_err(error_data)?;
+        if !proj.snapshot().is_fresh() {
+            proj.snapshot().save().map_err(error_data)?;
         }
         ok(serde_json::to_value(proj.query().project_info()).expect("project_info serializes"))
     }
@@ -3227,7 +3227,10 @@ mod tests {
                 &crate::DebugOptions::default(),
             )
             .expect("first open");
-        assert_eq!(first.lock_project().analysis().summary().insns, 3);
+        assert_eq!(
+            first.lock_project().snapshot().analysis().summary().insns,
+            3
+        );
         // Same path, different length: the entry must revalidate.
         std::fs::write(&bin, [0x90, 0xC3]).expect("rewrite blob");
         let second = mcp
@@ -3240,7 +3243,10 @@ mod tests {
             )
             .expect("second open");
         assert!(!Arc::ptr_eq(&first, &second), "edit must replace the entry");
-        assert_eq!(second.lock_project().analysis().summary().insns, 2);
+        assert_eq!(
+            second.lock_project().snapshot().analysis().summary().insns,
+            2
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 
