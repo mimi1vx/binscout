@@ -240,7 +240,7 @@ fn fresh_save_and_reopen_agree_on_diagnostics_and_reasons() {
     };
 
     let mut p = binscout::Project::open_raw(&bin, &db, opts).expect("raw open must analyze");
-    let fresh: Analysis = p.analysis().clone();
+    let fresh: Analysis = p.snapshot().analysis().clone();
     assert_eq!(
         diagnostics_of(&fresh),
         [(0x1000, DiagnosticKind::UnresolvedIndirectCall)]
@@ -254,15 +254,18 @@ fn fresh_save_and_reopen_agree_on_diagnostics_and_reasons() {
         .expect("rename");
     drop(p);
     let q = binscout::Project::open_raw(&bin, &db, opts).expect("reopen must hit");
-    assert_eq!(q.analysis().diagnostics, fresh.diagnostics);
+    assert_eq!(q.snapshot().analysis().diagnostics, fresh.diagnostics);
     for (entry, func) in &fresh.functions {
         assert_eq!(
-            q.analysis().functions[entry].reason_list(),
+            q.snapshot().analysis().functions[entry].reason_list(),
             func.reason_list(),
             "reasons must survive save/reopen at {entry:#x}"
         );
     }
-    assert_eq!(q.function_name(0x1008).as_deref(), Some("framed"));
+    assert_eq!(
+        q.snapshot().function_name(0x1008).as_deref(),
+        Some("framed")
+    );
 
     // Same-mapping re-analysis after a patch keeps the shape: diagnostics
     // follow the bytes, annotations follow the address.
@@ -271,8 +274,11 @@ fn fresh_save_and_reopen_agree_on_diagnostics_and_reasons() {
     patched[1] = 0x90;
     std::fs::write(&bin, &patched).expect("patch fixture");
     let r = binscout::Project::open_raw(&bin, &db, opts).expect("stale must reanalyze");
-    assert!(r.analysis().diagnostics.records.is_empty());
-    assert_eq!(r.function_name(0x1008).as_deref(), Some("framed"));
+    assert!(r.snapshot().analysis().diagnostics.records.is_empty());
+    assert_eq!(
+        r.snapshot().function_name(0x1008).as_deref(),
+        Some("framed")
+    );
     common::cleanup(&dir);
 }
 
@@ -290,9 +296,9 @@ fn revision_mismatch_reanalyzes_instead_of_synthesizing_clean() {
         entry: Some(0x1000),
     };
     let p = binscout::Project::open_raw(&bin, &db, opts).expect("open");
-    let fresh_diagnostics = p.analysis().diagnostics.clone();
+    let fresh_diagnostics = p.snapshot().analysis().diagnostics.clone();
     assert_eq!(fresh_diagnostics.records.len(), 1);
-    p.save().expect("save");
+    p.snapshot().save().expect("save");
     drop(p);
 
     // Simulate a pre-diagnostics snapshot: a stale analysis revision must
@@ -311,7 +317,7 @@ fn revision_mismatch_reanalyzes_instead_of_synthesizing_clean() {
     }
 
     let q = binscout::Project::open_raw(&bin, &db, opts).expect("stale must reanalyze");
-    assert_eq!(q.analysis().diagnostics, fresh_diagnostics);
+    assert_eq!(q.snapshot().analysis().diagnostics, fresh_diagnostics);
     common::cleanup(&dir);
 }
 
@@ -330,8 +336,8 @@ fn missing_diagnostics_table_errors_instead_of_clean_synthesis() {
         entry: Some(0x1000),
     };
     let p = binscout::Project::open_raw(&bin, &db, opts).expect("open");
-    assert_eq!(p.analysis().diagnostics.records.len(), 1);
-    p.save().expect("save");
+    assert_eq!(p.snapshot().analysis().diagnostics.records.len(), 1);
+    p.snapshot().save().expect("save");
     drop(p);
 
     {
@@ -387,12 +393,12 @@ fn diagnostic_cap_truncates_with_omitted_count_and_continues() {
         entry: Some(0x1000),
     };
     let p = binscout::Project::open_raw(&bin, &db, opts).expect("open");
-    assert!(p.analysis().diagnostics.truncated);
-    p.save().expect("save truncated snapshot");
+    assert!(p.snapshot().analysis().diagnostics.truncated);
+    p.snapshot().save().expect("save truncated snapshot");
     drop(p);
     let q = binscout::Project::open_raw(&bin, &db, opts).expect("reopen");
-    assert_eq!(q.analysis().diagnostics, over.diagnostics);
-    assert_eq!(q.analysis().diagnostics.omitted, 1);
+    assert_eq!(q.snapshot().analysis().diagnostics, over.diagnostics);
+    assert_eq!(q.snapshot().analysis().diagnostics.omitted, 1);
     common::cleanup(&dir);
 }
 
@@ -599,12 +605,15 @@ fn func_meta_carries_reasons_and_survives_rename_and_reopen() {
     assert_eq!(meta.reasons, [DiscoveryReason::DirectCall]);
     // Reasons and diagnostics survive a snapshot reopen bit-identically.
     let before = p.query().diagnostics(None, None, 0, 50).expect("before");
-    p.save().expect("save");
+    p.snapshot().save().expect("save");
     drop(p);
     let dir_bin = dir.join("three.bin");
     let db = common::temp_db(&dir, "three");
     let q = binscout::Project::open_raw(&dir_bin, &db, three_site_opts()).expect("reopen");
-    assert_eq!(q.function_name(0x1010).as_deref(), Some("jump_target"));
+    assert_eq!(
+        q.snapshot().function_name(0x1010).as_deref(),
+        Some("jump_target")
+    );
     assert_eq!(
         q.query().func_meta(0x1010).expect("reopened meta").reasons,
         [DiscoveryReason::DirectCall]
@@ -676,7 +685,7 @@ fn truncated_totals_round_trip_through_info_and_pages() {
     assert_eq!(page.total, MAX_DIAGNOSTICS);
     assert_eq!(page.items.len(), 50);
     assert_eq!(page.next_offset, Some(50));
-    p.save().expect("save truncated snapshot");
+    p.snapshot().save().expect("save truncated snapshot");
     drop(p);
     let q = binscout::Project::open_raw(&bin, &db, opts).expect("reopen");
     assert_eq!(q.query().project_info(), info);

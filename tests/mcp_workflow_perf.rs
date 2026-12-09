@@ -73,13 +73,14 @@ fn run_workflow(p: &Project) -> (serde_json::Value, usize) {
     let info = serde_json::to_value(p.query().project_info()).expect("info serializes");
     let functions = serde_json::to_value(p.query().functions_resolved(0, 1024)).expect("functions");
     let entry = p
+        .snapshot()
         .analysis()
         .functions
         .keys()
         .next()
         .copied()
         .expect("fixture has a function");
-    let block = *p.analysis().functions[&entry]
+    let block = *p.snapshot().analysis().functions[&entry]
         .blocks
         .keys()
         .next()
@@ -239,7 +240,9 @@ fn check_agree(tag: &str, cold: &[StepOutput], saved: &[StepOutput], repeated: &
 
 fn fixture_counts(p: &Project) -> serde_json::Value {
     let info = p.query().project_info();
-    let size = std::fs::metadata(p.path()).map(|m| m.len()).unwrap_or(0);
+    let size = std::fs::metadata(p.snapshot().path())
+        .map(|m| m.len())
+        .unwrap_or(0);
     serde_json::json!({
         "file_bytes": size, "functions": info.functions, "blocks": info.blocks,
         "insns": info.insns, "xrefs": info.xrefs, "strings": info.strings,
@@ -269,7 +272,7 @@ fn perf_small_workflow() {
     let bin = common::write_fixture(&sdir, SMALL_NAME);
     let db = common::temp_db(&sdir, "saved");
     let p = Project::open_with_db(&bin, &db).expect("small opens");
-    p.save().expect("save sidecar");
+    p.snapshot().save().expect("save sidecar");
     drop(p);
     let saved = scenario_saved(&bin, &db, &open);
 
@@ -307,7 +310,7 @@ fn perf_large_workflow() {
     let bin = common::write_bin(&sdir, "large.bin", &bytes);
     let db = common::temp_db(&sdir, "saved");
     let p = Project::open_raw(&bin, &db, raw_opts()).expect("large opens");
-    p.save().expect("save sidecar");
+    p.snapshot().save().expect("save sidecar");
     drop(p);
     let saved = scenario_saved(&bin, &db, &open);
 

@@ -128,8 +128,16 @@ fn run(args: &[&str]) -> (bool, Value) {
 fn propagation_pairs_unique_neighbours() {
     let dir = tmpdir("diffdepth-prop");
     let (pa, pb) = open_pair(&dir, &prop_a(), &prop_b());
-    assert_eq!(pa.analysis().functions.len(), 4, "fixture A shape");
-    assert_eq!(pb.analysis().functions.len(), 4, "fixture B shape");
+    assert_eq!(
+        pa.snapshot().analysis().functions.len(),
+        4,
+        "fixture A shape"
+    );
+    assert_eq!(
+        pb.snapshot().analysis().functions.len(),
+        4,
+        "fixture B shape"
+    );
 
     let r = binscout::diff::diff_projects(&pa.query(), &pb.query());
     assert_eq!(
@@ -285,8 +293,8 @@ fn transfer_renames_round_trips_through_import() {
         .expect("import");
     assert_eq!(summary.rows, 2);
     assert_eq!(summary.changed, 2);
-    assert_eq!(pb.function_name(0x0).as_deref(), Some("first"));
-    assert_eq!(pb.function_name(0xB).as_deref(), Some("second"));
+    assert_eq!(pb.snapshot().function_name(0x0).as_deref(), Some("first"));
+    assert_eq!(pb.snapshot().function_name(0xB).as_deref(), Some("second"));
     cleanup(&dir);
 }
 
@@ -445,7 +453,7 @@ fn cli_diff_transfer_embeds_an_importable_document() {
     assert_eq!(v["changed"], 1);
     let pb = binscout::Project::open_with_db(&b, temp_db(&dir, "persist-b").as_path())
         .expect("reopen b");
-    assert_eq!(pb.function_name(0xB).as_deref(), Some("ported"));
+    assert_eq!(pb.snapshot().function_name(0xB).as_deref(), Some("ported"));
     cleanup(&dir);
 }
 

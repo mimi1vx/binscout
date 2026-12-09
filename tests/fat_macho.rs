@@ -298,7 +298,7 @@ fn fat_slice_alias_shares_annotations() {
     proj.annotate()
         .rename_function(0x1000, "slice_main")
         .expect("rename under arm64");
-    proj.save().expect("save slice snapshot");
+    proj.snapshot().save().expect("save slice snapshot");
     drop(proj);
 
     // The canonical spelling reopens the same snapshot: no mapping
@@ -312,7 +312,7 @@ fn fat_slice_alias_shares_annotations() {
     )
     .expect("aarch64 must reopen");
     assert_eq!(
-        again.function_name(0x1000).as_deref(),
+        again.snapshot().function_name(0x1000).as_deref(),
         Some("slice_main"),
         "alias spelling must share annotations with the canonical one"
     );
@@ -505,7 +505,7 @@ fn fat_open_mapped_threads_selection_end_to_end() {
     assert_eq!(info.arch, "aarch64");
 
     // The saved slice snapshot reopens under the same selection.
-    arm.save().expect("save slice snapshot");
+    arm.snapshot().save().expect("save slice snapshot");
     let again = binscout::open_mapped(
         &bin,
         Some(&db_arm),
@@ -515,7 +515,7 @@ fn fat_open_mapped_threads_selection_end_to_end() {
     )
     .expect("same slice must reopen");
     assert_eq!(again.query().project_info().mode, "fat");
-    assert_eq!(again.binary().arch, Arch::Aarch64);
+    assert_eq!(again.snapshot().binary().arch, Arch::Aarch64);
 
     // Explicit raw and fat selections are exclusive.
     let raw = binscout::loader::RawOptions {

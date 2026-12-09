@@ -850,7 +850,7 @@ fn range_accounting_agrees_with_actual_lifts() {
     let bin = write_bin(&dir, "mixed.bin", &[0x0f, 0xa2, 0x0f, 0xa2, 0x90, 0xc3]);
     let db = temp_db(&dir, "mixed");
     let p = binscout::Project::open_with_db(&bin, &db).expect("raw fallback opens");
-    assert_eq!(p.binary().arch, Arch::X86_64);
+    assert_eq!(p.snapshot().binary().arch, Arch::X86_64);
 
     let v = p
         .query()

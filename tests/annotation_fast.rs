@@ -11,13 +11,14 @@ use binscout::error::Error;
 
 fn bootstrap(bin: &Path, db: &Path) -> Project {
     let p = Project::open_with_db(bin, db).expect("open");
-    p.save().expect("bootstrap full save");
+    p.snapshot().save().expect("bootstrap full save");
     Project::open_with_db(bin, db).expect("reopen bootstrapped")
 }
 
 fn dumped_annotations(bin: &Path, db: &Path) -> BTreeMap<u64, Annotation> {
     Project::open_with_db(bin, db)
         .expect("reopen")
+        .snapshot()
         .annotations()
         .clone()
 }
@@ -86,22 +87,30 @@ fn fast_rename_matches_full_reference() {
     let bytes_before = std::fs::read(&bin).expect("read bin");
 
     let mut p = bootstrap(&bin, &db);
-    let before_summary = p.analysis().summary();
-    let before_edges = p.analysis().call_edges();
+    let before_summary = p.snapshot().analysis().summary();
+    let before_edges = p.snapshot().analysis().call_edges();
     let meta = persisted_meta(&bin, &db);
 
     p.annotate()
         .rename_function(entry, "fast_entry")
         .expect("rename");
-    assert_eq!(p.function_name(entry).as_deref(), Some("fast_entry"));
+    assert_eq!(
+        p.snapshot().function_name(entry).as_deref(),
+        Some("fast_entry")
+    );
 
     drop(p);
     let q = Project::open_with_db(&bin, &db).expect("reopen");
-    assert_eq!(q.analysis().summary(), before_summary);
-    assert_eq!(q.analysis().call_edges(), before_edges);
-    assert_eq!(q.function_name(entry).as_deref(), Some("fast_entry"));
+    assert_eq!(q.snapshot().analysis().summary(), before_summary);
+    assert_eq!(q.snapshot().analysis().call_edges(), before_edges);
     assert_eq!(
-        q.annotation(entry).and_then(|a| a.name.as_deref()),
+        q.snapshot().function_name(entry).as_deref(),
+        Some("fast_entry")
+    );
+    assert_eq!(
+        q.snapshot()
+            .annotation(entry)
+            .and_then(|a| a.name.as_deref()),
         Some("fast_entry")
     );
 
@@ -115,7 +124,7 @@ fn fast_rename_matches_full_reference() {
     );
     let loaded_fast = load_rebuilt(&db, &bin);
     let loaded_ref = {
-        full_save_reference(&ref_db, q.analysis(), &expected_ann, &meta);
+        full_save_reference(&ref_db, q.snapshot().analysis(), &expected_ann, &meta);
         load_rebuilt(&ref_db, &bin)
     };
     assert_eq!(loaded_fast.0.summary(), loaded_ref.0.summary());
@@ -139,7 +148,7 @@ fn fast_comment_matches_full_reference() {
     let bytes_before = std::fs::read(&bin).expect("read bin");
 
     let mut p = bootstrap(&bin, &db);
-    let before_summary = p.analysis().summary();
+    let before_summary = p.snapshot().analysis().summary();
     let meta = persisted_meta(&bin, &db);
 
     p.annotate()
@@ -147,9 +156,11 @@ fn fast_comment_matches_full_reference() {
         .expect("comment");
     drop(p);
     let q = Project::open_with_db(&bin, &db).expect("reopen");
-    assert_eq!(q.analysis().summary(), before_summary);
+    assert_eq!(q.snapshot().analysis().summary(), before_summary);
     assert_eq!(
-        q.annotation(string_va).and_then(|a| a.comment.as_deref()),
+        q.snapshot()
+            .annotation(string_va)
+            .and_then(|a| a.comment.as_deref()),
         Some("string note")
     );
 
@@ -163,7 +174,7 @@ fn fast_comment_matches_full_reference() {
     );
     let loaded_fast = load_rebuilt(&db, &bin);
     let loaded_ref = {
-        full_save_reference(&ref_db, q.analysis(), &expected_ann, &meta);
+        full_save_reference(&ref_db, q.snapshot().analysis(), &expected_ann, &meta);
         load_rebuilt(&ref_db, &bin)
     };
     assert_eq!(loaded_fast.1, loaded_ref.1);
@@ -181,55 +192,68 @@ fn fast_clear_keeps_sibling_field_and_matches_full() {
     let entry = common::builders::BASIC_ENTRY_VA;
 
     let mut p = bootstrap(&bin, &db);
-    let before_summary = p.analysis().summary();
+    let before_summary = p.snapshot().analysis().summary();
     p.annotate().rename_function(entry, "both").expect("rename");
     p.annotate().set_comment(entry, "keep me").expect("comment");
     assert_eq!(
-        p.annotation(entry).and_then(|a| a.name.as_deref()),
+        p.snapshot()
+            .annotation(entry)
+            .and_then(|a| a.name.as_deref()),
         Some("both")
     );
     assert_eq!(
-        p.annotation(entry).and_then(|a| a.comment.as_deref()),
+        p.snapshot()
+            .annotation(entry)
+            .and_then(|a| a.comment.as_deref()),
         Some("keep me")
     );
 
     p.annotate()
         .rename_function(entry, "")
         .expect("clear rename");
-    assert!(p.annotation(entry).is_some(), "comment keeps row alive");
+    assert!(
+        p.snapshot().annotation(entry).is_some(),
+        "comment keeps row alive"
+    );
     assert_eq!(
-        p.annotation(entry).and_then(|a| a.comment.as_deref()),
+        p.snapshot()
+            .annotation(entry)
+            .and_then(|a| a.comment.as_deref()),
         Some("keep me")
     );
     assert!(
-        p.annotation(entry)
+        p.snapshot()
+            .annotation(entry)
             .and_then(|a| a.name.as_deref())
             .is_none()
     );
     assert_eq!(
-        p.function_name(entry).as_deref(),
+        p.snapshot().function_name(entry).as_deref(),
         Some(common::builders::BASIC_EXPORT)
     );
 
     drop(p);
     let mut q = Project::open_with_db(&bin, &db).expect("reopen");
-    assert_eq!(q.analysis().summary(), before_summary);
+    assert_eq!(q.snapshot().analysis().summary(), before_summary);
     assert_eq!(
-        q.annotation(entry).and_then(|a| a.comment.as_deref()),
+        q.snapshot()
+            .annotation(entry)
+            .and_then(|a| a.comment.as_deref()),
         Some("keep me")
     );
     assert!(
-        q.annotation(entry)
+        q.snapshot()
+            .annotation(entry)
             .and_then(|a| a.name.as_deref())
             .is_none()
     );
 
     q.annotate().set_comment(entry, "").expect("clear comment");
-    assert!(q.annotation(entry).is_none());
+    assert!(q.snapshot().annotation(entry).is_none());
     drop(q);
     let r = Project::open_with_db(&bin, &db).expect("reopen after clear");
-    assert!(r.annotation(entry).is_none());
-    assert_eq!(r.analysis().summary(), before_summary);
+    assert!(r.snapshot().annotation(entry).is_none());
+    assert_eq!(r.snapshot().analysis().summary(), before_summary);
     assert_eq!(r.query().project_info().annotations, 0);
     common::cleanup(&dir);
 }
@@ -247,16 +271,16 @@ fn fresh_db_bootstraps_full_snapshot() {
         let info = probe.query().project_info();
         let meta = db::BinaryMeta {
             version: db::SCHEMA_VERSION,
-            binary_path: probe.path().display().to_string(),
-            content_hash: probe.content_hash(),
-            content_sha256: probe.content_sha256().to_string(),
+            binary_path: probe.snapshot().path().display().to_string(),
+            content_hash: probe.snapshot().content_hash(),
+            content_sha256: probe.snapshot().content_sha256().to_string(),
             size: info.size,
             arch: info.arch.clone(),
             format: info.format.clone(),
             entry: info.entry,
             supported: true,
             reason: None,
-            mapping: Some(probe.mapping().clone()),
+            mapping: Some(probe.snapshot().mapping().clone()),
             analysis_rev: Some(db::ANALYSIS_REVISION),
             diagnostics_truncated: false,
             diagnostics_omitted: 0,
@@ -277,15 +301,15 @@ fn fresh_db_bootstraps_full_snapshot() {
     let _ = std::fs::remove_file(&db);
 
     let mut p = Project::open_with_db(&bin, &db).expect("open fresh");
-    let fresh_summary = p.analysis().summary();
+    let fresh_summary = p.snapshot().analysis().summary();
     p.annotate()
         .rename_function(entry, "first")
         .expect("first rename bootstraps");
     assert!(db.exists());
     drop(p);
     let q = Project::open_with_db(&bin, &db).expect("reopen");
-    assert_eq!(q.analysis().summary(), fresh_summary);
-    assert_eq!(q.function_name(entry).as_deref(), Some("first"));
+    assert_eq!(q.snapshot().analysis().summary(), fresh_summary);
+    assert_eq!(q.snapshot().function_name(entry).as_deref(), Some("first"));
     common::cleanup(&dir);
 }
 
@@ -304,7 +328,7 @@ fn changed_binary_forces_full_save_and_keeps_annotations() {
     p.annotate()
         .set_comment(string_va, "survives patch")
         .expect("comment");
-    let old_hash = p.content_hash();
+    let old_hash = p.snapshot().content_hash();
     drop(p);
 
     let mut bytes = std::fs::read(&bin).expect("read");
@@ -318,24 +342,34 @@ fn changed_binary_forces_full_save_and_keeps_annotations() {
     assert_ne!(old_hash, new_hash);
 
     let mut q = Project::open_with_db(&bin, &db).expect("reopen re-analyzes");
-    assert_eq!(q.content_hash(), new_hash);
-    assert_eq!(q.function_name(entry).as_deref(), Some("survivor"));
-    let reanalyzed_summary = q.analysis().summary();
+    assert_eq!(q.snapshot().content_hash(), new_hash);
+    assert_eq!(
+        q.snapshot().function_name(entry).as_deref(),
+        Some("survivor")
+    );
+    let reanalyzed_summary = q.snapshot().analysis().summary();
 
     q.annotate()
         .set_comment(entry, "after patch")
         .expect("comment after patch");
     drop(q);
     let r = Project::open_with_db(&bin, &db).expect("reopen after full");
-    assert_eq!(r.content_hash(), new_hash);
-    assert_eq!(r.analysis().summary(), reanalyzed_summary);
-    assert_eq!(r.function_name(entry).as_deref(), Some("survivor"));
+    assert_eq!(r.snapshot().content_hash(), new_hash);
+    assert_eq!(r.snapshot().analysis().summary(), reanalyzed_summary);
     assert_eq!(
-        r.annotation(string_va).and_then(|a| a.comment.as_deref()),
+        r.snapshot().function_name(entry).as_deref(),
+        Some("survivor")
+    );
+    assert_eq!(
+        r.snapshot()
+            .annotation(string_va)
+            .and_then(|a| a.comment.as_deref()),
         Some("survives patch")
     );
     assert_eq!(
-        r.annotation(entry).and_then(|a| a.comment.as_deref()),
+        r.snapshot()
+            .annotation(entry)
+            .and_then(|a| a.comment.as_deref()),
         Some("after patch")
     );
     let handle = db::open_db(&db).expect("open");
@@ -353,7 +387,7 @@ fn unrelated_annotations_survive_fast_writes() {
     let string_va = common::builders::BASIC_STRING_VA;
 
     let mut p = bootstrap(&bin, &db);
-    let before_summary = p.analysis().summary();
+    let before_summary = p.snapshot().analysis().summary();
     p.annotate().rename_function(entry, "keep-a").expect("a");
     p.annotate().set_comment(string_va, "keep-b").expect("b");
     let data_va = common::builders::DATA_VA;
@@ -361,14 +395,18 @@ fn unrelated_annotations_survive_fast_writes() {
     drop(p);
 
     let q = Project::open_with_db(&bin, &db).expect("reopen");
-    assert_eq!(q.analysis().summary(), before_summary);
-    assert_eq!(q.function_name(entry).as_deref(), Some("keep-a"));
+    assert_eq!(q.snapshot().analysis().summary(), before_summary);
+    assert_eq!(q.snapshot().function_name(entry).as_deref(), Some("keep-a"));
     assert_eq!(
-        q.annotation(string_va).and_then(|a| a.comment.as_deref()),
+        q.snapshot()
+            .annotation(string_va)
+            .and_then(|a| a.comment.as_deref()),
         Some("keep-b")
     );
     assert_eq!(
-        q.annotation(data_va).and_then(|a| a.comment.as_deref()),
+        q.snapshot()
+            .annotation(data_va)
+            .and_then(|a| a.comment.as_deref()),
         Some("third")
     );
     assert_eq!(q.query().project_info().annotations, 3);
@@ -379,13 +417,17 @@ fn unrelated_annotations_survive_fast_writes() {
         .expect("mutate b");
     drop(r);
     let s = Project::open_with_db(&bin, &db).expect("reopen");
-    assert_eq!(s.function_name(entry).as_deref(), Some("keep-a"));
+    assert_eq!(s.snapshot().function_name(entry).as_deref(), Some("keep-a"));
     assert_eq!(
-        s.annotation(data_va).and_then(|a| a.comment.as_deref()),
+        s.snapshot()
+            .annotation(data_va)
+            .and_then(|a| a.comment.as_deref()),
         Some("third")
     );
     assert_eq!(
-        s.annotation(string_va).and_then(|a| a.comment.as_deref()),
+        s.snapshot()
+            .annotation(string_va)
+            .and_then(|a| a.comment.as_deref()),
         Some("keep-b2")
     );
     assert_eq!(dumped_annotations(&bin, &db).len(), 3);
@@ -580,14 +622,14 @@ fn concurrent_sidecar_change_falls_back_to_full() {
     let db = common::temp_db(&dir, "shared");
 
     let proj = Project::open_with_db(&bin_a, &db).expect("open a");
-    proj.save().expect("bootstrap a");
+    proj.snapshot().save().expect("bootstrap a");
     drop(proj);
     let mut proj_a = Project::open_with_db(&bin_a, &db).expect("reopen a");
     let entry_a = common::builders::BASIC_ENTRY_VA;
 
     {
         let proj_b = Project::open_with_db(&bin_b, &db).expect("open b");
-        proj_b.save().expect("overwrite with b");
+        proj_b.snapshot().save().expect("overwrite with b");
     }
     {
         let hash_b = db::content_hash(&std::fs::read(&bin_b).expect("read b"));
@@ -603,11 +645,11 @@ fn concurrent_sidecar_change_falls_back_to_full() {
     drop(proj_a);
     let reopened_a = Project::open_with_db(&bin_a, &db).expect("reopen a");
     assert_eq!(
-        reopened_a.function_name(entry_a).as_deref(),
+        reopened_a.snapshot().function_name(entry_a).as_deref(),
         Some("after-race")
     );
     let hash_a = db::content_hash(&std::fs::read(&bin_a).expect("read a"));
-    assert_eq!(reopened_a.content_hash(), hash_a);
+    assert_eq!(reopened_a.snapshot().content_hash(), hash_a);
     {
         let h = db::open_db(&db).expect("open");
         let loaded = db::load(&h).expect("load").expect("snapshot");

@@ -286,8 +286,8 @@ fn raw_open_path_matches_direct_analyze() {
     };
     let proj = Project::open_raw(&path, &db, opts).expect("raw opens");
     let direct = analyze(&load_raw(&bytes, opts).expect("raw loads")).expect("analyzes");
-    assert_eq!(entries_of(proj.analysis()), entries_of(&direct));
-    assert_eq!(entries_of(proj.analysis()), [0xA000]);
+    assert_eq!(entries_of(proj.snapshot().analysis()), entries_of(&direct));
+    assert_eq!(entries_of(proj.snapshot().analysis()), [0xA000]);
     cleanup(&dir);
 }
 

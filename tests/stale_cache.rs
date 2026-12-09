@@ -161,7 +161,7 @@ fn fresh_analysis(bytes: &[u8]) -> binscout::analysis::Analysis {
     let db = common::temp_db(&dir, "golden");
     let p = Project::open_with_db(&bin, &db).expect("golden open");
     assert!(!db.exists(), "golden open must not save");
-    let analysis = p.analysis().clone();
+    let analysis = p.snapshot().analysis().clone();
     common::cleanup(&dir);
     analysis
 }
@@ -195,8 +195,8 @@ fn hit_loads_cached_snapshot() {
     p.annotate()
         .rename_function(0x400000, "main")
         .expect("rename");
-    let before = p.analysis().clone();
-    let before_edges = p.analysis().call_edges();
+    let before = p.snapshot().analysis().clone();
+    let before_edges = p.snapshot().analysis().call_edges();
     drop(p);
 
     let raw_for_hit = std::fs::read(&bin).expect("read");
@@ -249,8 +249,11 @@ fn hit_loads_cached_snapshot() {
     }
 
     let q = Project::open_with_db(&bin, &db).expect("reopen");
-    assert_same_analysis(q.analysis(), &before);
-    assert_eq!(q.function_name(0x400000).as_deref(), Some("main"));
+    assert_same_analysis(q.snapshot().analysis(), &before);
+    assert_eq!(
+        q.snapshot().function_name(0x400000).as_deref(),
+        Some("main")
+    );
     common::cleanup(&dir);
 }
 
@@ -327,7 +330,7 @@ fn missing_derived_tables_error_on_hit_but_stale_skips() {
     let db = common::temp_db(&dir, "m");
 
     let p = Project::open_with_db(&bin, &db).expect("open");
-    p.save().expect("save full snapshot");
+    p.snapshot().save().expect("save full snapshot");
     drop(p);
     let (old_hash, old_sha256, old_size) = ident(&bytes);
 
@@ -379,7 +382,7 @@ fn missing_derived_tables_error_on_hit_but_stale_skips() {
         );
     }
     let q = Project::open_with_db(&bin, &db).expect("stale open succeeds");
-    assert_same_analysis(q.analysis(), &fresh_analysis(&new_bytes));
+    assert_same_analysis(q.snapshot().analysis(), &fresh_analysis(&new_bytes));
     common::cleanup(&dir);
 }
 
@@ -424,8 +427,11 @@ fn version_mismatch_is_stale_but_carries_annotations() {
         }
     }
     let q = Project::open_with_db(&bin, &db).expect("stale open succeeds");
-    assert_eq!(q.function_name(0x400000).as_deref(), Some("main"));
-    assert_same_analysis(q.analysis(), &fresh_analysis(&bytes));
+    assert_eq!(
+        q.snapshot().function_name(0x400000).as_deref(),
+        Some("main")
+    );
+    assert_same_analysis(q.snapshot().analysis(), &fresh_analysis(&bytes));
 
     // Mismatched hash: the version only gates analysis decoding, which the
     // stale path skips; annotations still carry over.
@@ -460,8 +466,11 @@ fn version_mismatch_is_stale_but_carries_annotations() {
         }
     }
     let q = Project::open_with_db(&bin, &db).expect("stale open succeeds");
-    assert_eq!(q.function_name(0x400000).as_deref(), Some("main"));
-    assert_same_analysis(q.analysis(), &fresh_analysis(&new_bytes));
+    assert_eq!(
+        q.snapshot().function_name(0x400000).as_deref(),
+        Some("main")
+    );
+    assert_same_analysis(q.snapshot().analysis(), &fresh_analysis(&new_bytes));
     common::cleanup(&dir);
 }
 
@@ -512,12 +521,17 @@ fn analysis_rev_mismatch_is_stale_but_carries_annotations() {
         }
     }
     let q = Project::open_with_db(&bin, &db).expect("stale open succeeds");
-    assert_eq!(q.function_name(0x400000).as_deref(), Some("main"));
     assert_eq!(
-        q.annotation(0x400001).and_then(|a| a.comment.as_deref()),
+        q.snapshot().function_name(0x400000).as_deref(),
+        Some("main")
+    );
+    assert_eq!(
+        q.snapshot()
+            .annotation(0x400001)
+            .and_then(|a| a.comment.as_deref()),
         Some("second nop")
     );
-    assert_same_analysis(q.analysis(), &fresh_analysis(&bytes));
+    assert_same_analysis(q.snapshot().analysis(), &fresh_analysis(&bytes));
     common::cleanup(&dir);
 }
 
@@ -566,15 +580,20 @@ fn healthy_stale_carries_annotations_matches_fresh_and_never_saves() {
     std::fs::write(&bin, &new_bytes).expect("patch fixture");
 
     let q = Project::open_with_db(&bin, &db).expect("stale open");
-    assert_ne!(q.content_hash(), old_hash);
-    assert_eq!(q.function_name(0x400000).as_deref(), Some("main"));
+    assert_ne!(q.snapshot().content_hash(), old_hash);
     assert_eq!(
-        q.annotation(0x400001).and_then(|a| a.comment.as_deref()),
+        q.snapshot().function_name(0x400000).as_deref(),
+        Some("main")
+    );
+    assert_eq!(
+        q.snapshot()
+            .annotation(0x400001)
+            .and_then(|a| a.comment.as_deref()),
         Some("second nop"),
         "annotations survive re-analysis by address"
     );
-    assert_same_analysis(q.analysis(), &fresh_analysis(&new_bytes));
-    let entry_block = &q.analysis().functions[&0x400000]
+    assert_same_analysis(q.snapshot().analysis(), &fresh_analysis(&new_bytes));
+    let entry_block = &q.snapshot().analysis().functions[&0x400000]
         .blocks
         .values()
         .next()
@@ -664,12 +683,17 @@ fn stale_corrupt_derived_rows_are_discarded() {
         );
     }
     let q = Project::open_with_db(&bin, &db).expect("stale open succeeds");
-    assert_eq!(q.function_name(0x400000).as_deref(), Some("main"));
     assert_eq!(
-        q.annotation(0x400001).and_then(|a| a.comment.as_deref()),
+        q.snapshot().function_name(0x400000).as_deref(),
+        Some("main")
+    );
+    assert_eq!(
+        q.snapshot()
+            .annotation(0x400001)
+            .and_then(|a| a.comment.as_deref()),
         Some("second nop")
     );
-    assert_same_analysis(q.analysis(), &fresh_analysis(&new_bytes));
+    assert_same_analysis(q.snapshot().analysis(), &fresh_analysis(&new_bytes));
     common::cleanup(&dir);
 }
 
@@ -721,7 +745,7 @@ fn stale_missing_annotations_table_reads_empty() {
     let db = common::temp_db(&dir, "t");
 
     let p = Project::open_with_db(&bin, &db).expect("open");
-    p.save().expect("save full snapshot");
+    p.snapshot().save().expect("save full snapshot");
     drop(p);
     {
         let handle = db::open_db(&db).expect("open db");
@@ -733,8 +757,8 @@ fn stale_missing_annotations_table_reads_empty() {
     let new_bytes = patched(bytes);
     std::fs::write(&bin, &new_bytes).expect("patch fixture");
     let q = Project::open_with_db(&bin, &db).expect("stale open succeeds");
-    assert!(q.annotations().is_empty());
-    assert_same_analysis(q.analysis(), &fresh_analysis(&new_bytes));
+    assert!(q.snapshot().annotations().is_empty());
+    assert_same_analysis(q.snapshot().analysis(), &fresh_analysis(&new_bytes));
     common::cleanup(&dir);
 }
 
@@ -767,7 +791,7 @@ fn stale_snapshot_reads_one_coherent_sidecar_generation() {
         .annotate()
         .set_comment(entry_b, "bee")
         .expect("comment b");
-    proj_b.save().expect("overwrite sidecar with b");
+    proj_b.snapshot().save().expect("overwrite sidecar with b");
     drop(proj_b);
 
     let bytes_a = std::fs::read(&bin_a).expect("read a");
@@ -840,8 +864,11 @@ fn stale_open_ignores_large_derived_tables() {
     let new_bytes = patched(bytes);
     std::fs::write(&bin, &new_bytes).expect("patch fixture");
     let q = Project::open_with_db(&bin, &db).expect("stale open skips junk rows");
-    assert_eq!(q.function_name(0x400000).as_deref(), Some("main"));
-    assert_same_analysis(q.analysis(), &fresh_analysis(&new_bytes));
+    assert_eq!(
+        q.snapshot().function_name(0x400000).as_deref(),
+        Some("main")
+    );
+    assert_same_analysis(q.snapshot().analysis(), &fresh_analysis(&new_bytes));
     common::cleanup(&dir);
 }
 
@@ -884,8 +911,11 @@ fn corrupt_unknown_arch_still_errors_on_hit_but_stale_skips() {
     let new_bytes = patched(bytes);
     std::fs::write(&bin, &new_bytes).expect("patch fixture");
     let q = Project::open_with_db(&bin, &db).expect("stale open skips arch check");
-    assert_eq!(q.function_name(0x400000).as_deref(), Some("main"));
-    assert_same_analysis(q.analysis(), &fresh_analysis(&new_bytes));
+    assert_eq!(
+        q.snapshot().function_name(0x400000).as_deref(),
+        Some("main")
+    );
+    assert_same_analysis(q.snapshot().analysis(), &fresh_analysis(&new_bytes));
     common::cleanup(&dir);
 }
 
@@ -912,12 +942,14 @@ fn empty_annotations_are_skipped_but_kept_absent() {
     let new_bytes = patched(bytes);
     std::fs::write(&bin, &new_bytes).expect("patch fixture");
     let q = Project::open_with_db(&bin, &db).expect("stale open");
-    assert!(!q.annotations().contains_key(&0x9999));
+    assert!(!q.snapshot().annotations().contains_key(&0x9999));
     assert_eq!(
-        q.annotation(0x400000).and_then(|a| a.name.as_deref()),
+        q.snapshot()
+            .annotation(0x400000)
+            .and_then(|a| a.name.as_deref()),
         Some("main")
     );
-    let ann_map: BTreeMap<u64, Annotation> = q.annotations().clone();
+    let ann_map: BTreeMap<u64, Annotation> = q.snapshot().annotations().clone();
     assert_eq!(ann_map.len(), 2);
     common::cleanup(&dir);
 }
@@ -941,14 +973,20 @@ fn read_opens_work_on_write_protected_sidecars() {
 
     // Matching hash: full cached snapshot from a read-only file.
     let p = Project::open_with_db(&bin, &db).expect("hit on read-only sidecar");
-    assert_eq!(p.function_name(0x400000).as_deref(), Some("main"));
+    assert_eq!(
+        p.snapshot().function_name(0x400000).as_deref(),
+        Some("main")
+    );
 
     // Mismatched hash: stale annotations without decoding, same file.
     let new_bytes = patched(bytes);
     std::fs::write(&bin, &new_bytes).expect("patch fixture");
     let q = Project::open_with_db(&bin, &db).expect("stale on read-only sidecar");
-    assert_eq!(q.function_name(0x400000).as_deref(), Some("main"));
-    assert_same_analysis(q.analysis(), &fresh_analysis(&new_bytes));
+    assert_eq!(
+        q.snapshot().function_name(0x400000).as_deref(),
+        Some("main")
+    );
+    assert_same_analysis(q.snapshot().analysis(), &fresh_analysis(&new_bytes));
 
     // Restore writability so temp-dir cleanup cannot trip on the mode.
     std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o644))
@@ -975,7 +1013,7 @@ fn auto_snapshot_explicit_open_rebuilds_when_empty() {
     let db = common::temp_db(&dir, "m");
 
     let p = Project::open_with_db(&bin, &db).expect("auto open");
-    p.save().expect("save auto snapshot");
+    p.snapshot().save().expect("save auto snapshot");
     drop(p);
 
     let (hash, sha256, size) = ident(&bytes);
@@ -999,8 +1037,8 @@ fn auto_snapshot_explicit_open_rebuilds_when_empty() {
         );
     }
     let q = Project::open_raw(&bin, &db, elf_as_raw()).expect("explicit rebuilds");
-    assert!(q.annotations().is_empty());
-    assert!(q.analysis().functions.contains_key(&0x400000));
+    assert!(q.snapshot().annotations().is_empty());
+    assert!(q.snapshot().analysis().functions.contains_key(&0x400000));
     common::cleanup(&dir);
 }
 
@@ -1078,8 +1116,11 @@ fn same_mapping_stale_patch_never_saves() {
     let new_bytes = patched(bytes);
     std::fs::write(&bin, &new_bytes).expect("patch fixture");
     let q = Project::open_with_db(&bin, &db).expect("stale open");
-    assert_eq!(q.function_name(0x400000).as_deref(), Some("main"));
-    assert_same_analysis(q.analysis(), &fresh_analysis(&new_bytes));
+    assert_eq!(
+        q.snapshot().function_name(0x400000).as_deref(),
+        Some("main")
+    );
+    assert_same_analysis(q.snapshot().analysis(), &fresh_analysis(&new_bytes));
 
     {
         let handle = db::open_db(&db).expect("open db");
@@ -1106,7 +1147,7 @@ fn sha256_mismatch_is_stale_not_hit() {
     let db = common::temp_db(&dir, "h");
 
     let p = Project::open_with_db(&bin, &db).expect("open");
-    p.save().expect("save snapshot");
+    p.snapshot().save().expect("save snapshot");
     drop(p);
 
     let (hash, _, size) = ident(&bytes);
@@ -1165,17 +1206,20 @@ fn unrelated_binary_drops_annotations_with_warning() {
 
     let q = Project::open_with_db(&bin_b, &db).expect("open unrelated b");
     assert!(
-        q.annotations().is_empty(),
+        q.snapshot().annotations().is_empty(),
         "unrelated open must drop carried rows, got {:?}",
-        q.annotations()
+        q.snapshot().annotations()
     );
     assert_eq!(
-        q.function_name(0x400000),
+        q.snapshot().function_name(0x400000),
         None,
         "foreign rename must not resolve"
     );
-    assert_eq!(q.stale_annotations_dropped(), 1);
-    let warning = q.stale_warning().expect("unrelated drop must warn");
+    assert_eq!(q.snapshot().stale_annotations_dropped(), 1);
+    let warning = q
+        .snapshot()
+        .stale_warning()
+        .expect("unrelated drop must warn");
     assert!(
         warning.contains("dropped 1"),
         "warning must count dropped rows, got {warning:?}"
@@ -1192,10 +1236,12 @@ fn unrelated_binary_drops_annotations_with_warning() {
     drop(r);
     let s = Project::open_with_db(&bin_b, &db).expect("reopen b");
     assert_eq!(
-        s.annotation(entry_b).and_then(|a| a.comment.as_deref()),
+        s.snapshot()
+            .annotation(entry_b)
+            .and_then(|a| a.comment.as_deref()),
         Some("bee")
     );
-    assert!(s.annotations().get(&0x400000).is_none());
+    assert!(s.snapshot().annotations().get(&0x400000).is_none());
     common::cleanup(&dir);
 }
 
@@ -1212,13 +1258,13 @@ fn relative_vs_absolute_path_takes_fast_path() {
     let db = common::temp_db(&dir, "shared");
 
     let p = Project::open_with_db(&abs_bin, &db).expect("open abs");
-    p.save().expect("bootstrap snapshot");
+    p.snapshot().save().expect("bootstrap snapshot");
     drop(p);
 
     let dot_bin = dir.join("./a.bin");
     let mut q = Project::open_with_db(&dot_bin, &db).expect("open dot path");
     assert_ne!(
-        q.path().display().to_string(),
+        q.snapshot().path().display().to_string(),
         abs_bin.display().to_string(),
         "test needs distinct path spellings"
     );
@@ -1244,7 +1290,7 @@ fn relative_vs_absolute_path_takes_fast_path() {
 
     let r = Project::open_with_db(&abs_bin, &db).expect("reopen abs");
     assert_eq!(
-        r.function_name(0x400000).as_deref(),
+        r.snapshot().function_name(0x400000).as_deref(),
         Some("via-dot"),
         "dot-path rename must be visible via the abs spelling"
     );
@@ -1252,7 +1298,7 @@ fn relative_vs_absolute_path_takes_fast_path() {
 }
 
 #[test]
-fn snapshot_fresh_tracks_hit_and_save() {
+fn is_fresh_tracks_hit_and_save() {
     // The hit flag `load` consults: miss on first open, set by `save`,
     // set on reopen of unchanged bytes, cleared on stale content.
     let dir = common::tmpdir("fresh-flag");
@@ -1261,21 +1307,24 @@ fn snapshot_fresh_tracks_hit_and_save() {
     let db = common::temp_db(&dir, "f");
 
     let p = Project::open_with_db(&bin, &db).expect("open");
-    assert!(!p.snapshot_fresh(), "fresh open is a miss");
+    assert!(!p.snapshot().is_fresh(), "fresh open is a miss");
     assert!(!db.exists(), "open must not save");
-    p.save().expect("save");
-    assert!(p.snapshot_fresh(), "save marks the snapshot fresh");
+    p.snapshot().save().expect("save");
+    assert!(p.snapshot().is_fresh(), "save marks the snapshot fresh");
     drop(p);
 
     let q = Project::open_with_db(&bin, &db).expect("reopen");
-    assert!(q.snapshot_fresh(), "reopen of unchanged bytes is a hit");
-    assert_same_analysis(q.analysis(), &fresh_analysis(&bytes));
+    assert!(
+        q.snapshot().is_fresh(),
+        "reopen of unchanged bytes is a hit"
+    );
+    assert_same_analysis(q.snapshot().analysis(), &fresh_analysis(&bytes));
     drop(q);
 
     let new_bytes = patched(bytes);
     std::fs::write(&bin, &new_bytes).expect("patch fixture");
     let r = Project::open_with_db(&bin, &db).expect("stale open");
-    assert!(!r.snapshot_fresh(), "stale open must save again");
+    assert!(!r.snapshot().is_fresh(), "stale open must save again");
     common::cleanup(&dir);
 }
 
@@ -1318,6 +1367,9 @@ fn repeat_cli_load_leaves_sidecar_untouched() {
 
     // The sidecar holds a fresh snapshot: a library open hits it.
     let q = Project::open_with_db(&bin, &db).expect("reopen");
-    assert!(q.snapshot_fresh(), "CLI loads must leave a fresh snapshot");
+    assert!(
+        q.snapshot().is_fresh(),
+        "CLI loads must leave a fresh snapshot"
+    );
     common::cleanup(&dir);
 }

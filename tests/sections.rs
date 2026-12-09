@@ -130,7 +130,7 @@ fn sections_cached_matches_full_open() {
     let bin = write_fixture(&dir, builders::BASIC_NAME);
     let db = temp_db(&dir, "basic");
     let full = binscout::Project::open_with_db(&bin, &db).expect("fixture must open");
-    full.save().expect("warm the sidecar");
+    full.snapshot().save().expect("warm the sidecar");
     let want = full.query().sections_json();
     let cached = match binscout::open_mapped_loader_only(
         &bin,

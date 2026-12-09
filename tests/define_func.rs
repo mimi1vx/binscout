@@ -37,7 +37,8 @@ fn open_gap(dir: &std::path::Path, name: &str) -> (binscout::Project, std::path:
 }
 
 fn reasons_of(p: &binscout::Project, entry: u64) -> Vec<DiscoveryReason> {
-    p.analysis()
+    p.snapshot()
+        .analysis()
         .functions
         .get(&entry)
         .expect("function present")
@@ -61,12 +62,12 @@ fn define_materializes_unreachable_code_with_user_reason() {
     let dir = tmpdir("define-basic");
     let (mut p, _) = open_gap(&dir, "a");
     assert!(
-        !p.analysis().functions.contains_key(&0x2),
+        !p.snapshot().analysis().functions.contains_key(&0x2),
         "trailing ret is unreachable before define"
     );
     p.annotate().define_func(0x2, None).expect("define");
     assert!(
-        p.analysis().functions.contains_key(&0x2),
+        p.snapshot().analysis().functions.contains_key(&0x2),
         "define must materialize the function"
     );
     assert!(
@@ -88,7 +89,7 @@ fn define_materializes_unreachable_code_with_user_reason() {
     )
     .expect("reopen");
     assert!(
-        q.analysis().functions.contains_key(&0x2),
+        q.snapshot().analysis().functions.contains_key(&0x2),
         "seeded function survives reload"
     );
     assert!(
@@ -100,7 +101,7 @@ fn define_materializes_unreachable_code_with_user_reason() {
     q.annotate()
         .rename_function(0x2, "gap_tail")
         .expect("rename defined entry");
-    assert_eq!(q.function_name(0x2).as_deref(), Some("gap_tail"));
+    assert_eq!(q.snapshot().function_name(0x2).as_deref(), Some("gap_tail"));
     common::cleanup(&dir);
 }
 
@@ -111,10 +112,14 @@ fn undefine_excludes_seed_but_keeps_row() {
     p.annotate().define_func(0x2, None).expect("define");
     p.annotate().undefine_func(0x2).expect("undefine");
     assert!(
-        !p.analysis().functions.contains_key(&0x2),
+        !p.snapshot().analysis().functions.contains_key(&0x2),
         "undefined seed must not seed analysis"
     );
-    let row = p.func_seeds().get(&0x2).expect("row kept as data");
+    let row = p
+        .snapshot()
+        .func_seeds()
+        .get(&0x2)
+        .expect("row kept as data");
     assert!(row.excluded, "undefine marks the row excluded");
     assert_eq!(
         p.query().seed_json(0x2),
@@ -139,11 +144,14 @@ fn undefine_excludes_seed_but_keeps_row() {
     )
     .expect("reopen");
     assert!(
-        !q.analysis().functions.contains_key(&0x2),
+        !q.snapshot().analysis().functions.contains_key(&0x2),
         "exclusion survives reload"
     );
     assert!(
-        q.func_seeds().get(&0x2).is_some_and(|s| s.excluded),
+        q.snapshot()
+            .func_seeds()
+            .get(&0x2)
+            .is_some_and(|s| s.excluded),
         "excluded row survives reload"
     );
     common::cleanup(&dir);
@@ -182,7 +190,7 @@ fn comment_after_define_preserves_seed_and_function() {
     )
     .expect("reopen");
     assert!(
-        r.analysis().functions.contains_key(&0x2),
+        r.snapshot().analysis().functions.contains_key(&0x2),
         "function survives the annotation rewrite"
     );
     assert!(
@@ -190,7 +198,9 @@ fn comment_after_define_preserves_seed_and_function() {
         "User reason survives the annotation rewrite"
     );
     assert_eq!(
-        r.annotation(0x2).and_then(|a| a.comment.as_deref()),
+        r.snapshot()
+            .annotation(0x2)
+            .and_then(|a| a.comment.as_deref()),
         Some("tail")
     );
     common::cleanup(&dir);
@@ -209,11 +219,11 @@ fn seed_mode_rejected_off_arm() {
         "mode error names the arch gate: {err}"
     );
     assert!(
-        !p.analysis().functions.contains_key(&0x2),
+        !p.snapshot().analysis().functions.contains_key(&0x2),
         "failed define leaves analysis alone"
     );
     assert!(
-        !p.func_seeds().contains_key(&0x2),
+        !p.snapshot().func_seeds().contains_key(&0x2),
         "failed define leaves seeds alone"
     );
     common::cleanup(&dir);
@@ -233,20 +243,21 @@ fn thumb_seed_decodes_thumb_in_arm32_project() {
     let db = temp_db(&dir, "a");
     let mut p = binscout::Project::open_raw(&bin, &db, opts).expect("arm blob opens");
     assert!(
-        p.analysis().functions.is_empty(),
+        p.snapshot().analysis().functions.is_empty(),
         "bx lr does not decode as ARM32"
     );
     p.annotate()
         .define_func(0x1000, None)
         .expect("plain define stores");
     assert!(
-        p.analysis().functions.is_empty(),
+        p.snapshot().analysis().functions.is_empty(),
         "modeless seed still decodes as ARM32"
     );
     p.annotate()
         .define_func(0x1000, Some(SeedMode::Thumb))
         .expect("thumb define");
     let f = p
+        .snapshot()
         .analysis()
         .functions
         .get(&0x1000)
@@ -257,6 +268,7 @@ fn thumb_seed_decodes_thumb_in_arm32_project() {
     // Reload replays the mixed-mode snapshot bit-identically.
     let q = binscout::Project::open_raw(&bin, &db, opts).expect("reopen");
     let f = q
+        .snapshot()
         .analysis()
         .functions
         .get(&0x1000)
@@ -271,7 +283,7 @@ fn thumb_seed_decodes_thumb_in_arm32_project() {
         .define_func(0x1001, Some(SeedMode::Thumb))
         .expect("odd thumb seed");
     assert!(
-        r.analysis().functions.contains_key(&0x1000),
+        r.snapshot().analysis().functions.contains_key(&0x1000),
         "odd seed canonicalizes to the even entry"
     );
     common::cleanup(&dir);
@@ -313,7 +325,7 @@ fn export_import_round_trip_includes_seeds() {
     assert_eq!(summary.rows, 2);
     assert_eq!(summary.changed, 2);
     assert!(
-        q.analysis().functions.contains_key(&0x2),
+        q.snapshot().analysis().functions.contains_key(&0x2),
         "import re-analyzes with the seeds"
     );
     assert!(
@@ -321,7 +333,10 @@ fn export_import_round_trip_includes_seeds() {
         "imported seed carries the User reason"
     );
     assert!(
-        q.func_seeds().get(&0x9).is_some_and(|s| s.excluded),
+        q.snapshot()
+            .func_seeds()
+            .get(&0x9)
+            .is_some_and(|s| s.excluded),
         "imported exclusion persists"
     );
     drop(q);
@@ -337,7 +352,7 @@ fn export_import_round_trip_includes_seeds() {
     )
     .expect("reopen");
     assert!(
-        r.analysis().functions.contains_key(&0x2),
+        r.snapshot().analysis().functions.contains_key(&0x2),
         "imported seed survives reload"
     );
     common::cleanup(&dir);
@@ -357,11 +372,11 @@ fn stale_writer_reanalyzes_when_seeds_diverged() {
         entry: None,
     };
     let probe = binscout::Project::open_raw(&bin, &db, opts).expect("open");
-    probe.save().expect("bootstrap snapshot");
+    probe.snapshot().save().expect("bootstrap snapshot");
     drop(probe);
 
     let mut stale = binscout::Project::open_raw(&bin, &db, opts).expect("B opens");
-    assert!(!stale.analysis().functions.contains_key(&0x2));
+    assert!(!stale.snapshot().analysis().functions.contains_key(&0x2));
     {
         let mut other = binscout::Project::open_raw(&bin, &db, opts).expect("A opens");
         other.annotate().define_func(0x2, None).expect("A defines");
@@ -373,13 +388,13 @@ fn stale_writer_reanalyzes_when_seeds_diverged() {
     drop(stale);
 
     let r = binscout::Project::open_raw(&bin, &db, opts).expect("reopen");
-    assert_eq!(r.function_name(0x0).as_deref(), Some("entry"));
+    assert_eq!(r.snapshot().function_name(0x0).as_deref(), Some("entry"));
     assert!(
-        r.analysis().functions.contains_key(&0x2),
+        r.snapshot().analysis().functions.contains_key(&0x2),
         "fallback re-analyzed with the merged seeds"
     );
     assert!(reasons_of(&r, 0x2).contains(&DiscoveryReason::User));
-    assert!(r.func_seeds().contains_key(&0x2));
+    assert!(r.snapshot().func_seeds().contains_key(&0x2));
     common::cleanup(&dir);
 }
 

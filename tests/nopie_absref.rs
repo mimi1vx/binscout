@@ -95,18 +95,19 @@ fn nopie_absolute_refs_recover_data_and_string_xrefs() {
     let bin = write_bin(&dir, "nopie-x64.elf", &bytes);
     let db = temp_db(&dir, "nopie");
     let p = binscout::Project::open_with_db(&bin, &db).expect("non-PIE ELF must open");
-    assert_eq!(p.binary().arch, binscout::disasm::Arch::X86_64);
+    assert_eq!(p.snapshot().binary().arch, binscout::disasm::Arch::X86_64);
 
     assert!(
-        p.analysis()
+        p.snapshot()
+            .analysis()
             .strings
             .iter()
             .any(|h| h.value == MARKER && h.vaddr == Some(RODATA_VA)),
         "marker string must be recovered: {:?}",
-        p.analysis().strings
+        p.snapshot().analysis().strings
     );
 
-    let to: Vec<_> = p.analysis().xrefs_to(RODATA_VA);
+    let to: Vec<_> = p.snapshot().analysis().xrefs_to(RODATA_VA);
     let data: Vec<_> = to.iter().filter(|x| x.kind == XrefKind::Data).collect();
     let strings: Vec<_> = to.iter().filter(|x| x.kind == XrefKind::String).collect();
     assert_eq!(data.len(), 3, "one data ref per absolute shape: {to:?}");
@@ -121,8 +122,8 @@ fn nopie_absolute_refs_recover_data_and_string_xrefs() {
 
     // Small unmapped constants never become xrefs: the mapped check in
     // Pass D filters them even though the decoder reports immediates.
-    assert!(p.analysis().xrefs_to(0).is_empty());
-    assert!(p.analysis().xrefs_to(1).is_empty());
+    assert!(p.snapshot().analysis().xrefs_to(0).is_empty());
+    assert!(p.snapshot().analysis().xrefs_to(1).is_empty());
 
     cleanup(&dir);
 }

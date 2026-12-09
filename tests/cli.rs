@@ -1845,11 +1845,14 @@ fn loader_only_open_matches_full_open() {
         full.annotate()
             .set_comment(0x0, "loader probe")
             .expect("comment base function");
-        full.save().expect("warm the sidecar");
+        full.snapshot().save().expect("warm the sidecar");
     }
 
     let full = binscout::Project::open_with_db(&bin, &db).expect("reopen must hit");
-    assert!(full.snapshot_fresh(), "second open replays the snapshot");
+    assert!(
+        full.snapshot().is_fresh(),
+        "second open replays the snapshot"
+    );
     let loader = match binscout::open_mapped_loader_only(
         &bin,
         Some(&db),
@@ -1862,7 +1865,7 @@ fn loader_only_open_matches_full_open() {
         binscout::LoaderOpened::Cached(p) => p,
         binscout::LoaderOpened::Fresh(_) => panic!("warmed sidecar must hit"),
     };
-    assert!(loader.snapshot_fresh(), "loader hit is fresh");
+    assert!(loader.is_fresh(), "loader hit is fresh");
 
     assert_eq!(
         loader.query().sections_json(),
@@ -2038,7 +2041,7 @@ fn loader_opened_query_matches_cached_and_fresh() {
     let warm_db = temp_db(&dir, "warm");
     {
         let full = binscout::Project::open_with_db(&bin, &warm_db).expect("warm open");
-        full.save().expect("warm the sidecar");
+        full.snapshot().save().expect("warm the sidecar");
     }
     let debug = binscout::DebugOptions::default();
     let cached = binscout::open_mapped_loader_only(&bin, Some(&warm_db), None, None, &debug)

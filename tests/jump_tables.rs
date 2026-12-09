@@ -930,7 +930,7 @@ fn fresh_save_and_reopen_agree_on_inferred_edges() {
         entry: Some(0x400000),
     };
     let p = binscout::Project::open_raw(&bin, &db, opts).expect("raw open must analyze");
-    let fresh = p.analysis().clone();
+    let fresh = p.snapshot().analysis().clone();
     assert_eq!(
         inferred_of(&fresh),
         [
@@ -938,10 +938,10 @@ fn fresh_save_and_reopen_agree_on_inferred_edges() {
             (0x40001a, 0x40001a, 0x400028),
         ]
     );
-    p.save().expect("save inferred snapshot");
+    p.snapshot().save().expect("save inferred snapshot");
     drop(p);
     let q = binscout::Project::open_raw(&bin, &db, opts).expect("reopen must hit");
-    let snap = q.analysis();
+    let snap = q.snapshot().analysis();
     assert_eq!(snap.diagnostics, fresh.diagnostics);
     assert_eq!(snap.xrefs, fresh.xrefs);
     for (entry, func) in &fresh.functions {

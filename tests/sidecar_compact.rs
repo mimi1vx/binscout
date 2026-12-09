@@ -75,18 +75,18 @@ fn compact_sidecar_under_3x_and_round_trips() {
     let db = common::temp_db(&dir, "ref");
 
     let p = Project::open_raw(&bin, &db, raw_opts()).expect("open analyzes");
-    assert!(p.analysis().functions.len() >= FUNCTIONS / 2);
-    assert!(p.analysis().strings.len() >= STRINGS / 2);
-    let before_summary = p.analysis().summary();
-    let before_edges = p.analysis().call_edges();
-    let before_xrefs = p.analysis().xrefs.clone();
-    let before_strings = p.analysis().strings.clone();
-    let entries: Vec<u64> = p.analysis().functions.keys().copied().collect();
+    assert!(p.snapshot().analysis().functions.len() >= FUNCTIONS / 2);
+    assert!(p.snapshot().analysis().strings.len() >= STRINGS / 2);
+    let before_summary = p.snapshot().analysis().summary();
+    let before_edges = p.snapshot().analysis().call_edges();
+    let before_xrefs = p.snapshot().analysis().xrefs.clone();
+    let before_strings = p.snapshot().analysis().strings.clone();
+    let entries: Vec<u64> = p.snapshot().analysis().functions.keys().copied().collect();
     let before: Vec<serde_json::Value> = entries
         .iter()
         .map(|e| p.query().func_detail(*e).expect("detail"))
         .collect();
-    p.save().expect("save");
+    p.snapshot().save().expect("save");
 
     let bin_size = std::fs::metadata(&bin).expect("binary").len();
     let db_size = std::fs::metadata(&db).expect("sidecar").len();
@@ -97,11 +97,14 @@ fn compact_sidecar_under_3x_and_round_trips() {
     drop(p);
 
     let q = Project::open_raw(&bin, &db, raw_opts()).expect("reopen hits cache");
-    assert!(q.snapshot_fresh(), "reopen of unchanged bytes is a hit");
-    assert_eq!(q.analysis().summary(), before_summary);
-    assert_eq!(q.analysis().call_edges(), before_edges);
-    assert_eq!(q.analysis().xrefs, before_xrefs);
-    assert_eq!(q.analysis().strings, before_strings);
+    assert!(
+        q.snapshot().is_fresh(),
+        "reopen of unchanged bytes is a hit"
+    );
+    assert_eq!(q.snapshot().analysis().summary(), before_summary);
+    assert_eq!(q.snapshot().analysis().call_edges(), before_edges);
+    assert_eq!(q.snapshot().analysis().xrefs, before_xrefs);
+    assert_eq!(q.snapshot().analysis().strings, before_strings);
     for (entry, want) in entries.iter().zip(before.iter()) {
         let got = q.query().func_detail(*entry).expect("detail after reopen");
         assert_eq!(&got, want, "func {entry:#x} differs");

@@ -492,7 +492,7 @@ fn cache_hit_headers_rejects_replaced_binary() {
     let db = temp_db(&dir, "hit");
     {
         let full = binscout::Project::open_with_db(&bin, &db).expect("warm open");
-        full.save().expect("warm the sidecar");
+        full.snapshot().save().expect("warm the sidecar");
     }
     let debug = binscout::DebugOptions::default();
     let opened = binscout::open_mapped_loader_only(&bin, Some(&db), None, None, &debug)

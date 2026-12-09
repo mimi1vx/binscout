@@ -229,7 +229,8 @@ fn hint_survives_export_import_round_trip() {
         Some(hint.clone())
     );
     assert_eq!(
-        r.annotation(unmapped)
+        r.snapshot()
+            .annotation(unmapped)
             .and_then(|a| a.comment.as_deref())
             .expect("comment stored"),
         format_type_hint(&hint).expect("hint"),
@@ -352,7 +353,9 @@ fn core_set_type_hint_json_shapes_and_clear() {
         .set_type_hint_json(addr, "   ")
         .expect("clear no-op");
     assert_eq!(
-        p.annotation(addr).and_then(|a| a.comment.clone()),
+        p.snapshot()
+            .annotation(addr)
+            .and_then(|a| a.comment.clone()),
         Some("analyst note".to_string())
     );
     assert_eq!(p.query().type_hint_at(addr).expect("read"), None);

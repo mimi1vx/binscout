@@ -196,12 +196,17 @@ fn every_addr_has_matching_hex() {
     );
     // Analysis-level summaries (same Serialize impls, direct API).
     check_value(
-        &serde_json::to_value(p.analysis().functions_page(0, 10)).expect("json"),
+        &serde_json::to_value(p.snapshot().analysis().functions_page(0, 10)).expect("json"),
         "functions_page",
     );
     check_value(
-        &serde_json::to_value(p.analysis().blocks_page(entry, 0, 10).expect("blocks"))
-            .expect("json"),
+        &serde_json::to_value(
+            p.snapshot()
+                .analysis()
+                .blocks_page(entry, 0, 10)
+                .expect("blocks"),
+        )
+        .expect("json"),
         "blocks_page",
     );
 

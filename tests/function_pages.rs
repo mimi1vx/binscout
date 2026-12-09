@@ -192,7 +192,7 @@ fn large_function_reconstructs_exactly_from_pages() {
         }
     }
     assert_eq!(pages, WANT_BLOCKS.div_ceil(100));
-    let want: Vec<u64> = p.analysis().functions[&BASE]
+    let want: Vec<u64> = p.snapshot().analysis().functions[&BASE]
         .blocks
         .keys()
         .copied()
@@ -218,7 +218,7 @@ fn large_function_reconstructs_exactly_from_pages() {
             None => break,
         }
     }
-    let want_insns: Vec<u64> = p.analysis().functions[&BASE].blocks[&BASE]
+    let want_insns: Vec<u64> = p.snapshot().analysis().functions[&BASE].blocks[&BASE]
         .insns
         .iter()
         .map(|i| i.addr)
@@ -252,7 +252,7 @@ fn large_function_reconstructs_exactly_from_pages() {
 
 /// All decoded addresses of the big function in ascending order.
 fn want_insns_extended(p: &Project) -> Vec<u64> {
-    let mut out: Vec<u64> = p.analysis().functions[&BASE]
+    let mut out: Vec<u64> = p.snapshot().analysis().functions[&BASE]
         .blocks
         .values()
         .flat_map(|b| b.insns.iter().map(|i| i.addr))
@@ -371,19 +371,19 @@ fn foreign_block_is_not_found() {
     let p = open_raw(&dir, "two.bin", &two_funcs(), 0x1000);
     let caller = 0x1000;
     let callee = 0x1010;
-    assert!(p.analysis().functions.contains_key(&caller));
-    assert!(p.analysis().functions.contains_key(&callee));
+    assert!(p.snapshot().analysis().functions.contains_key(&caller));
+    assert!(p.snapshot().analysis().functions.contains_key(&callee));
 
     // Call counts, not target arrays.
     assert_eq!(p.query().func_meta(caller).expect("caller meta").calls, 1);
     assert_eq!(p.query().func_meta(callee).expect("callee meta").calls, 0);
 
-    let callee_block = *p.analysis().functions[&callee]
+    let callee_block = *p.snapshot().analysis().functions[&callee]
         .blocks
         .keys()
         .next()
         .expect("callee has a block");
-    let caller_block = *p.analysis().functions[&caller]
+    let caller_block = *p.snapshot().analysis().functions[&caller]
         .blocks
         .keys()
         .next()

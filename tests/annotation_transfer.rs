@@ -33,7 +33,7 @@ fn string_va() -> u64 {
 
 /// In-memory annotations plus sidecar bytes (`None` = no sidecar yet).
 fn state_of(p: &Project, db: &Path) -> (BTreeMap<u64, Annotation>, Option<Vec<u8>>) {
-    (p.annotations().clone(), std::fs::read(db).ok())
+    (p.snapshot().annotations().clone(), std::fs::read(db).ok())
 }
 
 fn bootstrap_annotated(bin: &Path, db: &Path) -> Project {
@@ -68,8 +68,8 @@ fn round_trip_export_import_reopen() {
     assert!(doc.len() < MAX_TRANSFER_BYTES);
     let v = doc_value(&doc);
     assert_eq!(v["revision"], 1);
-    assert_eq!(v["sha256"], p.content_sha256());
-    assert_eq!(v["size"], p.size());
+    assert_eq!(v["sha256"], p.snapshot().content_sha256());
+    assert_eq!(v["size"], p.snapshot().size());
     assert_eq!(v["mapping"]["mode"], "auto");
     let rows = v["annotations"].as_array().expect("rows");
     assert_eq!(rows.len(), 3);
@@ -93,22 +93,26 @@ fn round_trip_export_import_reopen() {
         .expect("import");
     assert_eq!(summary.rows, 3);
     assert_eq!(summary.changed, 3);
-    assert_eq!(q.annotations(), p.annotations());
-    q.save().expect("save imported");
+    assert_eq!(q.snapshot().annotations(), p.snapshot().annotations());
+    q.snapshot().save().expect("save imported");
     drop(q);
     drop(p);
 
     let r = Project::open_with_db(&bin, &db2).expect("reopen");
     assert_eq!(
-        r.function_name(entry_va()).as_deref(),
+        r.snapshot().function_name(entry_va()).as_deref(),
         Some("annotated_entry")
     );
     assert_eq!(
-        r.annotation(string_va()).and_then(|a| a.comment.as_deref()),
+        r.snapshot()
+            .annotation(string_va())
+            .and_then(|a| a.comment.as_deref()),
         Some("string note")
     );
     assert_eq!(
-        r.annotation(unmapped).and_then(|a| a.comment.as_deref()),
+        r.snapshot()
+            .annotation(unmapped)
+            .and_then(|a| a.comment.as_deref()),
         Some("far away")
     );
     assert_eq!(
@@ -179,7 +183,7 @@ fn identity_mismatch_leaves_everything() {
     assert!(matches!(err, Error::Storage(_)), "got {err:?}");
 
     let mut bad_size = doc_value(&doc);
-    bad_size["size"] = (p.size() + 1).into();
+    bad_size["size"] = (p.snapshot().size() + 1).into();
     let err = p
         .annotate()
         .import_annotations(&bad_size.to_string(), false)
@@ -197,7 +201,7 @@ fn identity_mismatch_leaves_everything() {
     // Uppercase hex is well-formed hex but not the lowercase digest form:
     // malformed identity, never a storage mismatch.
     let mut upper = doc_value(&doc);
-    upper["sha256"] = p.content_sha256().to_ascii_uppercase().into();
+    upper["sha256"] = p.snapshot().content_sha256().to_ascii_uppercase().into();
     let err = p
         .annotate()
         .import_annotations(&upper.to_string(), false)
@@ -227,13 +231,13 @@ fn mapping_mismatch_rejected_without_sidecar() {
         },
     )
     .expect("raw open");
-    assert!(q.annotations().is_empty());
+    assert!(q.snapshot().annotations().is_empty());
     let err = q.annotate().import_annotations(&doc, false).unwrap_err();
     assert!(
         err.to_string().contains("mapping mismatch"),
         "unexpected: {err:?}"
     );
-    assert!(q.annotations().is_empty());
+    assert!(q.snapshot().annotations().is_empty());
     assert!(!db_raw.exists(), "failed import writes nothing");
     common::cleanup(&dir);
 }
@@ -391,7 +395,7 @@ fn final_row_failure_leaves_db_and_memory_unchanged() {
     }
     drop(p);
     let q = Project::open_with_db(&bin, &db).expect("reopen");
-    assert_eq!(q.annotations(), &before.0);
+    assert_eq!(q.snapshot().annotations(), &before.0);
     common::cleanup(&dir);
 }
 
@@ -420,7 +424,7 @@ fn reimport_is_idempotent_and_write_free() {
     drop(q);
     let r = Project::open_with_db(&bin, &db2).expect("reopen");
     assert_eq!(
-        r.function_name(entry_va()).as_deref(),
+        r.snapshot().function_name(entry_va()).as_deref(),
         Some("annotated_entry")
     );
     common::cleanup(&dir);
@@ -454,13 +458,20 @@ fn default_conflict_fails_overwrite_applies() {
         .import_annotations(&conflict, true)
         .expect("overwrite");
     assert_eq!((summary.rows, summary.changed), (2, 1));
-    assert_eq!(p.function_name(entry_va()).as_deref(), Some("other_name"));
     assert_eq!(
-        p.annotation(entry_va()).and_then(|a| a.comment.as_deref()),
+        p.snapshot().function_name(entry_va()).as_deref(),
+        Some("other_name")
+    );
+    assert_eq!(
+        p.snapshot()
+            .annotation(entry_va())
+            .and_then(|a| a.comment.as_deref()),
         None
     );
     assert_eq!(
-        p.annotation(string_va()).and_then(|a| a.comment.as_deref()),
+        p.snapshot()
+            .annotation(string_va())
+            .and_then(|a| a.comment.as_deref()),
         Some("string note"),
         "untouched rows remain"
     );
@@ -499,9 +510,14 @@ fn overwrite_replaces_supplied_fields_only() {
         .import_annotations(&v.to_string(), false)
         .expect("fill");
     assert_eq!(summary.changed, 1);
-    assert_eq!(p.function_name(entry_va()).as_deref(), Some("keep_me"));
     assert_eq!(
-        p.annotation(string_va()).and_then(|a| a.comment.as_deref()),
+        p.snapshot().function_name(entry_va()).as_deref(),
+        Some("keep_me")
+    );
+    assert_eq!(
+        p.snapshot()
+            .annotation(string_va())
+            .and_then(|a| a.comment.as_deref()),
         Some("fresh note")
     );
 
@@ -524,9 +540,13 @@ fn overwrite_replaces_supplied_fields_only() {
     p.annotate()
         .import_annotations(&v.to_string(), true)
         .expect("overwrite");
-    assert_eq!(p.function_name(entry_va()).as_deref(), Some("changed"));
+    assert_eq!(
+        p.snapshot().function_name(entry_va()).as_deref(),
+        Some("changed")
+    );
     assert!(
-        p.annotation(entry_va())
+        p.snapshot()
+            .annotation(entry_va())
             .and_then(|a| a.comment.as_deref())
             .is_some(),
         "omitted comment field stays"
@@ -554,10 +574,14 @@ fn empty_string_clears_supplied_field() {
     p.annotate()
         .import_annotations(&v.to_string(), true)
         .expect("clear");
-    assert_eq!(p.function_name(entry_va()).as_deref(), Some("to_clear"));
-    assert!(p.annotation(entry_va()).is_some());
+    assert_eq!(
+        p.snapshot().function_name(entry_va()).as_deref(),
+        Some("to_clear")
+    );
+    assert!(p.snapshot().annotation(entry_va()).is_some());
     assert!(
-        p.annotation(entry_va())
+        p.snapshot()
+            .annotation(entry_va())
             .and_then(|a| a.comment.as_deref())
             .is_none()
     );
@@ -570,7 +594,7 @@ fn empty_string_clears_supplied_field() {
     p.annotate()
         .import_annotations(&v.to_string(), true)
         .expect("clear");
-    assert!(p.annotation(entry_va()).is_none());
+    assert!(p.snapshot().annotation(entry_va()).is_none());
 
     // Clearing an absent field is a successful no-op.
     let summary = p
@@ -580,7 +604,7 @@ fn empty_string_clears_supplied_field() {
     assert_eq!(summary.changed, 0);
     drop(p);
     let q = Project::open_with_db(&bin, &db).expect("reopen");
-    assert!(q.annotation(entry_va()).is_none());
+    assert!(q.snapshot().annotation(entry_va()).is_none());
     common::cleanup(&dir);
 }
 
@@ -626,26 +650,33 @@ fn oversized_export_fails_explicitly() {
     let info = p.query().project_info();
     let meta = db::BinaryMeta {
         version: db::SCHEMA_VERSION,
-        binary_path: p.path().display().to_string(),
-        content_hash: p.content_hash(),
-        content_sha256: p.content_sha256().to_string(),
+        binary_path: p.snapshot().path().display().to_string(),
+        content_hash: p.snapshot().content_hash(),
+        content_sha256: p.snapshot().content_sha256().to_string(),
         size: info.size,
         arch: info.arch.clone(),
         format: info.format.clone(),
         entry: info.entry,
         supported: true,
         reason: None,
-        mapping: Some(p.mapping().clone()),
+        mapping: Some(p.snapshot().mapping().clone()),
         analysis_rev: Some(db::ANALYSIS_REVISION),
-        diagnostics_truncated: p.analysis().diagnostics.truncated,
-        diagnostics_omitted: p.analysis().diagnostics.omitted,
-        inferred_truncated: p.analysis().diagnostics.inferred_truncated,
-        inferred_omitted: p.analysis().diagnostics.inferred_omitted,
+        diagnostics_truncated: p.snapshot().analysis().diagnostics.truncated,
+        diagnostics_omitted: p.snapshot().analysis().diagnostics.omitted,
+        inferred_truncated: p.snapshot().analysis().diagnostics.inferred_truncated,
+        inferred_omitted: p.snapshot().analysis().diagnostics.inferred_omitted,
         debug: db::DebugId::default(),
         seeds_hash: 0,
     };
     let handle = db::open_db(&db).expect("create db");
-    db::save(&handle, &meta, p.analysis(), &annotations, p.func_seeds()).expect("bulk save");
+    db::save(
+        &handle,
+        &meta,
+        p.snapshot().analysis(),
+        &annotations,
+        p.snapshot().func_seeds(),
+    )
+    .expect("bulk save");
     drop(handle);
     drop(p);
 

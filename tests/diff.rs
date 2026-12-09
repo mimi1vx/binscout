@@ -53,8 +53,16 @@ fn open_pair(dir: &std::path::Path) -> (binscout::Project, binscout::Project) {
 fn lib_diff_reports_added_removed_changed() {
     let dir = tmpdir("diff-lib");
     let (pa, pb) = open_pair(&dir);
-    assert_eq!(pa.analysis().functions.len(), 3, "fixture A shape");
-    assert_eq!(pb.analysis().functions.len(), 3, "fixture B shape");
+    assert_eq!(
+        pa.snapshot().analysis().functions.len(),
+        3,
+        "fixture A shape"
+    );
+    assert_eq!(
+        pb.snapshot().analysis().functions.len(),
+        3,
+        "fixture B shape"
+    );
 
     let r = binscout::diff::diff_projects(&pa.query(), &pb.query());
     assert_eq!(
@@ -109,8 +117,8 @@ fn lib_diff_same_export_new_body_is_name_match() {
     let v2p = write_bin(&dir, "v2.exe", &v2);
     let p1 = binscout::Project::open_with_db(&v1, &temp_db(&dir, "v1")).expect("open v1");
     let p2 = binscout::Project::open_with_db(&v2p, &temp_db(&dir, "v2")).expect("open v2");
-    assert_eq!(p1.analysis().functions.len(), 1);
-    assert_eq!(p2.analysis().functions.len(), 1);
+    assert_eq!(p1.snapshot().analysis().functions.len(), 1);
+    assert_eq!(p2.snapshot().analysis().functions.len(), 1);
 
     let r = binscout::diff::diff_projects(&p1.query(), &p2.query());
     assert_eq!(r.summary.matched, 0);
@@ -266,8 +274,16 @@ fn lib_diff_fuzzy_pairs_leaf_with_extra_nop() {
     );
     let pa = binscout::Project::open_with_db(&a, &temp_db(&dir, "a")).expect("open a");
     let pb = binscout::Project::open_with_db(&b, &temp_db(&dir, "b")).expect("open b");
-    assert_eq!(pa.analysis().functions.len(), 1, "fixture A shape");
-    assert_eq!(pb.analysis().functions.len(), 1, "fixture B shape");
+    assert_eq!(
+        pa.snapshot().analysis().functions.len(),
+        1,
+        "fixture A shape"
+    );
+    assert_eq!(
+        pb.snapshot().analysis().functions.len(),
+        1,
+        "fixture B shape"
+    );
 
     let r = binscout::diff::diff_projects(&pa.query(), &pb.query());
     assert_eq!(r.summary.matched, 0);
@@ -293,8 +309,16 @@ fn lib_diff_fuzzy_pairs_called_leaf_with_extra_nop() {
     let b = write_bin(&dir, "b.bin", &fuzzy_caller_blob(&leaf_b));
     let pa = binscout::Project::open_with_db(&a, &temp_db(&dir, "a")).expect("open a");
     let pb = binscout::Project::open_with_db(&b, &temp_db(&dir, "b")).expect("open b");
-    assert_eq!(pa.analysis().functions.len(), 2, "fixture A shape");
-    assert_eq!(pb.analysis().functions.len(), 2, "fixture B shape");
+    assert_eq!(
+        pa.snapshot().analysis().functions.len(),
+        2,
+        "fixture A shape"
+    );
+    assert_eq!(
+        pb.snapshot().analysis().functions.len(),
+        2,
+        "fixture B shape"
+    );
 
     let r = binscout::diff::diff_projects(&pa.query(), &pb.query());
     assert_eq!(
@@ -331,8 +355,16 @@ fn lib_diff_large_identical_pair_matches_all() {
     let b = write_bin(&dir, "b.bin", &blob);
     let pa = binscout::Project::open_with_db(&a, &temp_db(&dir, "a")).expect("open a");
     let pb = binscout::Project::open_with_db(&b, &temp_db(&dir, "b")).expect("open b");
-    assert_eq!(pa.analysis().functions.len(), N, "fixture A shape");
-    assert_eq!(pb.analysis().functions.len(), N, "fixture B shape");
+    assert_eq!(
+        pa.snapshot().analysis().functions.len(),
+        N,
+        "fixture A shape"
+    );
+    assert_eq!(
+        pb.snapshot().analysis().functions.len(),
+        N,
+        "fixture B shape"
+    );
 
     let r = binscout::diff::diff_projects(&pa.query(), &pb.query());
     assert_eq!(r.summary.matched, N);
@@ -361,8 +393,16 @@ fn lib_diff_summary_counts_survive_truncation() {
     let b = write_bin(&dir, "b.bin", &blob);
     let pa = binscout::Project::open_with_db(&a, &temp_db(&dir, "a")).expect("open a");
     let pb = binscout::Project::open_with_db(&b, &temp_db(&dir, "b")).expect("open b");
-    assert_eq!(pa.analysis().functions.len(), 1, "fixture A shape");
-    assert_eq!(pb.analysis().functions.len(), N, "fixture B shape");
+    assert_eq!(
+        pa.snapshot().analysis().functions.len(),
+        1,
+        "fixture A shape"
+    );
+    assert_eq!(
+        pb.snapshot().analysis().functions.len(),
+        N,
+        "fixture B shape"
+    );
 
     let r = binscout::diff::diff_projects(&pa.query(), &pb.query());
     assert_eq!(r.summary.matched, 0);

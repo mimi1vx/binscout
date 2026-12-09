@@ -346,7 +346,7 @@ fn dwarf_seeds_carry_debug_reason_and_names() {
     ] {
         let meta = p.query().func_meta(addr).expect("debug seed must decode");
         assert_eq!(meta.entry, addr);
-        assert_eq!(p.function_name(addr).as_deref(), name);
+        assert_eq!(p.snapshot().function_name(addr).as_deref(), name);
         assert!(
             meta.reasons.contains(&DiscoveryReason::Debug),
             "{addr:#x} reasons lack debug: {:?}",
@@ -365,7 +365,7 @@ fn debug_file_attaches_names_to_stripped_binary() {
     let db = common::temp_db(&dir, "stripped");
     let plain = binscout::Project::open_with_db(&stripped, &db).expect("stripped must open");
     assert_eq!(plain.query().project_info().debug_funcs, 0);
-    assert_eq!(plain.function_name(0x400010), None);
+    assert_eq!(plain.snapshot().function_name(0x400010), None);
     let debug = binscout::DebugOptions {
         pdb: None,
         debug_file: Some(ext.clone()),
@@ -374,7 +374,10 @@ fn debug_file_attaches_names_to_stripped_binary() {
     let p = binscout::Project::open_with_db_and_debug(&stripped, &db2, &debug)
         .expect("external DWARF must attach");
     assert_eq!(p.query().project_info().debug_funcs, 4);
-    assert_eq!(p.function_name(0x400010).as_deref(), Some("beta"));
+    assert_eq!(
+        p.snapshot().function_name(0x400010).as_deref(),
+        Some("beta")
+    );
     let meta = p.query().func_meta(0x400010).expect("beta must decode");
     assert!(meta.reasons.contains(&DiscoveryReason::Debug));
     common::cleanup(&dir);
@@ -556,19 +559,25 @@ fn debug_inputs_join_snapshot_identity() {
     // Open with debug info and persist.
     let p = binscout::Project::open_with_db_and_debug(&stripped, &db, &debug)
         .expect("debug open must work");
-    assert_eq!(p.function_name(0x400010).as_deref(), Some("beta"));
-    p.save().expect("save snapshot");
+    assert_eq!(
+        p.snapshot().function_name(0x400010).as_deref(),
+        Some("beta")
+    );
+    p.snapshot().save().expect("save snapshot");
 
     // Same inputs replay the snapshot.
     let q = binscout::Project::open_with_db_and_debug(&stripped, &db, &debug)
         .expect("same inputs must reopen");
-    assert!(q.snapshot_fresh(), "same debug inputs must hit");
-    assert_eq!(q.function_name(0x400010).as_deref(), Some("beta"));
+    assert!(q.snapshot().is_fresh(), "same debug inputs must hit");
+    assert_eq!(
+        q.snapshot().function_name(0x400010).as_deref(),
+        Some("beta")
+    );
 
     // Dropping the inputs re-analyzes instead of replaying debug names.
     let r = binscout::Project::open_with_db(&stripped, &db).expect("plain reopen must work");
-    assert!(!r.snapshot_fresh(), "dropped inputs must miss");
-    assert_eq!(r.function_name(0x400010), None);
+    assert!(!r.snapshot().is_fresh(), "dropped inputs must miss");
+    assert_eq!(r.snapshot().function_name(0x400010), None);
     common::cleanup(&dir);
 }
 

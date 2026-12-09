@@ -477,6 +477,7 @@ fn new_reasons_survive_save_and_reopen() {
     const IMAGE_BASE: u64 = 0x1_4000_0000;
     let f1 = IMAGE_BASE + 0x1010;
     let before = p
+        .snapshot()
         .analysis()
         .functions
         .get(&f1)
@@ -484,10 +485,11 @@ fn new_reasons_survive_save_and_reopen() {
         .reason_list();
     assert!(before.contains(&DiscoveryReason::Pdata), "{before:?}");
     assert!(before.contains(&DiscoveryReason::TlsCallback), "{before:?}");
-    p.save().expect("save works");
+    p.snapshot().save().expect("save works");
     drop(p);
     let q = binscout::Project::open_with_db(&path, &db).expect("reopen works");
     let after = q
+        .snapshot()
         .analysis()
         .functions
         .get(&f1)
