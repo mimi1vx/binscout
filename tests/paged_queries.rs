@@ -11,9 +11,10 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use binscout::analysis::{Analysis, MAX_PAGE, StringsFilter, Xref, XrefKind};
+use binscout::analysis::{Analysis, StringsFilter, Xref, XrefKind};
 use binscout::disasm::{Arch, Insn};
 use binscout::loader::strings::{Encoding, MAX_PATTERN_LEN, StringHit};
+use binscout::protocol::MAX_ROWS;
 
 thread_local! {
     static THREAD_ALLOC_BYTES: Cell<usize> = const { Cell::new(0) };
@@ -55,7 +56,7 @@ fn oracle_slice<T: Clone>(items: &[T], offset: usize, limit: usize) -> Vec<T> {
     items
         .iter()
         .skip(offset)
-        .take(limit.min(MAX_PAGE))
+        .take(limit.min(MAX_ROWS))
         .cloned()
         .collect()
 }
@@ -205,7 +206,7 @@ fn offsets(n: usize) -> Vec<usize> {
 }
 
 fn limits() -> Vec<usize> {
-    vec![0, 1, 2, 5, MAX_PAGE - 1, MAX_PAGE, MAX_PAGE + 1, usize::MAX]
+    vec![0, 1, 2, 5, MAX_ROWS - 1, MAX_ROWS, MAX_ROWS + 1, usize::MAX]
 }
 
 #[test]
@@ -303,7 +304,7 @@ fn empty_sets_page_empty() {
         binscout::analysis::Diagnostics::empty(),
     );
     for &off in &[0, 1, usize::MAX] {
-        for &lim in &[0, 1, MAX_PAGE + 1, usize::MAX] {
+        for &lim in &[0, 1, MAX_ROWS + 1, usize::MAX] {
             assert!(a.functions_page(off, lim).is_empty());
             assert!(a.xrefs_page(None, off, lim).is_empty());
             assert!(a.xrefs_page(Some(XrefKind::Code), off, lim).is_empty());
@@ -495,7 +496,7 @@ fn allocation_scales_with_page_not_matches_strings() {
             ..base.clone()
         })
         .expect("full query works");
-    assert_eq!(full.len(), MAX_PAGE.min(n));
+    assert_eq!(full.len(), MAX_ROWS.min(n));
 
     // Measure on freshly spawned threads: libtest reuses pool threads, so
     // same-thread thread-local counters could otherwise carry harness noise.

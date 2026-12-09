@@ -427,7 +427,7 @@ fn batch_output_cap_skips_tail() {
         .map(|v| serde_json::to_string(v).expect("serializes").len())
         .sum();
     assert!(
-        ok_bytes <= binscout::mcp::MAX_BATCH_BYTES,
+        ok_bytes <= binscout::protocol::MAX_BATCH_BYTES,
         "ok payloads stay under the cap, got {ok_bytes}"
     );
     cleanup(&dir);

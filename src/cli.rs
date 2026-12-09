@@ -237,7 +237,7 @@ pub enum Cmd {
         /// Deprecated alias of `--start` (warns on stderr).
         #[arg(long, hide = true)]
         offset: Option<usize>,
-        /// Max rows (capped at 1024).
+        /// Max rows (capped at [`binscout::protocol::MAX_ROWS`]).
         #[arg(long, default_value_t = 50)]
         limit: usize,
         /// Case-sensitive substring, or `regex:`-prefixed expression.
@@ -465,7 +465,7 @@ pub enum Cmd {
         /// First row of each of `added`/`removed`/`changed` to return.
         #[arg(long, default_value_t = 0)]
         offset: usize,
-        /// Max rows per list (clipped to the 1024-row budget).
+        /// Max rows per list (clipped to [`binscout::protocol::MAX_ROWS`]).
         #[arg(long, default_value_t = 50)]
         limit: usize,
         /// Embed the side-B rename transfer document (side-A renames mapped

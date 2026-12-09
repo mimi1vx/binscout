@@ -35,6 +35,7 @@ use crate::error::{Error, Result};
 use crate::ir::IrOp;
 use crate::loader::strings::{self, Encoding, StringHit};
 use crate::loader::{ArmHints, BinaryFormat, LoadedBinary, RawOptions, Section, Segment, load_raw};
+use crate::protocol::MAX_ROWS;
 
 /// Cap on decoded instructions per [`analyze`] call.
 pub const MAX_TOTAL_INSNS: usize = 1_000_000;
@@ -109,8 +110,6 @@ pub const MAX_TABLE_GUARD_BACKTRACK: usize = 10;
 /// [`Diagnostics::inferred_truncated`] set, never silently clipped from the
 /// inferred graph.
 pub const MAX_INFERRED_EDGES: usize = 100_000;
-/// Query pages longer than this are truncated.
-pub const MAX_PAGE: usize = 1024;
 /// Cap on transitive callgraph hops per query.
 ///
 /// Bounds BFS in [`Analysis::callees_transitive`] and
@@ -1646,7 +1645,7 @@ impl Serialize for BlockSummary {
 }
 
 fn truncate_limit(limit: usize) -> usize {
-    limit.min(MAX_PAGE)
+    limit.min(MAX_ROWS)
 }
 
 /// Filters for [`Analysis::strings_page_filtered`]: every present field must
@@ -1669,7 +1668,7 @@ pub struct StringsFilter {
     /// Rows to skip after filtering (`start` replaces the old `offset`
     /// paging name, which collided with the per-row file offset).
     pub start: usize,
-    /// Max rows (capped at [`MAX_PAGE`]).
+    /// Max rows (capped at [`crate::protocol::MAX_ROWS`]).
     pub limit: usize,
 }
 
@@ -1868,7 +1867,7 @@ impl Analysis {
     /// order for a fixed `to`) but falls back to one linear scan while it
     /// is cold — a single request does one lookup, which a scan answers
     /// faster than building the index, while slices and repeated lookups
-    /// amortize the build. `limit` clips to [`MAX_PAGE`]; an `offset` past
+    /// amortize the build. `limit` clips to [`crate::protocol::MAX_ROWS`]; an `offset` past
     /// the end yields an empty page with the exact count.
     #[must_use]
     pub fn xrefs_matching_page(
@@ -5639,7 +5638,7 @@ mod tests {
     }
 
     #[test]
-    fn pages_truncate_at_max_page() {
+    fn pages_truncate_at_max_rows() {
         let items: Vec<u64> = (0..10).collect();
         assert_eq!(page_slice(&items, 0, usize::MAX).len(), 10);
         assert!(page_slice(&items, 0, 3) == [0, 1, 2]);
