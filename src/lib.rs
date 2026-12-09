@@ -15,6 +15,7 @@ pub mod ir;
 pub mod loader;
 pub mod mcp;
 pub mod patch;
+pub mod protocol;
 pub mod pseudo;
 pub mod search;
 pub mod stackstrings;
@@ -37,6 +38,7 @@ use crate::error::{Error, Result};
 use crate::flirt::FlirtHint;
 use crate::loader::strings::{Encoding, StringHit};
 use crate::loader::{LoadedBinary, RawOptions, load_raw, load_raw_vec, load_with_debug};
+use crate::protocol::MAX_ROWS;
 use crate::search::{ByteMatch, BytePattern};
 
 /// Crate version, also served via CLI `--version` and MCP `project_info`.
@@ -813,7 +815,7 @@ impl serde::Serialize for BytesView {
 /// (`docs/book/src/json-protocol.md`).
 ///
 /// `total` is the exact row count before paging; `offset` echoes the
-/// request; `limit` is the effective limit clipped to the 1024-row cap;
+/// request; `limit` is the effective limit clipped to the [`MAX_ROWS`] cap;
 /// `next_offset` is the next page's offset, or null when the page is
 /// exhausted (`offset + limit >= total`) or the effective limit is zero;
 /// `items` holds this page's rows in deterministic address order. An
@@ -826,7 +828,7 @@ pub struct Page<T> {
     pub total: usize,
     /// Requested offset, echoed back.
     pub offset: usize,
-    /// Effective limit after the 1024-row clip.
+    /// Effective limit after the [`MAX_ROWS`] clip.
     pub limit: usize,
     /// Offset for the next page, or null when exhausted.
     pub next_offset: Option<usize>,
@@ -4829,12 +4831,10 @@ impl Project {
 
 /// Cap on raw bytes per [`Project::bytes_at`] call.
 pub const MAX_RANGE_BYTES: usize = 1 << 20;
-/// Cap on rows per paged query.
-const MAX_ROWS: usize = 1024;
 /// Cap on referring instructions per [`StringRow`].
 ///
 /// One popular string can draw thousands of references; without a per-row
-/// bound a single `strings --with-xrefs` page could dwarf the 1024-row
+/// bound a single `strings --with-xrefs` page could dwarf the [`MAX_ROWS`]
 /// page cap it rides on. Rows keep the first [`MAX_STRING_XREFS`]
 /// references in `(from, kind)` order.
 pub const MAX_STRING_XREFS: usize = 64;

@@ -7,8 +7,9 @@
 
 mod common;
 
-use binscout::analysis::{MAX_PAGE, StringsFilter};
+use binscout::analysis::StringsFilter;
 use binscout::loader::strings::{MAX_PATTERN_LEN, matches_pattern};
+use binscout::protocol::MAX_ROWS;
 
 use common::{builders, cleanup, temp_db, tmpdir, write_bin, write_fixture};
 
@@ -38,7 +39,7 @@ fn filter() -> StringsFilter {
     StringsFilter::default()
 }
 
-/// Collect every matching value, paging past the [`MAX_PAGE`] cap.
+/// Collect every matching value, paging past the [`MAX_ROWS`] cap.
 fn all_matching(p: &binscout::Project, base: &StringsFilter) -> Vec<String> {
     let mut out = Vec::new();
     let mut start = 0;
@@ -46,16 +47,16 @@ fn all_matching(p: &binscout::Project, base: &StringsFilter) -> Vec<String> {
         let page = p
             .query_strings(&StringsFilter {
                 start,
-                limit: MAX_PAGE,
+                limit: MAX_ROWS,
                 ..base.clone()
             })
             .expect("query works");
-        let done = page.len() < MAX_PAGE;
+        let done = page.len() < MAX_ROWS;
         out.extend(page.into_iter().map(|h| h.value));
         if done {
             return out;
         }
-        start += MAX_PAGE;
+        start += MAX_ROWS;
     }
 }
 

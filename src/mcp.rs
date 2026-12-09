@@ -26,6 +26,7 @@ use rmcp::ErrorData;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{ServerHandler, tool, tool_handler, tool_router};
 
+use crate::protocol::{MAX_BATCH_BYTES, MAX_BATCH_OPS};
 use crate::{FunctionFilter, Project, parse_addr, parse_xref_kind};
 
 /// Explicit raw mapping for MCP binary-taking tools.
@@ -49,17 +50,6 @@ pub struct RawParams {
 /// up resident analysis. In-flight calls keep their `Arc` alive past
 /// eviction, so eviction never invalidates a running query.
 const CACHE_CAPACITY: usize = 4;
-
-/// Max ops in one `batch` call: one screen of agent round
-/// trips (e.g. `func`/`cfg`/`pseudo`/`xrefs` for eight functions) over a
-/// single open. Larger asks split into consecutive batches.
-pub const MAX_BATCH_OPS: usize = 32;
-
-/// Cap over the compact-serialized per-op `batch` results
-/// (1 MiB): per-op row/range limits still apply, and this bounds the
-/// total document an agent must absorb. The op that would overflow and
-/// every later op return errors instead of values (see the tool docs).
-pub const MAX_BATCH_BYTES: usize = 1 << 20;
 
 /// Identity of one cached project: canonical binary path, resolved sidecar
 /// path, and loader mapping description. File identity (length plus mtime)
@@ -353,7 +343,7 @@ pub struct PagedBinaryParams {
     pub debug_file: Option<String>,
     /// First row to return.
     pub offset: Option<usize>,
-    /// Max rows (capped at 1024).
+    /// Max rows (capped at [`crate::protocol::MAX_ROWS`]).
     pub limit: Option<usize>,
 }
 
@@ -377,7 +367,7 @@ pub struct StringsParams {
     pub start: Option<usize>,
     /// Deprecated alias of `start` (warns on stderr).
     pub offset: Option<usize>,
-    /// Max rows (capped at 1024).
+    /// Max rows (capped at [`crate::protocol::MAX_ROWS`]).
     pub limit: Option<usize>,
     /// Deprecated, ignored: output is always the page envelope.
     pub envelope: Option<bool>,
@@ -438,7 +428,7 @@ pub struct FunctionsParams {
     pub range_end: Option<String>,
     /// First row to return.
     pub offset: Option<usize>,
-    /// Max rows (capped at 1024).
+    /// Max rows (capped at [`crate::protocol::MAX_ROWS`]).
     pub limit: Option<usize>,
     /// Deprecated, ignored: output is always the page envelope.
     pub envelope: Option<bool>,
@@ -485,7 +475,7 @@ pub struct BlocksParams {
     pub addr: String,
     /// First row to return.
     pub offset: Option<usize>,
-    /// Max rows (capped at 1024).
+    /// Max rows (capped at [`crate::protocol::MAX_ROWS`]).
     pub limit: Option<usize>,
 }
 
@@ -512,7 +502,7 @@ pub struct BlockInsnsParams {
     pub block: String,
     /// First row to return.
     pub offset: Option<usize>,
-    /// Max rows (capped at 1024).
+    /// Max rows (capped at [`crate::protocol::MAX_ROWS`]).
     pub limit: Option<usize>,
 }
 
@@ -540,7 +530,7 @@ pub struct DiagnosticsParams {
     pub func: Option<String>,
     /// First row to return.
     pub offset: Option<usize>,
-    /// Max rows (capped at 1024).
+    /// Max rows (capped at [`crate::protocol::MAX_ROWS`]).
     pub limit: Option<usize>,
 }
 
@@ -620,7 +610,7 @@ pub struct XrefsParams {
     pub kind: Option<String>,
     /// First row to return.
     pub offset: Option<usize>,
-    /// Max rows (capped at 1024).
+    /// Max rows (capped at [`crate::protocol::MAX_ROWS`]).
     pub limit: Option<usize>,
 }
 
@@ -793,7 +783,7 @@ pub struct SearchBytesParams {
     pub range_hi: Option<String>,
     /// First row to return.
     pub offset: Option<usize>,
-    /// Max rows (capped at 1024).
+    /// Max rows (capped at [`crate::protocol::MAX_ROWS`]).
     pub limit: Option<usize>,
 }
 
@@ -819,7 +809,7 @@ pub struct CryptoScanParams {
     pub section: Option<String>,
     /// First row to return.
     pub offset: Option<usize>,
-    /// Max rows (capped at 1024).
+    /// Max rows (capped at [`crate::protocol::MAX_ROWS`]).
     pub limit: Option<usize>,
 }
 
@@ -847,7 +837,7 @@ pub struct YaraScanParams {
     pub section: Option<String>,
     /// First row to return.
     pub offset: Option<usize>,
-    /// Max rows (capped at 1024).
+    /// Max rows (capped at [`crate::protocol::MAX_ROWS`]).
     pub limit: Option<usize>,
 }
 
@@ -876,7 +866,7 @@ pub struct CallgraphParams {
     pub depth: Option<usize>,
     /// First row to return.
     pub offset: Option<usize>,
-    /// Max rows (capped at 1024).
+    /// Max rows (capped at [`crate::protocol::MAX_ROWS`]).
     pub limit: Option<usize>,
 }
 
@@ -906,7 +896,7 @@ pub struct SliceParams {
     pub depth: Option<usize>,
     /// First row to return.
     pub offset: Option<usize>,
-    /// Max rows (capped at 1024).
+    /// Max rows (capped at [`crate::protocol::MAX_ROWS`]).
     pub limit: Option<usize>,
 }
 
@@ -957,7 +947,7 @@ pub struct FlirtHintsParams {
     pub sigs: Option<String>,
     /// First row to return.
     pub offset: Option<usize>,
-    /// Max rows (capped at 1024).
+    /// Max rows (capped at [`crate::protocol::MAX_ROWS`]).
     pub limit: Option<usize>,
 }
 
@@ -980,7 +970,7 @@ pub struct DiffParams {
     pub fat_arch: Option<String>,
     /// First row of each of `added`/`removed`/`changed` to return.
     pub offset: Option<usize>,
-    /// Max rows per list (clipped to the 1024-row budget).
+    /// Max rows per list (clipped to [`crate::protocol::MAX_ROWS`]).
     pub limit: Option<usize>,
     /// Embed the side-B rename transfer document (side-A renames mapped
     /// through the pairing, ready for `annotations_import`).
@@ -1055,7 +1045,7 @@ pub struct BatchOp {
     pub params: serde_json::Value,
 }
 
-/// Parameters for the `batch` tool: up to [`MAX_BATCH_OPS`] read-only ops
+/// Parameters for the `batch` tool: up to [`crate::protocol::MAX_BATCH_OPS`] read-only ops
 /// over one open project.
 ///
 /// The envelope opens the binary once; every op runs in order under that
@@ -1079,7 +1069,7 @@ pub struct BatchParams {
     pub pdb: Option<String>,
     /// External DWARF object path for debug names (local file, never fetched).
     pub debug_file: Option<String>,
-    /// 1..=[`MAX_BATCH_OPS`] ops, run in order over the single open.
+    /// 1..=[`crate::protocol::MAX_BATCH_OPS`] ops, run in order over the single open.
     pub ops: Vec<BatchOp>,
 }
 

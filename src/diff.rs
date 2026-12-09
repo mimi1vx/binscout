@@ -206,7 +206,7 @@ pub struct DiffSummary {
     pub added: usize,
     /// Functions only in side A (exact total, even past one page).
     pub removed: usize,
-    /// Whether any list total exceeds the 1024-row single-page budget, so
+    /// Whether any list total exceeds the single-page [`crate::protocol::MAX_ROWS`] budget, so
     /// paging is needed to see every row.
     pub truncated: bool,
 }
@@ -615,7 +615,7 @@ fn take_live(queue: &mut VecDeque<usize>, used: &[bool]) -> Option<usize> {
 /// [`transfer_renames`]).
 #[must_use]
 pub fn diff_projects(a: &Project, b: &Project) -> DiffReport {
-    diff_projects_page(a, b, 0, crate::MAX_ROWS)
+    diff_projects_page(a, b, 0, crate::protocol::MAX_ROWS)
 }
 
 /// Diff two already-opened projects, paging each list.
@@ -623,7 +623,7 @@ pub fn diff_projects(a: &Project, b: &Project) -> DiffReport {
 /// `offset`/`limit` apply to each of `added`/`removed`/`changed`
 /// independently; every page carries its exact `total` under the
 /// protocol-1 envelope, so agents walk large diffs page by page instead
-/// of losing rows to the cap. `limit` clips to the shared 1024-row budget.
+/// of losing rows to the cap. `limit` clips to the shared [`crate::protocol::MAX_ROWS`] budget.
 /// `transfer` is always null here (see [`transfer_renames`]).
 #[must_use]
 pub fn diff_projects_page(a: &Project, b: &Project, offset: usize, limit: usize) -> DiffReport {
@@ -665,7 +665,7 @@ pub fn diff_projects_page(a: &Project, b: &Project, offset: usize, limit: usize)
 
     // Exact pre-page totals so agents see the real change volume; only the
     // page items are clipped.
-    let cap = crate::MAX_ROWS;
+    let cap = crate::protocol::MAX_ROWS;
     let summary = DiffSummary {
         matched: full.identical.len(),
         changed: changed.len(),
