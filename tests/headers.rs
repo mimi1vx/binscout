@@ -10,7 +10,7 @@ mod common;
 
 use serde_json::Value;
 
-use common::{binscout_bin, cleanup, open_test_project, tmpdir, write_bin, write_fixture};
+use common::{binscout_bin, cleanup, open_test_project, temp_db, tmpdir, write_bin, write_fixture};
 
 fn headers_of(bin: &std::path::Path, db: &std::path::Path) -> Value {
     let proj = binscout::Project::open_with_db(bin, db).expect("fixture must open");
@@ -477,5 +477,41 @@ fn open_test_project_helper_opens_headers() {
     let v = proj.query().headers_json().expect("headers");
     assert_eq!(v["format"], "le");
     assert!(v["pe"].is_null() && v["elf"].is_null() && v["macho"].is_null());
+    cleanup(&dir);
+}
+
+/// A cache-hit `headers` call re-verifies the re-read bytes: swapping the
+/// binary after the open turns the query into a `Storage` error instead of
+/// serving the stale digest.
+#[test]
+fn cache_hit_headers_rejects_replaced_binary() {
+    let dir = tmpdir("headers-cache-hit");
+    let mut blob = vec![0x90u8; 64];
+    blob.extend_from_slice(b"cache-hit-probe\x00");
+    let bin = write_bin(&dir, "hit.bin", &blob);
+    let db = temp_db(&dir, "hit");
+    {
+        let full = binscout::Project::open_with_db(&bin, &db).expect("warm open");
+        full.save().expect("warm the sidecar");
+    }
+    let debug = binscout::DebugOptions::default();
+    let opened = binscout::open_mapped_loader_only(&bin, Some(&db), None, None, &debug)
+        .expect("loader-only open");
+    assert!(
+        matches!(opened, binscout::LoaderOpened::Cached(_)),
+        "warmed sidecar must hit"
+    );
+    // Sanity: the hit serves headers before the swap.
+    opened.query().headers_json().expect("headers before swap");
+    // Swap the binary out from under the open.
+    std::fs::write(&bin, vec![0xccu8; 128]).expect("overwrite binary");
+    let err = opened
+        .query()
+        .headers_json()
+        .expect_err("replaced binary must error");
+    assert!(
+        err.to_string().contains("binary changed since open"),
+        "unexpected error: {err}"
+    );
     cleanup(&dir);
 }

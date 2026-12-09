@@ -1338,9 +1338,15 @@ impl Source for LoaderSnapshot {
         Ok(&self.content_sha256)
     }
     fn sha256_for(&self, bytes: &[u8]) -> Result<&str> {
-        // S7 tightens this to verify the bytes first; until then the
-        // opener-confirmed digest is returned unchecked.
-        let _ = bytes;
+        // The opener-confirmed digest is only reused for bytes that still
+        // match the opened identity: a file replaced since open errors
+        // instead of serving headers under a stale digest.
+        if db::content_hash(bytes) != self.content_hash || bytes.len() as u64 != self.size {
+            return Err(Error::Storage(format!(
+                "binary changed since open: {}",
+                self.path.display()
+            )));
+        }
         Ok(&self.content_sha256)
     }
     fn summary(&self) -> AnalysisSummary {
