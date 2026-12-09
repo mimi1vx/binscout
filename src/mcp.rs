@@ -2955,26 +2955,33 @@ impl BinscoutMcp {
         let (entry_a, entry_b) = (entry_a?, entry_b?);
         let report = if Arc::ptr_eq(&entry_a, &entry_b) {
             let proj = entry_a.lock_project();
-            let mut report = crate::diff::diff_projects_page(&proj, &proj, offset, limit);
+            let mut report =
+                crate::diff::diff_projects_page(&proj.query(), &proj.query(), offset, limit);
             if transfer {
-                report.transfer =
-                    Some(crate::diff::transfer_renames(&proj, &proj).map_err(error_data)?);
+                report.transfer = Some(
+                    crate::diff::transfer_renames(&proj.query(), &proj.query())
+                        .map_err(error_data)?,
+                );
             }
             report
         } else if Arc::as_ptr(&entry_a) < Arc::as_ptr(&entry_b) {
             let a = entry_a.lock_project();
             let b = entry_b.lock_project();
-            let mut report = crate::diff::diff_projects_page(&a, &b, offset, limit);
+            let mut report = crate::diff::diff_projects_page(&a.query(), &b.query(), offset, limit);
             if transfer {
-                report.transfer = Some(crate::diff::transfer_renames(&a, &b).map_err(error_data)?);
+                report.transfer = Some(
+                    crate::diff::transfer_renames(&a.query(), &b.query()).map_err(error_data)?,
+                );
             }
             report
         } else {
             let b = entry_b.lock_project();
             let a = entry_a.lock_project();
-            let mut report = crate::diff::diff_projects_page(&a, &b, offset, limit);
+            let mut report = crate::diff::diff_projects_page(&a.query(), &b.query(), offset, limit);
             if transfer {
-                report.transfer = Some(crate::diff::transfer_renames(&a, &b).map_err(error_data)?);
+                report.transfer = Some(
+                    crate::diff::transfer_renames(&a.query(), &b.query()).map_err(error_data)?,
+                );
             }
             report
         };
@@ -3009,15 +3016,16 @@ impl BinscoutMcp {
         let (entry_a, entry_b) = (entry_a?, entry_b?);
         let report = if Arc::ptr_eq(&entry_a, &entry_b) {
             let proj = entry_a.lock_project();
-            crate::diff::diff_func(&proj, addr_a, &proj, addr_b).map_err(error_data)?
+            crate::diff::diff_func(&proj.query(), addr_a, &proj.query(), addr_b)
+                .map_err(error_data)?
         } else if Arc::as_ptr(&entry_a) < Arc::as_ptr(&entry_b) {
             let a = entry_a.lock_project();
             let b = entry_b.lock_project();
-            crate::diff::diff_func(&a, addr_a, &b, addr_b).map_err(error_data)?
+            crate::diff::diff_func(&a.query(), addr_a, &b.query(), addr_b).map_err(error_data)?
         } else {
             let b = entry_b.lock_project();
             let a = entry_a.lock_project();
-            crate::diff::diff_func(&a, addr_a, &b, addr_b).map_err(error_data)?
+            crate::diff::diff_func(&a.query(), addr_a, &b.query(), addr_b).map_err(error_data)?
         };
         ok(serde_json::to_value(report).expect("func diff report serializes"))
     }
