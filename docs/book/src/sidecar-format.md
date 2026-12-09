@@ -14,8 +14,8 @@ the binary re-analyzes. Annotations and user seeds carry over by address
 when the mapping is unchanged (a debug-input mismatch re-analyzes but
 never errors). A sidecar holding annotations or seeds
 opened under an incompatible mapping fails with a separate-DB error
-instead of remapping them. A sidecar written by an older schema version (current
-version 8, analysis revision 11) behaves the same way: annotations and
+instead of remapping them. A sidecar written by an older schema
+or analysis revision behaves the same way: annotations and
 seeds carry over and the binary re-analyzes. Metadata, annotations, and
 user seeds persist as JSON rows; derived rows (functions, xrefs, strings)
 persist as chunked compact binary blobs with integer chunk keys, while
