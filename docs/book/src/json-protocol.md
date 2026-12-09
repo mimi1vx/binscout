@@ -712,9 +712,9 @@ Struct-layout/`sizeof` metadata travels in the comment channel as a
 any-address, 8 KiB-cap rules as any comment, survive export/import as
 opaque strings, and are never validated against the binary: a wrong
 hint misleads exactly like a wrong free-text comment. Readers parse
-them with `annotations::parse_type_hint` / `Project::type_hint_at`
+them with `annotations::parse_type_hint` / `Query::type_hint_at`
 (wire JSON in and out via `annotations::parse_type_hint_json` /
-`annotations::type_hint_json` / `Project::set_type_hint_json`);
+`annotations::type_hint_json` / `Annotate::set_type_hint_json`);
 ordinary comments without the prefix decode to "no hint", never an
 error. Free text may follow the hint's first line. Raw `type-hint:`
 comments written before the dedicated surface keep working: they read

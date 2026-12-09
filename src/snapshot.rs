@@ -1,8 +1,8 @@
 //! Owned analysis snapshot: binary plus its cached analysis and annotations.
 //!
 //! [`Snapshot`] holds every open's shared state (identity, mapping, analysis,
-//! annotations, seeds) and serves all reads and writes. [`crate::Project`] is
-//! the thin public wrapper over one snapshot plus the open constructors.
+//! annotations, seeds) and serves all reads and writes. The thin public
+//! wrapper in the crate root owns only the open constructors.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -787,8 +787,8 @@ impl Source for LoaderSnapshot {
         &self.mapping
     }
     fn ensure_sha256(&self) -> Result<&str> {
-        // Cache-hit opens confirm the digest up front (see
-        // `crate::Project::open_loader_only`), so this never re-reads.
+        // Cache-hit opens confirm the digest up front (see the crate-root
+        // loader-only open), so this never re-reads.
         Ok(&self.content_sha256)
     }
     fn sha256_for(&self, bytes: &[u8]) -> Result<&str> {
@@ -833,18 +833,18 @@ impl Source for LoaderSnapshot {
 /// Cache-hit view for loader-only commands: binary plus stored snapshot
 /// rows, without re-decoding a single instruction.
 ///
-/// Built by [`crate::Project::open_loader_only`] only when the sidecar holds a
+/// Built by the crate-root loader-only open only when the sidecar holds a
 /// matching snapshot (content hash plus SHA-256 and size, loader mapping,
 /// and analysis revision already verified equal). Outcome counts come from
 /// the stored layouts instead of a rebuilt
 /// [`crate::analysis::Analysis`]: one persisted instruction
 /// boundary replays to exactly one instruction (any mismatch is snapshot
 /// corruption), and xrefs, strings, and diagnostics replay verbatim, so the
-/// counts equal a full open's. Only the sidecar is ever read; like
-/// [`crate::Project`], this never writes the analyzed binary.
+/// counts equal a full open's. Only the sidecar is ever read; this never
+/// writes the analyzed binary.
 #[derive(Debug)]
 pub struct LoaderSnapshot {
-    // Built by `crate::Project::open_loader_only`; fields stay crate-visible for that path.
+    // Built by the crate-root loader-only open; fields stay crate-visible for that path.
     pub(crate) path: PathBuf,
     pub(crate) db_path: PathBuf,
     pub(crate) content_hash: u64,

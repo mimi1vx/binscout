@@ -523,11 +523,30 @@ impl LoaderOpened {
 
 /// Opened analysis project: binary plus its cached analysis and annotations.
 ///
-/// Thin wrapper over one [`Snapshot`]: the open constructors live here and
-/// everything else derefs to the snapshot. The binary file is only ever
-/// read; all persistence (analysis snapshot, renames, comments, function
-/// seeds) goes to the `redb` sidecar at [`Snapshot::db_path`], written
-/// solely by [`Snapshot::save`] and the annotation/seed setters.
+/// Thin wrapper over one [`Snapshot`]: the open constructors live here;
+/// reads go through [`Project::query`], writes through
+/// [`Project::annotate`], and identity/persistence stays on the snapshot.
+/// The binary file is only ever read; all persistence (analysis snapshot,
+/// renames, comments, function seeds) goes to the `redb` sidecar at
+/// [`Snapshot::db_path`], written solely by [`Snapshot::save`] and the
+/// annotation/seed setters.
+///
+/// Former `Project` methods moved, mostly unchanged, to one view each.
+/// `p.`-prefixed call sites become `p.query().`, `p.annotate().`, or
+/// `p.snapshot().`:
+///
+/// | Old | New |
+/// |---|---|
+/// | `p.project_info()`, `p.stats_json()`, `p.headers_json()`, … (all reads) | `p.query().…` |
+/// | `p.query_strings*()` | `p.query().strings*()` |
+/// | `p.query_xrefs*()` | `p.query().xrefs*()` |
+/// | `p.query_diagnostics()` | `p.query().diagnostics()` |
+/// | `p.query_flirt_hints*()` | `p.query().flirt_hints*()` |
+/// | `p.rename_function()`, `p.set_comment()`, `p.define_func()`, … (all writers) | `p.annotate().…` |
+/// | `p.annotate(addr, rename, comment)` | `p.annotate().set(addr, rename, comment)` |
+/// | `p.save()`, `p.path()`, `p.binary()`, … (identity/persistence) | `p.snapshot().…` |
+/// | `p.snapshot_fresh()` | `p.snapshot().is_fresh()` |
+/// | `binscout::Page`, `binscout::StringsFilter`, row types, `MAX_*` caps | `binscout::protocol::Page`, `binscout::protocol::StringsRequest`, `binscout::query::…` |
 #[derive(Debug)]
 pub struct Project {
     snapshot: Snapshot,

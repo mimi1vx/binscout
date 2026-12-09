@@ -784,7 +784,7 @@ pub fn open_db(path: &Path) -> Result<Database> {
 /// lock, and skips write-side open work that scales with the file (debug
 /// builds of `redb` walk every page on writable open, which made opening a
 /// small binary against a large stale sidecar cost seconds and hundreds of
-/// megabytes). All [`Project`](crate::Project) read opens use this; writers
+/// megabytes). All read opens use this; writers
 /// open separately via [`open_db`].
 ///
 /// # Errors
@@ -2266,8 +2266,8 @@ pub enum Snapshot {
 ///
 /// Callers filter stale user rows with [`stale_carry_plausible`]:
 /// [`load_cached`] itself returns the stored rows so one read transaction
-/// stays coherent (see its coherence test); [`Project::open`](crate::Project::open)
-/// drops implausible rows and reports them via its stale warning.
+/// stays coherent (see its coherence test); the crate-root open drops
+/// implausible rows and reports them via its stale warning.
 ///
 /// # Errors
 /// [`Error::Storage`] on unreadable metadata, on corrupt user rows, on
