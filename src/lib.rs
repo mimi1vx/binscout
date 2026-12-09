@@ -2023,7 +2023,7 @@ impl Project {
         seeds: &BTreeMap<u64, crate::db::FuncSeed>,
     ) -> Result<()> {
         db::save(db, &self.meta()?, &self.analysis, annotations, seeds)?;
-        db.compact()
+        db.compact(redb::CompactionMode::Balanced)
             .map_err(|e| Error::Storage(format!("compact {}: {e}", self.db_path.display())))?;
         self.snapshot_fresh.store(true, Ordering::Relaxed);
         Ok(())
@@ -2157,7 +2157,7 @@ impl Project {
             &merged_ann,
             &merged_seeds,
         )?;
-        db.compact()
+        db.compact(redb::CompactionMode::Balanced)
             .map_err(|e| Error::Storage(format!("compact {}: {e}", self.db_path.display())))?;
         crate::annotations::apply_changes(&mut self.annotations, &ann_changes);
         // Seeds adopt the merged map wholesale: the saved analysis was

@@ -166,7 +166,7 @@ pub fn db_file_size(path: &Path) -> Result<u64> {
 /// (e.g. another process holds a live transaction on it).
 pub fn compact_db(path: &Path) -> Result<bool> {
     let mut db = open_db(path)?;
-    db.compact()
+    db.compact(redb::CompactionMode::Balanced)
         .map_err(|e| Error::Storage(format!("compact {}: {e}", path.display())))
 }
 
@@ -1907,18 +1907,20 @@ pub fn save(
 /// a `binaries` row, or an undecodable `binaries` row, is corruption and
 /// errors: without metadata no hash comparison is possible.
 fn read_meta_row(rtxn: &redb::ReadTransaction) -> Result<Option<BinaryMeta>> {
-    let meta_table = match rtxn.open_table(META) {
-        Ok(t) => t,
-        Err(redb::TableError::TableDoesNotExist(_)) => return Ok(None),
-        Err(e) => return Err(Error::Storage(format!("open meta: {e}"))),
+    let has_version = {
+        let meta_table = match rtxn.open_table(META) {
+            Ok(t) => t,
+            Err(redb::TableError::TableDoesNotExist(_)) => return Ok(None),
+            Err(e) => return Err(Error::Storage(format!("open meta: {e}"))),
+        };
+        let has_version = meta_table
+            .get("version")
+            .map_err(|e| Error::Storage(format!("read meta: {e}")))?;
+        has_version.is_some()
     };
-    let has_version = meta_table
-        .get("version")
-        .map_err(|e| Error::Storage(format!("read meta: {e}")))?;
-    if has_version.is_none() {
+    if !has_version {
         return Ok(None);
     }
-    drop(meta_table);
 
     let t = rtxn
         .open_table(BINARIES)
