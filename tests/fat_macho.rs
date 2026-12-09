@@ -295,7 +295,8 @@ fn fat_slice_alias_shares_annotations() {
         &binscout::DebugOptions::default(),
     )
     .expect("arm64 slice must open");
-    proj.rename_function(0x1000, "slice_main")
+    proj.annotate()
+        .rename_function(0x1000, "slice_main")
         .expect("rename under arm64");
     proj.save().expect("save slice snapshot");
     drop(proj);

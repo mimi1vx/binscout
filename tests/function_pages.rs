@@ -468,7 +468,9 @@ fn compact_meta_has_no_unbounded_arrays() {
     assert_eq!(envelope["items"].as_array().expect("items array").len(), 5);
 
     // Renames resolve through the compact view, including interior queries.
-    p.rename_function(BASE, "big").expect("rename works");
+    p.annotate()
+        .rename_function(BASE, "big")
+        .expect("rename works");
     assert_eq!(
         p.query()
             .func_meta(BASE)

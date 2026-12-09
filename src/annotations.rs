@@ -129,7 +129,7 @@ pub struct TypeField {
 ///
 /// There is no type system: this is documentation for agents, formatted by
 /// [`format_type_hint`] into the comment channel (`comment` accepts any
-/// address, [`Snapshot::set_type_hint`](crate::Snapshot::set_type_hint))
+/// address, [`Annotate::set_type_hint`](crate::annotate::Annotate::set_type_hint))
 /// and read back with [`parse_type_hint`]. Nothing validates the layout
 /// against the binary; a wrong hint misleads exactly like a wrong
 /// free-text comment.
@@ -310,8 +310,8 @@ pub fn type_hint_json(hint: &TypeHint) -> serde_json::Value {
 /// compact JSON (`{"kind":"struct","name":..,"size":..,"fields":[..]}`).
 ///
 /// The result stores via
-/// [`Snapshot::set_comment`](crate::Snapshot::set_comment) (or
-/// [`Snapshot::set_type_hint`](crate::Snapshot::set_type_hint)) under the
+/// [`Annotate::set_comment`](crate::annotate::Annotate::set_comment) (or
+/// [`Annotate::set_type_hint`](crate::annotate::Annotate::set_type_hint)) under the
 /// same any-address, 8 KiB-cap rules as any comment.
 ///
 /// # Errors
@@ -704,7 +704,7 @@ pub fn apply_seed_changes(
 /// the caller supplies rename rows addressed in this project and this
 /// wraps them in an [`AnnotationDocument`] carrying
 /// this binary's SHA-256 plus size and loader mapping, so the result
-/// imports through [`crate::snapshot::Snapshot::import_annotations`] unchanged. Read-only:
+/// imports through [`crate::annotate::Annotate::import_annotations`] unchanged. Read-only:
 /// no sidecar is created or modified.
 ///
 /// # Errors

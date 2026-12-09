@@ -176,8 +176,12 @@ fn same_mapping_stale_content_carries_annotations() {
     let o = opts(Arch::X86_64, 0x1000, None);
 
     let mut p = Project::open_raw(&bin, &db, o).expect("open");
-    p.rename_function(0x1000, "entry").expect("rename");
-    p.set_comment(0x1001, "second nop").expect("comment");
+    p.annotate()
+        .rename_function(0x1000, "entry")
+        .expect("rename");
+    p.annotate()
+        .set_comment(0x1001, "second nop")
+        .expect("comment");
     let old_hash = p.content_hash();
     drop(p);
 
@@ -213,7 +217,9 @@ fn mapping_conflict_with_annotations_errors_without_writes() {
     let b = opts(Arch::X86_32, 0x1000, None);
 
     let mut p = Project::open_raw(&bin, &db, a).expect("open a");
-    p.rename_function(0x1000, "entry-a").expect("rename");
+    p.annotate()
+        .rename_function(0x1000, "entry-a")
+        .expect("rename");
     drop(p);
     let before = std::fs::read(&db).expect("sidecar bytes");
 
@@ -351,7 +357,9 @@ fn legacy_annotated_requires_separate_db() {
     let o = opts(Arch::X86_64, 0x1000, None);
 
     let mut p = Project::open_raw(&bin, &db, o).expect("open");
-    p.rename_function(0x1000, "legacy-name").expect("rename");
+    p.annotate()
+        .rename_function(0x1000, "legacy-name")
+        .expect("rename");
     drop(p);
     downgrade_to_legacy_v2(&db);
     let before = std::fs::read(&db).expect("sidecar bytes");
@@ -401,7 +409,9 @@ fn analysis_rev_mismatch_reanalyzes_same_mapping() {
     let o = opts(Arch::X86_64, 0x1000, None);
 
     let mut p = Project::open_raw(&bin, &db, o).expect("open");
-    p.rename_function(0x1000, "entry").expect("rename");
+    p.annotate()
+        .rename_function(0x1000, "entry")
+        .expect("rename");
     drop(p);
     let hash = db::content_hash(&bytes);
     let sha256 = binscout::annotations::sha256_hex(&bytes);

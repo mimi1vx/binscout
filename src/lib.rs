@@ -2,6 +2,7 @@
 //! binscout core: headless agent-first binary analysis.
 
 pub mod analysis;
+pub mod annotate;
 pub mod annotations;
 pub mod crypto;
 pub mod db;
@@ -28,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::analysis::{AnalysisSummary, DiagnosticKind, SeedMode, Xref, XrefKind};
+use crate::annotate::Annotate;
 use crate::error::{Error, Result};
 use crate::loader::strings::StringHit;
 use crate::loader::{LoadedBinary, RawOptions, load_raw, load_raw_vec, load_with_debug};
@@ -556,6 +558,13 @@ impl Project {
     #[must_use]
     pub fn query(&self) -> Query<'_, Snapshot> {
         self.snapshot.query()
+    }
+
+    /// Borrow the write view over this project's snapshot: renames,
+    /// comments, seeds, and imports.
+    #[must_use]
+    pub fn annotate(&mut self) -> Annotate<'_> {
+        Annotate::new(&mut self.snapshot)
     }
 
     /// [`Snapshot::open`] with an optional explicit DB path (`None` = sidecar).

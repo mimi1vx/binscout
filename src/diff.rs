@@ -56,7 +56,7 @@
 //! a bounded instruction-level edit script. [`transfer_renames`] maps side-A
 //! renames through the pairing to side-B entries and wraps them in an
 //! [`crate::annotations::AnnotationDocument`] for side B, ready for
-//! [`crate::Snapshot::import_annotations`].
+//! [`crate::annotate::Annotate::import_annotations`].
 //!
 //! Strictly read-only: this module only reads the two in-memory projects,
 //! which callers must open without saving. The transfer document is data,
@@ -929,7 +929,7 @@ fn match_all(a: &Query<'_>, b: &Query<'_>, fa: &[Fingerprint], fb: &[Fingerprint
 /// Every identical and `changed` pair maps side A's stored rename (raw
 /// export/symbol names are never transferred, only analyst renames) onto
 /// the side-B entry; the result carries side B's SHA-256, size, and loader
-/// mapping, so it imports through [`crate::Snapshot::import_annotations`]
+/// mapping, so it imports through [`crate::annotate::Annotate::import_annotations`]
 /// unchanged. Pairs with no side-A rename contribute no row. Read-only:
 /// neither project nor sidecar is touched — the caller applies the
 /// document explicitly (CLI `--transfer-renames` embeds it in the report;

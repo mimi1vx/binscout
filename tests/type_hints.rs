@@ -188,8 +188,11 @@ fn hint_survives_export_import_round_trip() {
     let hint = sample_hint();
     let mut p = Project::open_with_db(&bin, &db).expect("open");
     // Any-address contract: hints store away from any function or string.
-    p.set_type_hint(unmapped, &hint).expect("set hint");
-    p.set_comment(common::builders::BASIC_STRING_VA, "plain note")
+    p.annotate()
+        .set_type_hint(unmapped, &hint)
+        .expect("set hint");
+    p.annotate()
+        .set_comment(common::builders::BASIC_STRING_VA, "plain note")
         .expect("plain comment");
     assert_eq!(
         p.query().type_hint_at(unmapped).expect("read"),
@@ -208,7 +211,10 @@ fn hint_survives_export_import_round_trip() {
 
     let db2 = common::temp_db(&dir, "b");
     let mut q = Project::open_with_db(&bin, &db2).expect("open fresh");
-    let summary = q.import_annotations(&doc, false).expect("import");
+    let summary = q
+        .annotate()
+        .import_annotations(&doc, false)
+        .expect("import");
     assert_eq!(summary.rows, 2);
     assert_eq!(summary.changed, 2);
     assert_eq!(
@@ -231,7 +237,10 @@ fn hint_survives_export_import_round_trip() {
 
     // Rename-target contract untouched: unknown entries still fail.
     let mut s = Project::open_with_db(&bin, &db2).expect("reopen");
-    let err = s.rename_function(0x1234_5678u64, "ghost").unwrap_err();
+    let err = s
+        .annotate()
+        .rename_function(0x1234_5678u64, "ghost")
+        .unwrap_err();
     assert!(matches!(err, Error::NotFound(_)), "got {err:?}");
     common::cleanup(&dir);
 }
@@ -313,7 +322,7 @@ fn core_set_type_hint_json_shapes_and_clear() {
 
     let json = "{\"kind\":\"struct\",\"name\":\"S\",\"size\":8,\
         \"fields\":[{\"name\":\"a\",\"offset\":0,\"size\":4}]}";
-    p.set_type_hint_json(addr, json).expect("set");
+    p.annotate().set_type_hint_json(addr, json).expect("set");
     let hint = p.query().type_hint_at(addr).expect("read").expect("hint");
     assert_eq!(hint.name, "S");
     assert_eq!(type_hint_json(&hint)["kind"], "struct");
@@ -325,16 +334,23 @@ fn core_set_type_hint_json_shapes_and_clear() {
         "{\"kind\":\"struct\",\"name\":\"S\",\"size\":8,\
          \"fields\":[{\"name\":\"f\",\"offset\":4,\"size\":8}]}",
     ] {
-        assert!(p.set_type_hint_json(0x1000, bad).is_err(), "{bad}");
+        assert!(
+            p.annotate().set_type_hint_json(0x1000, bad).is_err(),
+            "{bad}"
+        );
         assert_eq!(p.query().type_hint_at(0x1000).expect("read"), None);
     }
 
     // Empty clears the hint.
-    p.set_type_hint_json(addr, "").expect("clear");
+    p.annotate().set_type_hint_json(addr, "").expect("clear");
     assert_eq!(p.query().type_hint_at(addr).expect("read"), None);
     // Empty is a no-op (not a wipe) over a plain comment.
-    p.set_comment(addr, "analyst note").expect("comment");
-    p.set_type_hint_json(addr, "   ").expect("clear no-op");
+    p.annotate()
+        .set_comment(addr, "analyst note")
+        .expect("comment");
+    p.annotate()
+        .set_type_hint_json(addr, "   ")
+        .expect("clear no-op");
     assert_eq!(
         p.annotation(addr).and_then(|a| a.comment.clone()),
         Some("analyst note".to_string())

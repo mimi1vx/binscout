@@ -80,8 +80,12 @@ fn save_load_round_trip_preserves_analysis_and_annotations() {
     let mut p = Project::open_with_db(&bin, &db).expect("open analyzes");
     assert_eq!(p.analysis().summary().functions, 1);
     assert!(p.analysis().functions.contains_key(&0x400000));
-    p.rename_function(0x400000, "main").expect("rename");
-    p.set_comment(0x400000, "entry point").expect("comment");
+    p.annotate()
+        .rename_function(0x400000, "main")
+        .expect("rename");
+    p.annotate()
+        .set_comment(0x400000, "entry point")
+        .expect("comment");
     assert!(db.exists(), "annotation setters persist to the db file");
     let before = p.analysis().summary();
     let before_edges = p.analysis().call_edges();
@@ -115,8 +119,12 @@ fn content_hash_change_reanalyzes_but_annotations_survive() {
 
     let mut p = Project::open_with_db(&bin, &db).expect("open");
     let old_hash = p.content_hash();
-    p.rename_function(0x400000, "main").expect("rename");
-    p.set_comment(0x400001, "second nop").expect("comment");
+    p.annotate()
+        .rename_function(0x400000, "main")
+        .expect("rename");
+    p.annotate()
+        .set_comment(0x400001, "second nop")
+        .expect("comment");
     drop(p);
 
     // Ret -> nop at the trailing code byte: still valid, analysis differs.
@@ -210,17 +218,21 @@ fn rename_unknown_function_errors_and_clears() {
     let (bin, db) = write_fixture(&dir, "n.bin", &bytes);
 
     let mut p = Project::open_with_db(&bin, &db).expect("open");
-    let err = p.rename_function(0xdead, "nope").unwrap_err();
+    let err = p.annotate().rename_function(0xdead, "nope").unwrap_err();
     assert!(matches!(err, Error::NotFound(_)), "got {err:?}");
 
-    p.rename_function(0x400000, "main").expect("rename");
+    p.annotate()
+        .rename_function(0x400000, "main")
+        .expect("rename");
     assert_eq!(p.function_name(0x400000).as_deref(), Some("main"));
-    p.rename_function(0x400000, "").expect("clear");
+    p.annotate().rename_function(0x400000, "").expect("clear");
     assert!(p.annotation(0x400000).is_none());
     assert_eq!(p.query().project_info().annotations, 0);
     // Empty comment clears the same way.
-    p.set_comment(0x400000, "hi").expect("comment");
-    p.set_comment(0x400000, "").expect("clear comment");
+    p.annotate().set_comment(0x400000, "hi").expect("comment");
+    p.annotate()
+        .set_comment(0x400000, "")
+        .expect("clear comment");
     assert!(p.annotation(0x400000).is_none());
     cleanup(&dir);
 }
@@ -233,8 +245,10 @@ fn save_only_writes_db_path() {
     let before_meta = std::fs::metadata(&bin).expect("meta");
 
     let mut p = Project::open_with_db(&bin, &db).expect("open");
-    p.rename_function(0x400000, "main").expect("rename");
-    p.set_comment(0x400001, "note").expect("comment");
+    p.annotate()
+        .rename_function(0x400000, "main")
+        .expect("rename");
+    p.annotate().set_comment(0x400001, "note").expect("comment");
     p.save().expect("explicit save");
 
     assert_ne!(p.db_path(), p.path(), "db and binary paths differ");
@@ -405,7 +419,9 @@ fn annotate_round_trip_rename_comment_reopen_clear() {
     );
 
     // Rename: addr->name, point-query reflects immediately.
-    p.rename_function(entry, "renamed_entry").expect("rename");
+    p.annotate()
+        .rename_function(entry, "renamed_entry")
+        .expect("rename");
     assert_eq!(p.function_name(entry).as_deref(), Some("renamed_entry"));
     assert_eq!(
         p.annotation(entry).and_then(|a| a.name.as_deref()),
@@ -421,7 +437,9 @@ fn annotate_round_trip_rename_comment_reopen_clear() {
     assert_eq!(row["name"], "renamed_entry");
 
     // Comment: any address, point-query reflects immediately.
-    p.set_comment(string_va, "string note").expect("comment");
+    p.annotate()
+        .set_comment(string_va, "string note")
+        .expect("comment");
     assert_eq!(
         p.query().annotation_json(string_va)["comment"],
         "string note"
@@ -449,14 +467,18 @@ fn annotate_round_trip_rename_comment_reopen_clear() {
     assert_eq!(row["name"], "renamed_entry");
 
     // Clear restores nulls; rename falls back to the export name.
-    q.rename_function(entry, "").expect("clear rename");
+    q.annotate()
+        .rename_function(entry, "")
+        .expect("clear rename");
     assert!(q.annotation(entry).is_none());
     assert!(q.query().annotation_json(entry)["name"].is_null());
     assert_eq!(
         q.function_name(entry).as_deref(),
         Some(common::builders::BASIC_EXPORT)
     );
-    q.set_comment(string_va, "").expect("clear comment");
+    q.annotate()
+        .set_comment(string_va, "")
+        .expect("clear comment");
     assert!(q.annotation(string_va).is_none());
     let cleared = q.query().annotation_json(string_va);
     assert!(cleared["name"].is_null() && cleared["comment"].is_null());

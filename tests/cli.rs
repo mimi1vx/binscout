@@ -1839,9 +1839,11 @@ fn loader_only_open_matches_full_open() {
             64,
             "prologue scan finds every body"
         );
-        full.rename_function(0x0, "entry_fn")
+        full.annotate()
+            .rename_function(0x0, "entry_fn")
             .expect("rename base function");
-        full.set_comment(0x0, "loader probe")
+        full.annotate()
+            .set_comment(0x0, "loader probe")
             .expect("comment base function");
         full.save().expect("warm the sidecar");
     }

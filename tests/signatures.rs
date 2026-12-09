@@ -206,8 +206,12 @@ fn pat_import_head_and_name_only() {
 fn sig_gen_masks_calls_and_round_trips() {
     let dir = tmpdir("sigs-gen");
     let (_bin, mut p) = open_raw(&dir, "gen");
-    p.rename_function(BASE, "func_f").expect("rename F");
-    p.rename_function(BASE + 0x20, "func_g").expect("rename G");
+    p.annotate()
+        .rename_function(BASE, "func_f")
+        .expect("rename F");
+    p.annotate()
+        .rename_function(BASE + 0x20, "func_g")
+        .expect("rename G");
 
     let doc = p.query().generate_signatures();
     assert_eq!(doc.version, SIGNATURE_FILE_VERSION);
@@ -288,7 +292,9 @@ fn run(args: &[&str]) -> (bool, Value) {
 fn cli_sigs_and_sig_gen_json() {
     let dir = tmpdir("sigs-cli");
     let (bin, mut p) = open_raw(&dir, "cli");
-    p.rename_function(BASE + 0x20, "leaf_g").expect("rename G");
+    p.annotate()
+        .rename_function(BASE + 0x20, "leaf_g")
+        .expect("rename G");
     let (bin_s, db_s) = (
         bin.display().to_string(),
         temp_db(&dir, "cli").display().to_string(),

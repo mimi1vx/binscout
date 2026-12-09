@@ -249,7 +249,9 @@ fn fresh_save_and_reopen_agree_on_diagnostics_and_reasons() {
     assert_eq!(reasons_of(&fresh, 0x1008), [DiscoveryReason::Prologue]);
 
     // Renames must not disturb provenance.
-    p.rename_function(0x1008, "framed").expect("rename");
+    p.annotate()
+        .rename_function(0x1008, "framed")
+        .expect("rename");
     drop(p);
     let q = binscout::Project::open_raw(&bin, &db, opts).expect("reopen must hit");
     assert_eq!(q.analysis().diagnostics, fresh.diagnostics);
@@ -589,7 +591,9 @@ fn func_meta_carries_reasons_and_survives_rename_and_reopen() {
         .expect("meta serializes");
     assert_eq!(entry_meta["reasons"], serde_json::json!(["entry"]));
     // Renames change the name, never the provenance.
-    p.rename_function(0x1010, "jump_target").expect("rename");
+    p.annotate()
+        .rename_function(0x1010, "jump_target")
+        .expect("rename");
     let meta = p.query().func_meta(0x1010).expect("meta after rename");
     assert_eq!(meta.name.as_deref(), Some("jump_target"));
     assert_eq!(meta.reasons, [DiscoveryReason::DirectCall]);

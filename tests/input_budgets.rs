@@ -586,15 +586,16 @@ fn annotation_text_exact_passes_over_fails_at_api() {
     let mut p = common::open_test_project(&dir, common::builders::BASIC_NAME);
     let entry = common::builders::BASIC_ENTRY_VA;
     let exact = "c".repeat(db::MAX_ANNOTATION_BYTES);
-    p.set_comment(entry, &exact)
+    p.annotate()
+        .set_comment(entry, &exact)
         .expect("8192-byte comment passes");
     let over = "c".repeat(db::MAX_ANNOTATION_BYTES + 1);
-    let err = p.set_comment(entry, &over).unwrap_err();
+    let err = p.annotate().set_comment(entry, &over).unwrap_err();
     assert!(
         is_limit(&err),
         "8193-byte comment must be Limit, got {err:?}"
     );
-    let err = p.rename_function(entry, &over).unwrap_err();
+    let err = p.annotate().rename_function(entry, &over).unwrap_err();
     assert!(
         is_limit(&err),
         "8193-byte rename must be Limit, got {err:?}"
