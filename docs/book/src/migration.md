@@ -29,8 +29,8 @@ Three versions move independently:
 - Crate `version` (e.g. `"0.3.0"`): the shipped software.
 - Wire `protocol` (currently `1`): the JSON shape contract. It
   appears in `project_info`, `stats`, and every page envelope.
-- Sidecar schema (currently 5) and analysis revision (currently 5):
-  internal storage details. They never appear on the wire; a stored
+- Sidecar schema and analysis revision: internal storage details; the analysis
+  revision is a build-derived hash. They never appear on the wire; a stored
   mismatch re-analyzes instead of replaying layouts.
 
 ## `func` before and after
@@ -49,8 +49,8 @@ $ binscout --raw --arch x86_64 --base 0x400000 block-insns blob.bin --db /tmp/bl
 {"items":[{"addr":4194304,"addr_hex":"0x400000","branch_target":null,"branch_target_hex":null,"bytes":[255,37,4,0,0,0],"mem_target":4194314,"mem_target_hex":"0x40000a","mnem":"jmp","ops":["qword ptr [0x40000a]"],"size":6}],"limit":50,"next_offset":null,"offset":0,"protocol":1,"total":1}
 ```
 
-`reasons` names how the function was discovered (`entry`,
-`export`, `direct-call`, `prologue`); it is evidence, not a
+`reasons` names how the function was discovered (for example, `entry`,
+`export`, `direct-call`, or `prologue`); it is evidence, not a
 confidence score. Any address inside the function snaps to its
 containing entry. `blocks` and `block_insns` share the page
 envelope (`protocol`, `total`, `offset`, `limit`, `next_offset`,
@@ -64,7 +64,7 @@ binary-taking command (CLI flags or the MCP `raw` object):
 
 ```sh
 $ binscout --raw --arch x86_64 --base 0x400000 load tests/fixtures/raw-x64.bin --db /tmp/blob.redb
-{"analysis_revision":15,"annotations":0,"arch":"x86_64","base":4194304,"base_hex":"0x400000","binary":"tests/fixtures/raw-x64.bin","blocks":1,"content_hash":3978597713856454298,"content_hash_hex":"0x3736d18a8e985e9a","db_path":"/tmp/blob.redb","debug_funcs":0,"diagnostics":0,"diagnostics_omitted":0,"diagnostics_truncated":false,"entry":null,"entry_hex":null,"format":"raw","functions":1,"inferred_omitted":0,"inferred_truncated":false,"insns":3,"mode":"raw","protocol":1,"reason":null,"size":3,"strings":0,"supported":true,"version":"0.8.0","xrefs":0}
+{"analysis_revision":…,"annotations":0,"arch":"x86_64","base":4194304,"base_hex":"0x400000","binary":"tests/fixtures/raw-x64.bin","blocks":1,"content_hash":3978597713856454298,"content_hash_hex":"0x3736d18a8e985e9a","db_path":"/tmp/blob.redb","debug_funcs":0,"diagnostics":0,"diagnostics_omitted":0,"diagnostics_truncated":false,"entry":null,"entry_hex":null,"format":"raw","functions":1,"inferred_omitted":0,"inferred_truncated":false,"insns":3,"mode":"raw","protocol":1,"reason":null,"size":3,"strings":0,"supported":true,"version":"0.8.0","xrefs":0}
 ```
 
 `arch` is one of `x86_64`, `x86_32`, `aarch64`, `arm32`, `thumb`,
@@ -85,7 +85,7 @@ $ binscout func blob.bin --db /tmp/blob.redb 0x0
 {"error":"storage: mapping mismatch: project db holds 1 annotation(s) under explicit raw x86_64 base 0x400000, but current open requests auto; use a separate --db PATH for this mapping (annotations are never remapped)"}
 ```
 
-Old sidecars (schema before 5, analysis revision before 5)
+Old sidecars with an older schema or analysis revision
 rebuild the same way: annotations carry over, the binary
 re-analyzes. Diagnosing a stale cache never requires deleting
 anything by hand — `load` rewrites it.
