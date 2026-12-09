@@ -1373,7 +1373,7 @@ fn strings(
 }
 
 fn strings_from_loader(
-    p: &binscout::LoaderProject,
+    p: &binscout::snapshot::LoaderSnapshot,
     filter: &binscout::protocol::StringsRequest,
     decode: Option<binscout::loader::strings::DecodeSpec>,
 ) -> binscout::error::Result<serde_json::Value> {
