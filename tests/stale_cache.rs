@@ -136,6 +136,20 @@ fn set_stored_version(db_path: &Path, version: u32) {
     wtxn.commit().expect("commit");
 }
 
+/// Rewrite the stored `binaries` row 0 with `rev`.
+fn set_stored_analysis_rev(db_path: &Path, rev: u64) {
+    let db = db::open_db(db_path).expect("open db");
+    let wtxn = db.begin_write().expect("begin write");
+    {
+        let mut t = wtxn.open_table(BINARIES).expect("open binaries");
+        let raw: String = t.get(0u64).expect("read").expect("row 0 exists").value();
+        let mut v: serde_json::Value = serde_json::from_str(&raw).expect("meta is json");
+        v["analysis_rev"] = rev.into();
+        t.insert(0u64, v.to_string()).expect("rewrite rev");
+    }
+    wtxn.commit().expect("commit");
+}
+
 /// Fresh golden analysis of `bytes`: open from a scratch dir with no sidecar.
 fn fresh_analysis(bytes: &[u8]) -> binscout::analysis::Analysis {
     let dir = common::tmpdir("stale-golden");
@@ -442,6 +456,62 @@ fn version_mismatch_is_stale_but_carries_annotations() {
     let q = Project::open_with_db(&bin, &db).expect("stale open succeeds");
     assert_eq!(q.function_name(0x400000).as_deref(), Some("main"));
     assert_same_analysis(q.analysis(), &fresh_analysis(&new_bytes));
+    common::cleanup(&dir);
+}
+
+#[test]
+fn analysis_rev_mismatch_is_stale_but_carries_annotations() {
+    let dir = common::tmpdir("stale-analysis-rev");
+    let bytes = small_elf();
+    let bin = common::write_bin(&dir, "r.bin", &bytes);
+    let db = common::temp_db(&dir, "r");
+
+    bootstrap_with_annotations(&bin, &db);
+    let (old_hash, old_sha256, old_size) = ident(&bytes);
+    set_stored_analysis_rev(&db, db::ANALYSIS_REVISION ^ u64::MAX);
+
+    // Matching hash with a forged revision: stale, not an error —
+    // annotations carry over and the binary re-analyzes on open.
+    {
+        let handle = db::open_db(&db).expect("open db");
+        match db::load_cached(
+            &handle,
+            old_hash,
+            &old_sha256,
+            old_size,
+            &db::StoredMapping::Auto,
+            &db::DebugId::default(),
+        )
+        .expect("load_cached")
+        {
+            db::Snapshot::Stale {
+                meta,
+                annotations,
+                seeds,
+            } => {
+                assert!(seeds.is_empty(), "no seeds stored");
+                assert_eq!(meta.analysis_rev, Some(db::ANALYSIS_REVISION ^ u64::MAX));
+                assert_eq!(
+                    annotations.get(&0x400000).and_then(|a| a.name.as_deref()),
+                    Some("main")
+                );
+                assert_eq!(
+                    annotations
+                        .get(&0x400001)
+                        .and_then(|a| a.comment.as_deref()),
+                    Some("second nop")
+                );
+            }
+            other => panic!("expected Stale, got {other:?}"),
+        }
+    }
+    let q = Project::open_with_db(&bin, &db).expect("stale open succeeds");
+    assert_eq!(q.function_name(0x400000).as_deref(), Some("main"));
+    assert_eq!(
+        q.annotation(0x400001).and_then(|a| a.comment.as_deref()),
+        Some("second nop")
+    );
+    assert_same_analysis(q.analysis(), &fresh_analysis(&bytes));
     common::cleanup(&dir);
 }
 

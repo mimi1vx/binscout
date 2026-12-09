@@ -52,10 +52,14 @@ pub const MAX_SEEDS: usize = 100_000;
 pub const MAX_POINTER_SEEDS: usize = 10_000;
 /// Revision of the analysis engine covered by cached snapshots.
 ///
-/// Bumped whenever [`analyze`] output for identical bytes and mappings can
-/// change; [`crate::db`] treats a stored revision mismatch as stale and
-/// re-analyzes while carrying same-mapping annotations forward.
-pub const ANALYSIS_REVISION: u32 = 15;
+/// Derived at build time (see `build.rs`): an FNV-1a hash over every
+/// `.rs` file under `src/`, the resolved dependency versions in
+/// `Cargo.lock`, and the build script itself. It intentionally
+/// over-invalidates (a comment-only edit also re-analyzes); the frozen
+/// golden test in `tests/analysis_revision.rs` records whether output
+/// actually changed. [`crate::db`] treats a stored revision mismatch as
+/// stale and re-analyzes while carrying same-mapping annotations forward.
+pub const ANALYSIS_REVISION: u64 = include!(concat!(env!("OUT_DIR"), "/analysis_revision.rs"));
 /// Cap on retained diagnostic records per [`analyze`] call.
 ///
 /// When discovery yields more sites than this, analysis continues and the
