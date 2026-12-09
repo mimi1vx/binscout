@@ -453,7 +453,7 @@ fn open_three_site(tag: &str) -> (binscout::Project, std::path::PathBuf) {
 }
 
 fn site_tuples(
-    page: &binscout::Page<binscout::analysis::DiagnosticRow>,
+    page: &binscout::protocol::Page<binscout::analysis::DiagnosticRow>,
 ) -> Vec<(u64, DiagnosticKind)> {
     page.items.iter().map(|r| (r.addr, r.kind)).collect()
 }

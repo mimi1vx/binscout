@@ -17,7 +17,8 @@ use std::process::Command;
 use binscout::disasm::Arch;
 use binscout::error::Error;
 use binscout::loader::RawOptions;
-use binscout::{Page, Project, WIRE_PROTOCOL};
+use binscout::protocol::Page;
+use binscout::{Project, WIRE_PROTOCOL};
 use serde_json::Value;
 
 thread_local! {
