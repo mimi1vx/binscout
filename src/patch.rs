@@ -22,7 +22,7 @@ pub const X86_NOP: u8 = 0x90;
 /// A64 `nop` (little-endian bytes of 0xD503201F).
 pub const AARCH64_NOP: [u8; 4] = [0x1f, 0x20, 0x03, 0xd5];
 
-/// Replacement source for [`crate::Project::patch_preview`]: assembled
+/// Replacement source for [`crate::Snapshot::patch_preview`]: assembled
 /// x86 or aarch64 text or literal bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PatchInput {

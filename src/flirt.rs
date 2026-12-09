@@ -3,7 +3,7 @@
 //! Matches each function's leading bytes against a small static table of
 //! common CRT/compiler idioms and reports the hits as hints. Hints are
 //! evidence only: they never rename functions or write comments, and the
-//! suggested names must be applied explicitly through [`crate::Project::rename_function`]
+//! suggested names must be applied explicitly through [`crate::Snapshot::rename_function`]
 //! when an analyst agrees with them.
 //!
 //! Matching rule: a signature matches when the function's leading bytes
