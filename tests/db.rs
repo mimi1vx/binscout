@@ -488,3 +488,131 @@ fn bytes_at_rejects_wrapping_ranges() {
     assert!(matches!(err, Error::NotFound(_)), "got {err:?}");
     common::cleanup(&dir);
 }
+
+#[test]
+fn enum_wire_codes_are_pinned_and_round_trip() {
+    use binscout::analysis::{DiagnosticKind, DiscoveryReason, XrefKind};
+    use binscout::loader::strings::Encoding;
+
+    fn xref_code(v: XrefKind) -> u8 {
+        match v {
+            XrefKind::Code => 0,
+            XrefKind::Data => 1,
+            XrefKind::String => 2,
+            XrefKind::Import => 3,
+            XrefKind::InferredCode => 4,
+        }
+    }
+    fn reason_code(v: DiscoveryReason) -> u8 {
+        match v {
+            DiscoveryReason::Entry => 0,
+            DiscoveryReason::Export => 1,
+            DiscoveryReason::Symbol => 2,
+            DiscoveryReason::DirectCall => 3,
+            DiscoveryReason::Prologue => 4,
+            DiscoveryReason::User => 5,
+            DiscoveryReason::Pdata => 6,
+            DiscoveryReason::TlsCallback => 7,
+            DiscoveryReason::InitArray => 8,
+            DiscoveryReason::FunctionStarts => 9,
+            DiscoveryReason::Pointer => 10,
+            DiscoveryReason::Debug => 11,
+        }
+    }
+    fn diagnostic_code(v: DiagnosticKind) -> u8 {
+        match v {
+            DiagnosticKind::UnresolvedIndirectJump => 0,
+            DiagnosticKind::UnresolvedIndirectCall => 1,
+            DiagnosticKind::DecodeFailure => 2,
+            DiagnosticKind::NoreturnCut => 3,
+        }
+    }
+    fn encoding_code(v: Encoding) -> u8 {
+        match v {
+            Encoding::Ascii => 0,
+            Encoding::Utf16Le => 1,
+            Encoding::Utf16Be => 2,
+            Encoding::Utf8 => 3,
+            Encoding::Utf16LeBmp => 4,
+            Encoding::Base64 => 5,
+        }
+    }
+
+    for v in [
+        XrefKind::Code,
+        XrefKind::Data,
+        XrefKind::String,
+        XrefKind::Import,
+        XrefKind::InferredCode,
+    ] {
+        let expected = xref_code(v);
+        assert_eq!(v as u8, expected);
+        assert_eq!(
+            XrefKind::try_from(expected).expect("known xref kind decodes"),
+            v
+        );
+    }
+    for v in [
+        DiscoveryReason::Entry,
+        DiscoveryReason::Export,
+        DiscoveryReason::Symbol,
+        DiscoveryReason::DirectCall,
+        DiscoveryReason::Prologue,
+        DiscoveryReason::User,
+        DiscoveryReason::Pdata,
+        DiscoveryReason::TlsCallback,
+        DiscoveryReason::InitArray,
+        DiscoveryReason::FunctionStarts,
+        DiscoveryReason::Pointer,
+        DiscoveryReason::Debug,
+    ] {
+        let expected = reason_code(v);
+        assert_eq!(v as u8, expected);
+        assert_eq!(
+            DiscoveryReason::try_from(expected).expect("known reason decodes"),
+            v
+        );
+    }
+    for v in [
+        DiagnosticKind::UnresolvedIndirectJump,
+        DiagnosticKind::UnresolvedIndirectCall,
+        DiagnosticKind::DecodeFailure,
+        DiagnosticKind::NoreturnCut,
+    ] {
+        let expected = diagnostic_code(v);
+        assert_eq!(v as u8, expected);
+        assert_eq!(
+            DiagnosticKind::try_from(expected).expect("known diagnostic decodes"),
+            v
+        );
+    }
+    assert!(DiagnosticKind::DecodeFailure < DiagnosticKind::NoreturnCut);
+    for v in [
+        Encoding::Ascii,
+        Encoding::Utf16Le,
+        Encoding::Utf16Be,
+        Encoding::Utf8,
+        Encoding::Utf16LeBmp,
+        Encoding::Base64,
+    ] {
+        let expected = encoding_code(v);
+        assert_eq!(v as u8, expected);
+        assert_eq!(
+            Encoding::try_from(expected).expect("known encoding decodes"),
+            v
+        );
+    }
+
+    for bad in [5u8, 255] {
+        assert!(XrefKind::try_from(bad).is_err());
+    }
+    for bad in [12u8, 255] {
+        assert!(DiscoveryReason::try_from(bad).is_err());
+    }
+    for bad in [4u8, 255] {
+        assert!(DiagnosticKind::try_from(bad).is_err());
+    }
+    for bad in [6u8, 255] {
+        assert!(Encoding::try_from(bad).is_err());
+    }
+}
