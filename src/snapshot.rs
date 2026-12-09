@@ -10,8 +10,8 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::analysis::{
-    Analysis, BlockSummary, DiagnosticKind, DiagnosticRow, StringsFilter, Xref, XrefKind,
-    analyze_with_seeds, diagnostic_detail, import_index, import_slots,
+    Analysis, AnalysisSummary, BlockSummary, DiagnosticKind, DiagnosticRow, StringsFilter, Xref,
+    XrefKind, analyze_with_seeds, diagnostic_detail, import_index, import_slots,
 };
 use crate::db::{Annotation, BinaryMeta, ProjectInfo};
 use crate::disasm::{Disassembler, Insn, PartialDisasm, resolve_const_pair};
@@ -3226,5 +3226,467 @@ impl Snapshot {
             .take(limit.min(MAX_ROWS))
             .collect();
         Ok(page_envelope(total, offset, limit, items))
+    }
+}
+
+/// Sealed backend for read-only queries: [`Snapshot`] and [`LoaderSnapshot`].
+///
+/// The seal keeps the set of sources closed: downstream code (notably the
+/// query view) is written once against this trait instead of twice against
+/// each struct, and no downstream crate can add a source with different
+/// identity semantics.
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// Read-only data source shared by [`Snapshot`] and [`LoaderSnapshot`].
+///
+/// Every method borrows already-open state; loading or verifying bytes is
+/// the opener's job, not the reader's.
+pub trait Source: sealed::Sealed {
+    /// Mapped binary this source was opened over.
+    fn binary(&self) -> &LoadedBinary;
+    /// Stored string hits (ASCII/UTF/UTF-8 runs extracted at open).
+    fn strings(&self) -> &[StringHit];
+    /// Rename/comment rows keyed by address.
+    fn annotations(&self) -> &BTreeMap<u64, Annotation>;
+    /// Function seed rows keyed by address.
+    fn func_seeds(&self) -> &BTreeMap<u64, crate::db::FuncSeed>;
+    /// Analyzed binary path (context only).
+    fn path(&self) -> &Path;
+    /// Sidecar DB path (context only).
+    fn db_path(&self) -> &Path;
+    /// Content hash gating the snapshot cache.
+    fn content_hash(&self) -> u64;
+    /// Binary size in bytes, gating the snapshot cache.
+    fn size(&self) -> u64;
+    /// Loader mapping this source was opened with.
+    fn mapping(&self) -> &db::StoredMapping;
+    /// Wide content digest, computed on first use.
+    ///
+    /// # Errors
+    /// [`Error::Io`] when the binary cannot be re-read.
+    fn ensure_sha256(&self) -> Result<&str>;
+}
+
+impl sealed::Sealed for Snapshot {}
+impl sealed::Sealed for LoaderSnapshot {}
+
+impl Source for Snapshot {
+    fn binary(&self) -> &LoadedBinary {
+        &self.binary
+    }
+    fn strings(&self) -> &[StringHit] {
+        // Full opens keep extracted strings on the analysis.
+        self.analysis.strings.as_slice()
+    }
+    fn annotations(&self) -> &BTreeMap<u64, Annotation> {
+        &self.annotations
+    }
+    fn func_seeds(&self) -> &BTreeMap<u64, crate::db::FuncSeed> {
+        &self.func_seeds
+    }
+    fn path(&self) -> &Path {
+        &self.path
+    }
+    fn db_path(&self) -> &Path {
+        &self.db_path
+    }
+    fn content_hash(&self) -> u64 {
+        self.content_hash
+    }
+    fn size(&self) -> u64 {
+        self.size
+    }
+    fn mapping(&self) -> &db::StoredMapping {
+        &self.mapping
+    }
+    fn ensure_sha256(&self) -> Result<&str> {
+        self.ensure_sha256()
+    }
+}
+
+impl Source for LoaderSnapshot {
+    fn binary(&self) -> &LoadedBinary {
+        &self.binary
+    }
+    fn strings(&self) -> &[StringHit] {
+        &self.strings
+    }
+    fn annotations(&self) -> &BTreeMap<u64, Annotation> {
+        &self.annotations
+    }
+    fn func_seeds(&self) -> &BTreeMap<u64, crate::db::FuncSeed> {
+        &self.func_seeds
+    }
+    fn path(&self) -> &Path {
+        &self.path
+    }
+    fn db_path(&self) -> &Path {
+        &self.db_path
+    }
+    fn content_hash(&self) -> u64 {
+        self.content_hash
+    }
+    fn size(&self) -> u64 {
+        self.size
+    }
+    fn mapping(&self) -> &db::StoredMapping {
+        &self.mapping
+    }
+    fn ensure_sha256(&self) -> Result<&str> {
+        // Cache-hit opens confirm the digest up front (see
+        // `crate::Project::open_loader_only`), so this never re-reads.
+        Ok(&self.content_sha256)
+    }
+}
+
+/// Cache-hit view for loader-only commands: binary plus stored snapshot
+/// rows, without re-decoding a single instruction.
+///
+/// Built by [`crate::Project::open_loader_only`] only when the sidecar holds a
+/// matching snapshot (content hash plus SHA-256 and size, loader mapping,
+/// and analysis revision already verified equal). Outcome counts come from
+/// the stored layouts instead of a rebuilt
+/// [`crate::analysis::Analysis`]: one persisted instruction
+/// boundary replays to exactly one instruction (any mismatch is snapshot
+/// corruption), and xrefs, strings, and diagnostics replay verbatim, so the
+/// counts equal a full open's. Only the sidecar is ever read; like
+/// [`crate::Project`], this never writes the analyzed binary.
+#[derive(Debug)]
+pub struct LoaderSnapshot {
+    // Built by `crate::Project::open_loader_only`; fields stay crate-visible for that path.
+    pub(crate) path: PathBuf,
+    pub(crate) db_path: PathBuf,
+    pub(crate) content_hash: u64,
+    pub(crate) content_sha256: String,
+    pub(crate) size: u64,
+    pub(crate) binary: LoadedBinary,
+    pub(crate) summary: AnalysisSummary,
+    pub(crate) diagnostics: usize,
+    pub(crate) diagnostics_truncated: bool,
+    pub(crate) diagnostics_omitted: usize,
+    pub(crate) inferred_truncated: bool,
+    pub(crate) inferred_omitted: usize,
+    pub(crate) strings: Vec<StringHit>,
+    pub(crate) annotations: BTreeMap<u64, Annotation>,
+    pub(crate) func_seeds: BTreeMap<u64, crate::db::FuncSeed>,
+    pub(crate) mapping: db::StoredMapping,
+}
+
+impl LoaderSnapshot {
+    /// Whether the sidecar already holds this exact snapshot.
+    ///
+    /// Always true: a [`LoaderSnapshot`] only exists for a cache hit, so
+    /// `load` skips its `save` exactly like a fresh full open.
+    #[must_use]
+    pub fn snapshot_fresh(&self) -> bool {
+        true
+    }
+
+    /// Agent-facing summary; always JSON-serializable.
+    ///
+    /// Same document as [`Snapshot::project_info`]: counts come from the
+    /// stored snapshot rows instead of a rebuilt analysis.
+    #[must_use]
+    pub fn project_info(&self) -> ProjectInfo {
+        let s = &self.summary;
+        let (mode, base) = match &self.mapping {
+            db::StoredMapping::Auto => ("auto".to_string(), None),
+            db::StoredMapping::Explicit { base, .. } => ("raw".to_string(), Some(*base)),
+            db::StoredMapping::Fat { .. } => ("fat".to_string(), None),
+        };
+        ProjectInfo {
+            binary: self.path.display().to_string(),
+            db_path: self.db_path.display().to_string(),
+            version: version().to_string(),
+            protocol: WIRE_PROTOCOL,
+            mode,
+            base,
+            arch: db::arch_name(self.binary.arch).to_string(),
+            format: db::format_name(self.binary.format).to_string(),
+            entry: self.binary.entry,
+            content_hash: self.content_hash,
+            size: self.size,
+            supported: true,
+            reason: None,
+            functions: s.functions,
+            blocks: s.blocks,
+            insns: s.insns,
+            xrefs: s.xrefs,
+            strings: s.strings,
+            annotations: self.annotations.values().filter(|a| !a.is_empty()).count(),
+            diagnostics: self.diagnostics,
+            diagnostics_truncated: self.diagnostics_truncated,
+            diagnostics_omitted: self.diagnostics_omitted,
+            inferred_truncated: self.inferred_truncated,
+            inferred_omitted: self.inferred_omitted,
+            analysis_revision: crate::analysis::ANALYSIS_REVISION,
+            debug_funcs: self.binary.debug_funcs.len(),
+        }
+    }
+
+    /// Storage stats for the project: binary size plus sidecar DB size
+    /// and the same analysis counts as [`LoaderSnapshot::project_info`].
+    ///
+    /// Same document as [`Snapshot::stats_json`]: `db_size` is `0` when no
+    /// sidecar exists yet. A loader-only open only exists for a cache hit,
+    /// so no stale annotations were dropped.
+    ///
+    /// # Errors
+    /// [`Error::Storage`] when the sidecar exists but cannot be statted.
+    pub fn stats_json(&self) -> Result<serde_json::Value> {
+        let s = &self.summary;
+        let db_size = db::db_file_size(&self.db_path)?;
+        let (mode, (base, base_hex)) = match &self.mapping {
+            db::StoredMapping::Auto => ("auto".to_string(), crate::opt_addr_pair(None)),
+            db::StoredMapping::Explicit { base, .. } => {
+                ("raw".to_string(), crate::opt_addr_pair(Some(*base)))
+            }
+            db::StoredMapping::Fat { .. } => ("fat".to_string(), crate::opt_addr_pair(None)),
+        };
+        let (entry, entry_hex) = crate::opt_addr_pair(self.binary.entry);
+        Ok(serde_json::json!({
+            "binary": self.path.display().to_string(),
+            "db_path": self.db_path.display().to_string(),
+            "version": version(),
+            "protocol": WIRE_PROTOCOL,
+            "mode": mode,
+            "base": base,
+            "base_hex": base_hex,
+            "arch": db::arch_name(self.binary.arch),
+            "format": db::format_name(self.binary.format),
+            "entry": entry,
+            "entry_hex": entry_hex,
+            "content_hash": self.content_hash,
+            "content_hash_hex": crate::addr_hex(self.content_hash),
+            "content_sha256": self.content_sha256,
+            "size": self.size,
+            "db_size": db_size,
+            "functions": s.functions,
+            "blocks": s.blocks,
+            "insns": s.insns,
+            "xrefs": s.xrefs,
+            "strings": s.strings,
+            "annotations": self.annotations.values().filter(|a| !a.is_empty()).count(),
+            "annotations_dropped": 0,
+            "stale_warning": serde_json::Value::Null,
+            "diagnostics": self.diagnostics,
+            "diagnostics_truncated": self.diagnostics_truncated,
+            "diagnostics_omitted": self.diagnostics_omitted,
+            "inferred_truncated": self.inferred_truncated,
+            "inferred_omitted": self.inferred_omitted,
+            "analysis_revision": crate::analysis::ANALYSIS_REVISION,
+            "debug_funcs": self.binary.debug_funcs.len(),
+        }))
+    }
+
+    /// On-demand header metadata: triage staples plus file hashes.
+    ///
+    /// Same document as [`Snapshot::headers_json`]: re-reads the binary file
+    /// and parses its container headers, computed on demand and never
+    /// persisted.
+    ///
+    /// # Errors
+    /// [`Error::Storage`] when the binary cannot be re-read, [`Error::Limit`]
+    /// past the input budget (see [`crate::loader::MAX_INPUT_BYTES`]).
+    pub fn headers_json(&self) -> Result<serde_json::Value> {
+        let bytes = read_input_bytes(&self.path)?;
+        Ok(crate::headers::headers_of(
+            &bytes,
+            &self.binary,
+            &self.content_sha256,
+        ))
+    }
+
+    /// Imports plus exports plus symbol-table code addresses for symbol views.
+    ///
+    /// Same document as [`Snapshot::symbols_json`]: straight from the loader,
+    /// no analysis involved.
+    #[must_use]
+    pub fn symbols_json(&self) -> serde_json::Value {
+        serde_json::json!({ "imports": self.binary.imports, "exports": self.binary.exports, "symbols": self.binary.symbols })
+    }
+
+    /// Section table in file order: name, virtual address, in-memory size,
+    /// file offset/size of the raw bytes, Shannon entropy, and permissions.
+    ///
+    /// Same rows as [`Snapshot::sections_json`]: straight from the loader,
+    /// no analysis involved. Raw blobs have no table and report an empty
+    /// array.
+    #[must_use]
+    pub fn sections_json(&self) -> serde_json::Value {
+        let rows: Vec<serde_json::Value> = self
+            .binary
+            .sections
+            .iter()
+            .map(|s| {
+                let (vaddr, vaddr_hex) = addr_pair(s.vaddr);
+                serde_json::json!({
+                    "name": s.name, "vaddr": vaddr, "vaddr_hex": vaddr_hex, "size": s.size,
+                    "file_off": s.file_off, "file_size": s.file_size,
+                    "entropy": s.entropy(),
+                    "readable": s.readable, "writable": s.writable,
+                    "executable": s.executable,
+                })
+            })
+            .collect();
+        serde_json::Value::Array(rows)
+    }
+
+    /// Raw byte range at `va` with VA/file provenance and a typed view.
+    ///
+    /// Same result as [`Snapshot::bytes_view`]: validated through the shared
+    /// range helper (same 1 MiB cap, zero-padded BSS tails, unmapped ranges
+    /// are [`Error::NotFound`]). Read-only: never writes the binary or the
+    /// sidecar.
+    ///
+    /// # Errors
+    /// Same as [`Snapshot::bytes_view`].
+    pub fn bytes_view(
+        &self,
+        va: u64,
+        len: usize,
+        as_: BytesAs,
+        endian: BytesEndian,
+    ) -> Result<BytesView> {
+        bytes_view_of(&self.binary, va, len, as_, endian)
+    }
+
+    /// Raw byte range with the struct layout stored at `hint_addr` rendered
+    /// over it.
+    ///
+    /// Same result as [`Snapshot::bytes_view_as_type`]: the range reads
+    /// through the shared helper (same 1 MiB cap, zero-padded BSS tails,
+    /// unmapped ranges are [`Error::NotFound`]). Read-only: never writes
+    /// the binary or the sidecar.
+    ///
+    /// # Errors
+    /// Same as [`Snapshot::bytes_view_as_type`].
+    pub fn bytes_view_as_type(
+        &self,
+        va: u64,
+        len: usize,
+        as_: BytesAs,
+        endian: BytesEndian,
+        hint_addr: u64,
+    ) -> Result<serde_json::Value> {
+        bytes_view_as_type_of(
+            &self.binary,
+            &self.annotations,
+            va,
+            len,
+            as_,
+            endian,
+            hint_addr,
+        )
+    }
+
+    /// Search mapped file bytes for a literal/wildcard pattern, paged.
+    ///
+    /// Same page as [`Snapshot::search_bytes`]: `pattern` is
+    /// whitespace-separated full-byte tokens, each two hex digits or a `??`
+    /// wildcard. Read-only: never writes the binary or the sidecar.
+    ///
+    /// # Errors
+    /// [`Error::Invalid`] on malformed/overlong patterns and empty ranges,
+    /// [`Error::NotFound`] when `section` names no section,
+    /// [`Error::Limit`] past the per-request scan budget.
+    pub fn search_bytes(
+        &self,
+        pattern: &str,
+        section: Option<&str>,
+        range: Option<(u64, u64)>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<Page<ByteMatch>> {
+        let parsed = BytePattern::parse(pattern)?;
+        let (total, items) = crate::search::run(
+            &self.binary,
+            &parsed,
+            section,
+            range,
+            offset,
+            limit.min(MAX_ROWS),
+        )?;
+        Ok(page_envelope(total, offset, limit, items))
+    }
+
+    /// Extracted strings, filtered then paged (the `strings` command query).
+    ///
+    /// Same rows as [`Snapshot::query_strings`]: the stored snapshot rows
+    /// through the shared filter, no decoded analysis involved.
+    ///
+    /// # Errors
+    /// [`Error::Invalid`] when the filter pattern is overlong or a `regex:`
+    /// expression fails to compile.
+    pub fn query_strings(&self, filter: &StringsFilter) -> Result<Vec<StringHit>> {
+        crate::analysis::filter_string_hits(&self.strings, filter)
+    }
+
+    /// Extracted strings, filtered then paged under the protocol-1 envelope.
+    ///
+    /// Same page as [`Snapshot::query_strings_envelope`]: `total` is the
+    /// exact filtered count and `items` holds the requested page.
+    ///
+    /// # Errors
+    /// Same as [`LoaderSnapshot::query_strings`].
+    pub fn query_strings_envelope(&self, filter: &StringsFilter) -> Result<Page<StringHit>> {
+        let total = crate::analysis::count_string_hits(&self.strings, filter)?;
+        let items = crate::analysis::filter_string_hits(&self.strings, filter)?;
+        Ok(page_envelope(total, filter.start, filter.limit, items))
+    }
+
+    /// Decoded-view strings: `strings --decode` over an in-memory transform.
+    ///
+    /// Same rows as [`Snapshot::query_strings_decoded`]: re-extracted over a
+    /// per-segment decoded copy, strictly read-only.
+    ///
+    /// # Errors
+    /// [`Error::Invalid`] when the filter pattern is overlong or a `regex:`
+    /// expression fails to compile.
+    pub fn query_strings_decoded(
+        &self,
+        filter: &StringsFilter,
+        decode: crate::loader::strings::DecodeSpec,
+    ) -> Result<Vec<StringHit>> {
+        let hits = crate::analysis::decoded_string_hits(&self.binary, decode);
+        crate::analysis::filter_string_hits(&hits, filter)
+    }
+
+    /// Decoded-view strings under the protocol-1 envelope.
+    ///
+    /// Same page as [`Snapshot::query_strings_decoded_envelope`].
+    ///
+    /// # Errors
+    /// Same as [`LoaderSnapshot::query_strings_decoded`].
+    pub fn query_strings_decoded_envelope(
+        &self,
+        filter: &StringsFilter,
+        decode: crate::loader::strings::DecodeSpec,
+    ) -> Result<Page<StringHit>> {
+        let hits = crate::analysis::decoded_string_hits(&self.binary, decode);
+        let total = crate::analysis::count_string_hits(&hits, filter)?;
+        let items = crate::analysis::filter_string_hits(&hits, filter)?;
+        Ok(page_envelope(total, filter.start, filter.limit, items))
+    }
+
+    /// Export renames, comments, and function seeds as a portable JSON
+    /// interchange document.
+    ///
+    /// Same document as [`Snapshot::export_annotations`]: strictly read-only,
+    /// no sidecar is created or modified.
+    ///
+    /// # Errors
+    /// [`Error::Limit`] past annotation, seed, or document budgets,
+    /// [`Error::Storage`] on encoding failure.
+    pub fn export_annotations(&self) -> Result<String> {
+        crate::annotations::build_document(
+            &self.content_sha256,
+            self.size,
+            &self.mapping,
+            &self.annotations,
+            &self.func_seeds,
+        )
     }
 }
