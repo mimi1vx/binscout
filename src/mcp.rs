@@ -1386,14 +1386,14 @@ fn run_batch_op(
                 .map(crate::parse_bytes_as)
                 .transpose()
                 .map_err(invalid_msg)?
-                .unwrap_or(crate::BytesAs::U8);
+                .unwrap_or(crate::query::BytesAs::U8);
             let endian = a
                 .endian
                 .as_deref()
                 .map(crate::parse_bytes_endian)
                 .transpose()
                 .map_err(invalid_msg)?
-                .unwrap_or(crate::BytesEndian::Le);
+                .unwrap_or(crate::query::BytesEndian::Le);
             match as_type {
                 Some(hint) => proj
                     .bytes_view_as_type(addr, a.len, as_, endian, hint)
@@ -2069,13 +2069,13 @@ impl BinscoutMcp {
             .map(crate::parse_bytes_as)
             .transpose()
             .map_err(error_data)?
-            .unwrap_or(crate::BytesAs::U8);
+            .unwrap_or(crate::query::BytesAs::U8);
         let endian = endian_s
             .as_deref()
             .map(crate::parse_bytes_endian)
             .transpose()
             .map_err(error_data)?
-            .unwrap_or(crate::BytesEndian::Le);
+            .unwrap_or(crate::query::BytesEndian::Le);
         match as_type {
             Some(hint) => proj
                 .bytes_view_as_type(addr, len, as_, endian, hint)

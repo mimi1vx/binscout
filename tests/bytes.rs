@@ -7,7 +7,8 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
-use binscout::{BytesAs, BytesEndian, Project};
+use binscout::Project;
+use binscout::query::{BytesAs, BytesEndian};
 use common::{binscout_bin, cleanup, mcp_bin, temp_db, tmpdir, write_bin, write_fixture};
 
 fn put16(v: &mut [u8], off: usize, x: u16) {

@@ -86,7 +86,7 @@ impl Serialize for PatchPreview {
     }
 }
 
-/// Continuous lowercase hex, as in [`crate::BytesView::bytes_hex`].
+/// Continuous lowercase hex, as in [`crate::query::BytesView::bytes_hex`].
 fn hex_of(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
