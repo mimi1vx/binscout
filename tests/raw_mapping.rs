@@ -516,13 +516,13 @@ fn explicit_raw_parity_across_arches() {
             p.analysis().functions.contains_key(&base),
             "{arch:?} must find a function at its base {base:#x}"
         );
-        let info = p.project_info();
+        let info = p.query().project_info();
         assert_eq!(info.protocol, binscout::WIRE_PROTOCOL, "{arch:?}");
         assert_eq!(info.mode, "raw", "{arch:?}");
         assert_eq!(info.base, Some(base), "{arch:?}");
         assert_eq!(info.arch, db::arch_name(arch), "{arch:?}");
         assert_eq!(info.format, "raw", "{arch:?}");
-        let stats = p.stats_json().expect("stats");
+        let stats = p.query().stats_json().expect("stats");
         assert_eq!(stats["mode"], "raw", "{arch:?}");
         assert_eq!(stats["base"], base, "{arch:?}");
         assert_eq!(stats["protocol"], binscout::WIRE_PROTOCOL, "{arch:?}");
@@ -542,7 +542,7 @@ fn explicit_raw_entry_reports_and_seeds() {
 
     let p = Project::open_raw(&bin, &db, o).expect("raw open with entry");
     assert_eq!(p.binary().entry, Some(base));
-    let info = p.project_info();
+    let info = p.query().project_info();
     assert_eq!(info.mode, "raw");
     assert_eq!(info.base, Some(base));
     assert_eq!(info.entry, Some(base));
@@ -678,7 +678,7 @@ fn auto_mode_reports_auto_mapping() {
     let bin = write_raw(&dir, "r.bin", &nop_ret());
     let db = common::temp_db(&dir, "r");
     let p = Project::open_with_db(&bin, &db).expect("auto open");
-    let info = p.project_info();
+    let info = p.query().project_info();
     assert_eq!(info.mode, "auto");
     assert_eq!(info.base, None);
     assert_eq!(info.protocol, binscout::WIRE_PROTOCOL);
@@ -687,7 +687,7 @@ fn auto_mode_reports_auto_mapping() {
     let elf = common::write_bin(&dir, "t.elf", &common::minimal_elf());
     let elf_db = common::temp_db(&dir, "elf");
     let q = Project::open_with_db(&elf, &elf_db).expect("elf auto open");
-    let info = q.project_info();
+    let info = q.query().project_info();
     assert_eq!(info.mode, "auto");
     assert_eq!(info.base, None);
     assert_eq!(info.format, "elf");
@@ -714,7 +714,10 @@ fn open_mapped_shares_parser_with_open_raw() {
     .expect("open_mapped");
     let db_b = common::temp_db(&dir, "b");
     let via_raw = Project::open_raw(&bin, &db_b, parsed).expect("open_raw");
-    let (m, r) = (via_mapped.project_info(), via_raw.project_info());
+    let (m, r) = (
+        via_mapped.query().project_info(),
+        via_raw.query().project_info(),
+    );
     assert_eq!(
         (m.mode, m.base, m.arch, m.format, m.entry, m.functions),
         (r.mode, r.base, r.arch, r.format, r.entry, r.functions),

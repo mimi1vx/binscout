@@ -45,7 +45,8 @@ fn all_matching(p: &binscout::Project, base: &StringsFilter) -> Vec<String> {
     let mut start = 0;
     loop {
         let page = p
-            .query_strings(&StringsFilter {
+            .query()
+            .strings(&StringsFilter {
                 start,
                 limit: MAX_ROWS,
                 ..base.clone()
@@ -121,7 +122,8 @@ fn scale_substring_modes_and_case_sensitivity() {
     assert_eq!(all.len(), ROWS);
 
     let one = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             pattern: Some("00001".to_string()),
             ..filter()
         })
@@ -132,7 +134,8 @@ fn scale_substring_modes_and_case_sensitivity() {
     );
 
     let lower = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             pattern: Some("QMATCH-".to_string()),
             ..filter()
         })
@@ -157,7 +160,8 @@ fn bad_regex_errors_only_with_eligible_hits() {
     let bad = "regex:([".to_string();
 
     let err = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             pattern: Some(bad.clone()),
             ..filter()
         })
@@ -169,7 +173,8 @@ fn bad_regex_errors_only_with_eligible_hits() {
 
     // Every row prefiltered by section: zero compilations, success.
     let none = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             pattern: Some(bad.clone()),
             section: Some(".nope".to_string()),
             ..filter()
@@ -179,7 +184,8 @@ fn bad_regex_errors_only_with_eligible_hits() {
 
     // Every row prefiltered by min_len: zero compilations, success.
     let short = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             pattern: Some(bad.clone()),
             min_len: Some(10_000),
             ..filter()
@@ -196,7 +202,8 @@ fn overlong_pattern_errors_only_with_eligible_hits() {
     let overlong = "y".repeat(MAX_PATTERN_LEN + 1);
 
     let err = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             pattern: Some(overlong.clone()),
             ..filter()
         })
@@ -207,7 +214,8 @@ fn overlong_pattern_errors_only_with_eligible_hits() {
     );
 
     let none = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             pattern: Some(overlong),
             section: Some(".nope".to_string()),
             ..filter()
@@ -224,13 +232,14 @@ fn pattern_reaches_executable_rows_so_bad_regex_errors() {
     let db = temp_db(&dir, "garbage");
     let p = binscout::Project::open_with_db(&bin, &db).expect("fixture must open");
     // Baseline: garbage rows are executable noise, hidden by default.
-    let def = p.query_strings(&filter()).expect("default query works");
+    let def = p.query().strings(&filter()).expect("default query works");
     assert!(def.is_empty(), "garbage must hide by default: {def:?}");
 
     // An explicit pattern opts back into executable memory, so the noise rows
     // are eligible: a bad pattern errors rather than succeeding empty.
     let err = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             pattern: Some("regex:([".to_string()),
             ..filter()
         })
@@ -249,7 +258,8 @@ fn limit_zero_and_beyond_end_offset() {
     let pattern = "regex:qmatch-[0-9]+".to_string();
 
     let zero = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             pattern: Some(pattern.clone()),
             limit: 0,
             ..filter()
@@ -258,7 +268,8 @@ fn limit_zero_and_beyond_end_offset() {
     assert!(zero.is_empty());
 
     let past = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             pattern: Some(pattern.clone()),
             start: ROWS + 100,
             ..filter()
@@ -280,7 +291,7 @@ fn limit_zero_and_beyond_end_offset() {
             ..filter()
         },
     ] {
-        let err = p.query_strings(&f).unwrap_err();
+        let err = p.query().strings(&f).unwrap_err();
         assert!(
             matches!(err, binscout::error::Error::Invalid(_)),
             "filter-before-page keeps the error observable, got {err:?}"

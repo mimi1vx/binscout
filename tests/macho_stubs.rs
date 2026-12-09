@@ -550,7 +550,7 @@ fn symbols_json_carries_stub_addresses() {
     );
     let db_path = common::temp_db(&dir, "stubs");
     let p = binscout::Project::open_with_db(&bin_path, &db_path).expect("fixture must open");
-    let symbols = p.symbols_json();
+    let symbols = p.query().symbols_json();
     let imports = symbols["imports"].as_array().expect("imports array");
     assert_eq!(imports.len(), 2);
     assert_eq!(imports[0]["address"], STUB_ADDR);

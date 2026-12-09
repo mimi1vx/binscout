@@ -66,14 +66,16 @@ fn project_open_and_pattern_query_survive_edge_cases() {
     let p = open_test_project(&dir, builders::BASIC_NAME);
     assert!(!p.analysis().functions.is_empty());
     let hit = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             pattern: Some("SAVE".to_string()),
             ..StringsFilter::default()
         })
         .expect("fixture pattern query works");
     assert!(hit.iter().any(|h| h.value.contains("SAVE")));
     let miss = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             pattern: Some("zzz-no-such-string".to_string()),
             ..StringsFilter::default()
         })

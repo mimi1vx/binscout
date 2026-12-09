@@ -85,14 +85,17 @@ fn hints_never_write_annotations() {
     )
     .expect("raw open");
     let (_, g, h) = entries();
-    let page = p.query_flirt_hints(None, 0, 50).expect("hints page");
+    let page = p.query().flirt_hints(None, 0, 50).expect("hints page");
     assert_eq!(page.total, 3, "F:1 + G:2 + H:0");
     assert_eq!(page.protocol, 1);
-    let single = p.query_flirt_hints(Some(g), 0, 50).expect("single hints");
+    let single = p.query().flirt_hints(Some(g), 0, 50).expect("single hints");
     assert_eq!(single.total, 2);
-    let none = p.query_flirt_hints(Some(h), 0, 50).expect("no-match hints");
+    let none = p
+        .query()
+        .flirt_hints(Some(h), 0, 50)
+        .expect("no-match hints");
     assert_eq!(none.total, 0);
-    assert!(p.query_flirt_hints(Some(0xdead), 0, 50).is_err());
+    assert!(p.query().flirt_hints(Some(0xdead), 0, 50).is_err());
     assert!(p.annotation(g).is_none(), "hints never rename");
     assert!(p.annotations().is_empty(), "hints never comment");
     assert!(!db.exists(), "querying hints never creates a sidecar");
@@ -151,7 +154,7 @@ fn thumb_blob_starting_with_90c3_yields_no_hints() {
     )
     .expect("raw thumb open");
     assert!(p.analysis().functions.contains_key(&0x20000));
-    let page = p.query_flirt_hints(None, 0, 50).expect("hints page");
+    let page = p.query().flirt_hints(None, 0, 50).expect("hints page");
     assert_eq!(page.total, 0, "x86-only idioms never hint under Thumb");
     assert!(!db.exists(), "querying hints never creates a sidecar");
     cleanup(&dir);

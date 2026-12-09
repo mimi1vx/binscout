@@ -34,6 +34,7 @@ fn literal_match_reports_va_file_off_section_len() {
     let dir = common::tmpdir("bs-literal");
     let p = open_basic(&dir);
     let page = p
+        .query()
         .search_bytes("55 89 e5", None, None, 0, 50)
         .expect("search");
     assert_eq!(page.protocol, binscout::WIRE_PROTOCOL);
@@ -57,6 +58,7 @@ fn wildcard_and_repeat_matches() {
     let dir = common::tmpdir("bs-wild");
     let p = open_basic(&dir);
     let a = p
+        .query()
         .search_bytes("68 ?? ?? ?? ??", None, None, 0, 50)
         .expect("wild");
     assert_eq!(a.total, 2);
@@ -65,13 +67,16 @@ fn wildcard_and_repeat_matches() {
     assert_eq!(a.items[1].addr, TEXT_VA + 8);
     assert_eq!(a.items[1].file_off, Some(0x208));
     let spaced = p
+        .query()
         .search_bytes("  68\t?? ??\n?? ??  ", None, None, 0, 50)
         .expect("whitespace");
     assert_eq!(spaced.items, a.items, "surrounding whitespace is ignored");
     let mixed = p
+        .query()
         .search_bytes("55 89 e5", None, None, 0, 50)
         .expect("lower");
     let mixed_upper = p
+        .query()
         .search_bytes("55 89 E5", None, None, 0, 50)
         .expect("upper");
     assert_eq!(mixed.items, mixed_upper.items, "hex is case-insensitive");
@@ -84,10 +89,12 @@ fn section_filter_narrows_and_unknown_errors() {
     let dir = common::tmpdir("bs-section");
     let p = open_basic(&dir);
     let all = p
+        .query()
         .search_bytes("53 41 56 45", None, None, 0, 50)
         .expect("unfiltered");
     assert_eq!(all.total, 1, "SAVE marker is unique in the fixture");
     let rdata = p
+        .query()
         .search_bytes("53 41 56 45", Some(".rdata"), None, 0, 50)
         .expect("rdata filter");
     assert_eq!(rdata.total, 1);
@@ -98,12 +105,14 @@ fn section_filter_narrows_and_unknown_errors() {
     );
     assert_eq!(rdata.items[0].section.as_deref(), Some(".rdata"));
     let text = p
+        .query()
         .search_bytes("53 41 56 45", Some(".text"), None, 0, 50)
         .expect("text filter");
     assert_eq!(text.total, 0);
     assert!(text.items.is_empty());
     assert_eq!(text.next_offset, None);
     let err = p
+        .query()
         .search_bytes("53 41 56 45", Some("nope"), None, 0, 50)
         .unwrap_err();
     assert!(matches!(err, Error::NotFound(_)), "got {err:?}");
@@ -115,6 +124,7 @@ fn section_filter_on_raw_errors() {
     let dir = common::tmpdir("bs-raw-section");
     let p = open_raw(&dir, "r.bin", &[0x90, 0x90, 0xC3], 0x1000);
     let err = p
+        .query()
         .search_bytes("90", Some(".text"), None, 0, 10)
         .unwrap_err();
     assert!(
@@ -129,22 +139,27 @@ fn range_filter_is_half_open() {
     let dir = common::tmpdir("bs-range");
     let p = open_basic(&dir);
     let inside = p
+        .query()
         .search_bytes("55 89 e5", None, Some((TEXT_VA, TEXT_VA + 3)), 0, 10)
         .expect("containing range");
     assert_eq!(inside.total, 1);
     let past_end = p
+        .query()
         .search_bytes("55 89 e5", None, Some((TEXT_VA, TEXT_VA + 2)), 0, 10)
         .expect("short range");
     assert_eq!(past_end.total, 0, "match ending past hi is excluded");
     let past_start = p
+        .query()
         .search_bytes("55 89 e5", None, Some((TEXT_VA + 1, TEXT_VA + 0x10)), 0, 10)
         .expect("late range");
     assert_eq!(past_start.total, 0);
     let swapped = p
+        .query()
         .search_bytes("55 89 e5", None, Some((TEXT_VA + 3, TEXT_VA)), 0, 10)
         .expect("swapped normalizes");
     assert_eq!(swapped.total, 1);
     let err = p
+        .query()
         .search_bytes("55 89 e5", None, Some((TEXT_VA, TEXT_VA)), 0, 10)
         .unwrap_err();
     assert!(matches!(err, Error::Invalid(_)), "got {err:?}");
@@ -156,7 +171,10 @@ fn raw_mapping_overlap_and_provenance() {
     let dir = common::tmpdir("bs-overlap");
     let bytes = [0x90, 0x90, 0x90, 0xC3, 0x90, 0x90];
     let p = open_raw(&dir, "r.bin", &bytes, 0x1000);
-    let page = p.search_bytes("90 90", None, None, 0, 50).expect("search");
+    let page = p
+        .query()
+        .search_bytes("90 90", None, None, 0, 50)
+        .expect("search");
     assert_eq!(page.total, 3);
     let addrs: Vec<u64> = page.items.iter().map(|m| m.addr).collect();
     assert_eq!(
@@ -180,7 +198,10 @@ fn paging_envelope_offsets_and_zero_limit() {
     let dir = common::tmpdir("bs-pages");
     let bytes = [0x90, 0x90, 0x90, 0xC3, 0x90, 0x90];
     let p = open_raw(&dir, "r.bin", &bytes, 0x1000);
-    let mid = p.search_bytes("90 90", None, None, 1, 1).expect("page");
+    let mid = p
+        .query()
+        .search_bytes("90 90", None, None, 1, 1)
+        .expect("page");
     assert_eq!(mid.total, 3);
     assert_eq!(mid.offset, 1);
     assert_eq!(mid.limit, 1);
@@ -188,18 +209,20 @@ fn paging_envelope_offsets_and_zero_limit() {
     assert_eq!(mid.items.len(), 1);
     assert_eq!(mid.items[0].addr, 0x1001);
     let past = p
+        .query()
         .search_bytes("90 90", None, None, 3, 10)
         .expect("past end");
     assert_eq!(past.total, 3);
     assert!(past.items.is_empty());
     assert_eq!(past.next_offset, None);
     let zero = p
+        .query()
         .search_bytes("90 90", None, None, 0, 0)
         .expect("zero limit");
     assert_eq!(zero.total, 3, "zero limit still reports the exact total");
     assert!(zero.items.is_empty());
     assert_eq!(zero.next_offset, None);
-    let err = p.search_bytes("??", None, None, 0, 0).unwrap_err();
+    let err = p.query().search_bytes("??", None, None, 0, 0).unwrap_err();
     assert!(
         matches!(err, Error::Invalid(_)),
         "validation precedes paging: {err:?}"
@@ -211,14 +234,20 @@ fn paging_envelope_offsets_and_zero_limit() {
 fn limit_clips_at_1024() {
     let dir = common::tmpdir("bs-clip");
     let p = open_raw(&dir, "r.bin", &[0x90; 1100], 0x2000);
-    let page = p.search_bytes("90", None, None, 0, 5000).expect("clipped");
+    let page = p
+        .query()
+        .search_bytes("90", None, None, 0, 5000)
+        .expect("clipped");
     assert_eq!(page.total, 1100);
     assert_eq!(page.limit, 1024);
     assert_eq!(page.next_offset, Some(1024));
     assert_eq!(page.items.len(), 1024);
     assert_eq!(page.items[0].addr, 0x2000);
     assert_eq!(page.items[1023].addr, 0x2000 + 1023);
-    let tail = p.search_bytes("90", None, None, 1024, 5000).expect("tail");
+    let tail = p
+        .query()
+        .search_bytes("90", None, None, 1024, 5000)
+        .expect("tail");
     assert_eq!(tail.total, 1100);
     assert_eq!(tail.items.len(), 76);
     assert_eq!(tail.next_offset, None);
@@ -232,16 +261,19 @@ fn invalid_patterns_error() {
     for bad in [
         "", "   ", "??", "?? ??", "5", "abc", "zz", "0x55", "5?", "555", "48 8B ?", "48,8B",
     ] {
-        let err = p.search_bytes(bad, None, None, 0, 10).unwrap_err();
+        let err = p.query().search_bytes(bad, None, None, 0, 10).unwrap_err();
         assert!(matches!(err, Error::Invalid(_)), "{bad:?} got {err:?}");
     }
     let over = vec!["ab"; 4097].join(" ");
     assert!(matches!(
-        p.search_bytes(&over, None, None, 0, 10).unwrap_err(),
+        p.query()
+            .search_bytes(&over, None, None, 0, 10)
+            .unwrap_err(),
         Error::Invalid(_)
     ));
     let max = vec!["ab"; 4096].join(" ");
     let page = p
+        .query()
         .search_bytes(&max, None, None, 0, 10)
         .expect("cap accepted");
     assert_eq!(
@@ -311,18 +343,28 @@ fn gap_never_bridged() {
     let dir = common::tmpdir("bs-gap");
     let elf = two_seg_elf(&[0xAA; 16], 16, &[0xBB; 16]);
     let p = open_elf_bytes(&dir, "gap.elf", &elf);
-    let span = p.search_bytes("AA BB", None, None, 0, 50).expect("span");
+    let span = p
+        .query()
+        .search_bytes("AA BB", None, None, 0, 50)
+        .expect("span");
     assert_eq!(span.total, 0, "matches never cross the inter-segment gap");
     let span4 = p
+        .query()
         .search_bytes("AA AA BB BB", None, None, 0, 50)
         .expect("span4");
     assert_eq!(span4.total, 0);
-    let left = p.search_bytes("AA AA", None, None, 0, 50).expect("left");
+    let left = p
+        .query()
+        .search_bytes("AA AA", None, None, 0, 50)
+        .expect("left");
     assert_eq!(left.total, 15);
     assert!(left.items.iter().all(|m| m.addr < 0x400010));
     assert!(left.items.iter().all(|m| m.section.is_none()));
     assert!(left.items.iter().all(|m| m.file_off.is_none()));
-    let right = p.search_bytes("BB BB", None, None, 0, 50).expect("right");
+    let right = p
+        .query()
+        .search_bytes("BB BB", None, None, 0, 50)
+        .expect("right");
     assert_eq!(right.total, 15);
     assert!(right.items.iter().all(|m| m.addr >= 0x401000));
     common::cleanup(&dir);
@@ -336,6 +378,7 @@ fn bss_never_materialized() {
     let elf = two_seg_elf(&data, 16 + 0x100, &[0xCC; 8]);
     let p = open_elf_bytes(&dir, "bss.elf", &elf);
     let wide = p
+        .query()
         .search_bytes(&["00"; 12].join(" "), None, None, 0, 10)
         .expect("wide zeros");
     assert_eq!(
@@ -343,11 +386,13 @@ fn bss_never_materialized() {
         "8 file zeros plus virtual BSS must not form a 12-zero match"
     );
     let exact = p
+        .query()
         .search_bytes(&["00"; 8].join(" "), None, None, 0, 10)
         .expect("exact zeros");
     assert_eq!(exact.total, 1);
     assert_eq!(exact.items[0].addr, 0x400008);
     let bss_only = p
+        .query()
         .search_bytes("AA", None, Some((0x400010, 0x400110)), 0, 10)
         .expect("bss range");
     assert_eq!(
@@ -448,6 +493,7 @@ fn random_buffers_agree_with_reference() {
         });
         let p = open_raw(&dir, &format!("f{iter}.bin"), &bytes, base);
         let page = p
+            .query()
             .search_bytes(&pat_str, None, range, 0, 10000)
             .expect("search");
         let want = reference(&bytes, base, &pat, range);
@@ -466,8 +512,14 @@ fn random_buffers_agree_with_reference() {
         }
         if want.len() > 3 {
             let k = 1 + rng.below(want.len() as u64 - 1) as usize;
-            let p1 = p.search_bytes(&pat_str, None, range, 0, k).expect("p1");
-            let p2 = p.search_bytes(&pat_str, None, range, k, 10000).expect("p2");
+            let p1 = p
+                .query()
+                .search_bytes(&pat_str, None, range, 0, k)
+                .expect("p1");
+            let p2 = p
+                .query()
+                .search_bytes(&pat_str, None, range, k, 10000)
+                .expect("p2");
             assert_eq!(p1.total, want.len());
             assert_eq!(p1.next_offset, Some(k));
             let mut both: Vec<u64> = p1.items.iter().chain(&p2.items).map(|m| m.addr).collect();
@@ -489,9 +541,15 @@ fn search_never_writes() {
     let before = std::fs::read(&bin).expect("read binary");
     let db = common::temp_db(&dir, "fresh");
     let p = Project::open_with_db(&bin, &db).expect("open");
-    let _ = p.search_bytes("90", None, None, 0, 10).expect("search");
-    let _ = p.search_bytes("??", None, None, 0, 10).unwrap_err();
-    let _ = p.search_bytes("90", Some("nope"), None, 0, 10).unwrap_err();
+    let _ = p
+        .query()
+        .search_bytes("90", None, None, 0, 10)
+        .expect("search");
+    let _ = p.query().search_bytes("??", None, None, 0, 10).unwrap_err();
+    let _ = p
+        .query()
+        .search_bytes("90", Some("nope"), None, 0, 10)
+        .unwrap_err();
     assert!(!db.exists(), "searches never create the sidecar");
     assert_eq!(std::fs::read(&bin).expect("reread"), before);
     common::cleanup(&dir);
@@ -528,6 +586,7 @@ fn common_first_byte_matches_reference() {
         let pat = parse_ref(pat_str);
         let want = reference(&bytes, base, &pat, None);
         let page = p
+            .query()
             .search_bytes(pat_str, None, None, 0, 10000)
             .expect("search");
         assert_eq!(page.total, want.len(), "total for {pat_str:?}");

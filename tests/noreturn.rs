@@ -358,9 +358,12 @@ fn elf_container_noreturn_cut_and_cached_reopen() {
     let db = temp_db(&dir, "exit");
     let rows_of = |db: &std::path::Path| {
         let p = Project::open_with_db(&bin_path, db).expect("project must open");
-        let rows = p.functions_filtered(&FunctionFilter::default(), 0, 50);
+        let rows = p
+            .query()
+            .functions_filtered(&FunctionFilter::default(), 0, 50);
         let diags = p
-            .query_diagnostics(Some(DiagnosticKind::NoreturnCut), None, 0, 50)
+            .query()
+            .diagnostics(Some(DiagnosticKind::NoreturnCut), None, 0, 50)
             .expect("diagnostics query works");
         (rows, diags.total)
     };

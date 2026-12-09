@@ -116,7 +116,7 @@ fn undefine_excludes_seed_but_keeps_row() {
     let row = p.func_seeds().get(&0x2).expect("row kept as data");
     assert!(row.excluded, "undefine marks the row excluded");
     assert_eq!(
-        p.seed_json(0x2),
+        p.query().seed_json(0x2),
         serde_json::json!({
             "addr": 0x2,
             "addr_hex": "0x2",
@@ -277,7 +277,7 @@ fn export_import_round_trip_includes_seeds() {
     let (mut p, _) = open_gap(&dir, "a");
     p.define_func(0x2, None).expect("define");
     p.undefine_func(0x9).expect("undefine keeps row too");
-    let doc = p.export_annotations().expect("export");
+    let doc = p.query().export_annotations().expect("export");
     let v: Value = serde_json::from_str(&doc).expect("export is JSON");
     let seeds = v["func_seeds"].as_array().expect("func_seeds array");
     assert_eq!(seeds.len(), 2, "both rows export: {seeds:?}");

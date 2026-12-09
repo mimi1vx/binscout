@@ -48,7 +48,7 @@ fn utf8_cjk_cyrillic_emoji_extracted() {
     let bin = write_bin(&dir, "utf8.bin", &buf);
     let db = temp_db(&dir, "utf8");
     let p = binscout::Project::open_with_db(&bin, &db).expect("blob must open");
-    let rows = p.query_strings(&filter()).expect("query works");
+    let rows = p.query().strings(&filter()).expect("query works");
 
     let utf8: Vec<(&str, usize)> = rows
         .iter()
@@ -82,7 +82,8 @@ fn utf8_cjk_cyrillic_emoji_extracted() {
 
     // A pattern matches decoded multibyte text.
     let found = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             pattern: Some("世界".to_string()),
             ..filter()
         })
@@ -111,7 +112,7 @@ fn utf16le_bmp_pure_scripts_reported() {
     let bin = write_bin(&dir, "bmp.bin", &buf);
     let db = temp_db(&dir, "bmp");
     let p = binscout::Project::open_with_db(&bin, &db).expect("blob must open");
-    let rows = p.query_strings(&filter()).expect("query works");
+    let rows = p.query().strings(&filter()).expect("query works");
 
     let at = |offset: usize| {
         rows.iter()
@@ -138,7 +139,7 @@ fn ascii_only_has_no_multibyte_hits() {
     let bin = write_bin(&dir, "ascii.bin", b"\x00test words here\x00another one\x00");
     let db = temp_db(&dir, "ascii");
     let p = binscout::Project::open_with_db(&bin, &db).expect("blob must open");
-    let rows = p.query_strings(&filter()).expect("query works");
+    let rows = p.query().strings(&filter()).expect("query works");
     assert!(!rows.is_empty());
     assert!(
         rows.iter().all(|h| h.encoding == Encoding::Ascii),
@@ -155,7 +156,7 @@ fn bmp_shadow_of_ascii_is_suppressed() {
     let bin = write_bin(&dir, "shadow.bin", b"\x00hello world, this is ascii\x00");
     let db = temp_db(&dir, "shadow");
     let p = binscout::Project::open_with_db(&bin, &db).expect("blob must open");
-    let rows = p.query_strings(&filter()).expect("query works");
+    let rows = p.query().strings(&filter()).expect("query works");
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].encoding, Encoding::Ascii);
     assert_eq!(rows[0].value, "hello world, this is ascii");
@@ -175,7 +176,7 @@ fn degenerate_periodic_bmp_blob_stays_silent() {
     let bin = write_bin(&dir, "degen.bin", &buf);
     let db = temp_db(&dir, "degen");
     let p = binscout::Project::open_with_db(&bin, &db).expect("blob must open");
-    let rows = p.query_strings(&filter()).expect("query works");
+    let rows = p.query().strings(&filter()).expect("query works");
     assert!(
         rows.iter().all(|h| h.encoding != Encoding::Utf16LeBmp),
         "degenerate runs must not report: {rows:?}"
@@ -197,11 +198,12 @@ fn rolling_xor_multi_byte_key_decodes() {
     let before = std::fs::read(&bin).expect("fixture readable");
     let p = binscout::Project::open_with_db(&bin, &db).expect("blob must open");
 
-    let plain = p.query_strings(&filter()).expect("plain query works");
+    let plain = p.query().strings(&filter()).expect("plain query works");
     assert!(!plain.iter().any(|h| h.value == MARKER));
 
     let rows = p
-        .query_strings_decoded(&filter(), DecodeSpec::XorMulti(vec![0x41, 0x42]))
+        .query()
+        .strings_decoded(&filter(), DecodeSpec::XorMulti(vec![0x41, 0x42]))
         .expect("decoded query works");
     let ascii: Vec<&str> = rows
         .iter()
@@ -218,7 +220,8 @@ fn rolling_xor_multi_byte_key_decodes() {
 
     // A single-byte key is a different transform and misses the marker.
     let wrong = p
-        .query_strings_decoded(&filter(), DecodeSpec::Xor(0x41))
+        .query()
+        .strings_decoded(&filter(), DecodeSpec::Xor(0x41))
         .expect("wrong-key view works");
     assert!(!wrong.iter().any(|h| h.value == MARKER));
 
@@ -266,7 +269,7 @@ fn base64_decoded_view_reports_plaintext() {
     let p = binscout::Project::open_with_db(&bin, &db).expect("blob must open");
 
     // Plain extraction sees the blobs as ASCII, never as decoded views.
-    let plain = p.query_strings(&filter()).expect("plain query works");
+    let plain = p.query().strings(&filter()).expect("plain query works");
     assert!(
         plain.iter().all(|h| h.encoding != Encoding::Base64),
         "{plain:?}"
@@ -274,7 +277,8 @@ fn base64_decoded_view_reports_plaintext() {
     assert!(plain.iter().any(|h| h.value == "aGVsbG8td29ybGQ="));
 
     let rows = p
-        .query_strings_decoded(&filter(), DecodeSpec::Base64)
+        .query()
+        .strings_decoded(&filter(), DecodeSpec::Base64)
         .expect("base64 view works");
     assert_eq!(
         rows.iter()

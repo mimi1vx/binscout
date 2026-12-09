@@ -97,7 +97,7 @@ fn save_load_round_trip_preserves_analysis_and_annotations() {
         q.annotation(0x400000).map(|a| a.comment.as_deref()),
         Some(Some("entry point"))
     );
-    assert_eq!(q.project_info().annotations, 1);
+    assert_eq!(q.query().project_info().annotations, 1);
 
     assert_eq!(
         std::fs::read(&bin).expect("binary still readable"),
@@ -152,7 +152,7 @@ fn project_info_is_json_with_matching_counts() {
     let (bin, db) = write_fixture(&dir, "i.bin", &bytes);
 
     let p = Project::open_with_db(&bin, &db).expect("open");
-    let info = p.project_info();
+    let info = p.query().project_info();
     let v = serde_json::to_value(&info).expect("project_info serializes");
     assert_eq!(v["arch"], "x86_64");
     assert_eq!(v["format"], "elf");
@@ -178,14 +178,14 @@ fn content_hash_hex_twin_is_exact() {
     let (bin, db) = write_fixture(&dir, "h.bin", &bytes);
 
     let p = Project::open_with_db(&bin, &db).expect("open");
-    let info = p.project_info();
+    let info = p.query().project_info();
     let v = serde_json::to_value(&info).expect("project_info serializes");
     let hash = v["content_hash"].as_u64().expect("u64 hash");
     assert_eq!(
         v["content_hash_hex"].as_str(),
         Some(format!("{hash:#x}").as_str())
     );
-    let stats = p.stats_json().expect("stats");
+    let stats = p.query().stats_json().expect("stats");
     assert_eq!(
         stats["content_hash_hex"].as_str(),
         Some(format!("{hash:#x}").as_str())
@@ -217,7 +217,7 @@ fn rename_unknown_function_errors_and_clears() {
     assert_eq!(p.function_name(0x400000).as_deref(), Some("main"));
     p.rename_function(0x400000, "").expect("clear");
     assert!(p.annotation(0x400000).is_none());
-    assert_eq!(p.project_info().annotations, 0);
+    assert_eq!(p.query().project_info().annotations, 0);
     // Empty comment clears the same way.
     p.set_comment(0x400000, "hi").expect("comment");
     p.set_comment(0x400000, "").expect("clear comment");
@@ -277,7 +277,7 @@ fn stats_reports_db_size_and_matching_counts() {
 
     // No sidecar yet: db_size is 0 but counts still report.
     let p = Project::open_with_db(&bin, &db).expect("open");
-    let before = p.stats_json().expect("stats");
+    let before = p.query().stats_json().expect("stats");
     assert_eq!(before["db_size"], 0);
     assert_eq!(
         before["db_path"].as_str(),
@@ -288,11 +288,11 @@ fn stats_reports_db_size_and_matching_counts() {
     p.save().expect("save");
     let file_size = std::fs::metadata(&db).expect("sidecar").len();
     assert!(file_size > 0);
-    let v = p.stats_json().expect("stats");
+    let v = p.query().stats_json().expect("stats");
     assert_eq!(v["db_size"], file_size);
     assert_eq!(v["content_hash"], p.content_hash());
     assert_eq!(v["size"], std::fs::metadata(&bin).expect("binary").len());
-    let info = serde_json::to_value(p.project_info()).expect("info serializes");
+    let info = serde_json::to_value(p.query().project_info()).expect("info serializes");
     for k in [
         "functions",
         "blocks",
@@ -324,7 +324,7 @@ fn snapshot_round_trip_preserves_every_instruction() {
         let entries: Vec<u64> = p.analysis().functions.keys().copied().collect();
         let before: Vec<serde_json::Value> = entries
             .iter()
-            .map(|e| p.func_detail(*e).expect("detail"))
+            .map(|e| p.query().func_detail(*e).expect("detail"))
             .collect();
         let summary = p.analysis().summary();
         p.save().expect("save");
@@ -332,7 +332,7 @@ fn snapshot_round_trip_preserves_every_instruction() {
         let q = Project::open_with_db(&bin, &db).expect("reopen loads snapshot");
         assert_eq!(q.analysis().summary(), summary, "{name} summary differs");
         for (entry, want) in entries.iter().zip(before.iter()) {
-            let got = q.func_detail(*entry).expect("detail after reopen");
+            let got = q.query().func_detail(*entry).expect("detail after reopen");
             assert_eq!(&got, want, "{name} func {entry:#x} differs");
         }
         common::cleanup(&dir);
@@ -411,9 +411,9 @@ fn annotate_round_trip_rename_comment_reopen_clear() {
         p.annotation(entry).and_then(|a| a.name.as_deref()),
         Some("renamed_entry")
     );
-    assert_eq!(p.annotation_json(entry)["name"], "renamed_entry");
-    assert!(p.annotation_json(entry)["comment"].is_null());
-    let rows = p.functions_resolved(0, 50);
+    assert_eq!(p.query().annotation_json(entry)["name"], "renamed_entry");
+    assert!(p.query().annotation_json(entry)["comment"].is_null());
+    let rows = p.query().functions_resolved(0, 50);
     let row = rows
         .iter()
         .find(|r| r["entry"].as_u64() == Some(entry))
@@ -422,8 +422,11 @@ fn annotate_round_trip_rename_comment_reopen_clear() {
 
     // Comment: any address, point-query reflects immediately.
     p.set_comment(string_va, "string note").expect("comment");
-    assert_eq!(p.annotation_json(string_va)["comment"], "string note");
-    assert!(p.annotation_json(string_va)["name"].is_null());
+    assert_eq!(
+        p.query().annotation_json(string_va)["comment"],
+        "string note"
+    );
+    assert!(p.query().annotation_json(string_va)["name"].is_null());
     assert_eq!(
         p.annotation(string_va).and_then(|a| a.comment.as_deref()),
         Some("string note")
@@ -433,9 +436,12 @@ fn annotate_round_trip_rename_comment_reopen_clear() {
     drop(p);
     let mut q = Project::open_with_db(&bin, &db).expect("reopen");
     assert_eq!(q.function_name(entry).as_deref(), Some("renamed_entry"));
-    assert_eq!(q.annotation_json(entry)["name"], "renamed_entry");
-    assert_eq!(q.annotation_json(string_va)["comment"], "string note");
-    let rows = q.functions_resolved(0, 50);
+    assert_eq!(q.query().annotation_json(entry)["name"], "renamed_entry");
+    assert_eq!(
+        q.query().annotation_json(string_va)["comment"],
+        "string note"
+    );
+    let rows = q.query().functions_resolved(0, 50);
     let row = rows
         .iter()
         .find(|r| r["entry"].as_u64() == Some(entry))
@@ -445,28 +451,28 @@ fn annotate_round_trip_rename_comment_reopen_clear() {
     // Clear restores nulls; rename falls back to the export name.
     q.rename_function(entry, "").expect("clear rename");
     assert!(q.annotation(entry).is_none());
-    assert!(q.annotation_json(entry)["name"].is_null());
+    assert!(q.query().annotation_json(entry)["name"].is_null());
     assert_eq!(
         q.function_name(entry).as_deref(),
         Some(common::builders::BASIC_EXPORT)
     );
     q.set_comment(string_va, "").expect("clear comment");
     assert!(q.annotation(string_va).is_none());
-    let cleared = q.annotation_json(string_va);
+    let cleared = q.query().annotation_json(string_va);
     assert!(cleared["name"].is_null() && cleared["comment"].is_null());
 
     // Cleared state survives a reopen too.
     drop(q);
     let r = Project::open_with_db(&bin, &db).expect("reopen after clear");
     assert!(r.annotation(entry).is_none());
-    assert!(r.annotation_json(entry)["name"].is_null());
+    assert!(r.query().annotation_json(entry)["name"].is_null());
     assert_eq!(
         r.function_name(entry).as_deref(),
         Some(common::builders::BASIC_EXPORT)
     );
     assert!(r.annotation(string_va).is_none());
-    assert!(r.annotation_json(string_va)["comment"].is_null());
-    assert_eq!(r.project_info().annotations, 0);
+    assert!(r.query().annotation_json(string_va)["comment"].is_null());
+    assert_eq!(r.query().project_info().annotations, 0);
 
     assert_eq!(
         std::fs::read(&bin).expect("reread"),
@@ -482,9 +488,9 @@ fn bytes_at_rejects_wrapping_ranges() {
     let bin = common::write_fixture(&dir, common::builders::BASIC_NAME);
     let db = common::temp_db(&dir, "wrap");
     let p = Project::open_with_db(&bin, &db).expect("open");
-    let err = p.bytes_at(u64::MAX, 16).unwrap_err();
+    let err = p.query().bytes_at(u64::MAX, 16).unwrap_err();
     assert!(matches!(err, Error::NotFound(_)), "got {err:?}");
-    let err = p.bytes_at(u64::MAX - 5, 16).unwrap_err();
+    let err = p.query().bytes_at(u64::MAX - 5, 16).unwrap_err();
     assert!(matches!(err, Error::NotFound(_)), "got {err:?}");
     common::cleanup(&dir);
 }

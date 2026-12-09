@@ -93,6 +93,7 @@ fn block_insns_rows_carry_names_comments_and_strings() {
     assert_eq!(preview.chars().count(), 64);
 
     let page = p
+        .query()
         .func_block_insns_page(BASE, BASE, 0, 10)
         .expect("first block");
     assert_eq!(page.total, 2);
@@ -127,7 +128,7 @@ fn unnamed_call_targets_fall_back_to_func_at() {
     let dir = tmpdir("enriched-fallback");
     let (p, _b, c, _s) = open_project(&dir);
 
-    let partial = p.disasm_at(BASE, 18).expect("linear disasm");
+    let partial = p.query().disasm_at(BASE, 18).expect("linear disasm");
     assert_eq!(partial.insns.len(), 6);
     let v = serde_json::to_value(&partial).expect("partial serializes");
     let call_c = &v["insns"][2];
@@ -135,7 +136,7 @@ fn unnamed_call_targets_fall_back_to_func_at() {
     assert_eq!(call_c["branch_target"], c);
     assert_eq!(call_c["target_name"], format!("func@{c:#x}"));
 
-    let detail = p.func_detail(BASE).expect("detail");
+    let detail = p.query().func_detail(BASE).expect("detail");
     let blocks = detail["blocks"].as_array().expect("blocks");
     let call_b = blocks
         .iter()
@@ -153,7 +154,7 @@ fn pseudo_renders_callee_names_and_string_literals() {
     let (p, b, _c, _s) = open_project(&dir);
     let preview = expected_preview();
 
-    let v = p.pseudo_of(BASE).expect("pseudo");
+    let v = p.query().pseudo_of(BASE).expect("pseudo");
     let lines = v["pseudo"]["lines"].as_array().expect("lines");
 
     let call = lines

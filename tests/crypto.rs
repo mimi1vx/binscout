@@ -85,7 +85,7 @@ fn section_entropy_values() {
 fn sections_rows_carry_entropy() {
     let dir = tmpdir("crypto-entropy");
     let p = common::open_test_project(&dir, builders::BASIC_NAME);
-    let rows = p.sections_json();
+    let rows = p.query().sections_json();
     let rows = rows.as_array().expect("sections is an array");
     assert_eq!(rows.len(), 3, "{rows:?}");
     for row in rows {
@@ -102,7 +102,7 @@ fn sections_rows_carry_entropy() {
     );
     let raw = open_raw(&dir, "r.bin", &[0x90; 8], 0x1000);
     assert_eq!(
-        raw.sections_json(),
+        raw.query().sections_json(),
         serde_json::Value::Array(Vec::new()),
         "raw still reports no sections"
     );
@@ -113,7 +113,7 @@ fn sections_rows_carry_entropy() {
 fn crypto_scan_raw_finds_embedded_constants() {
     let dir = tmpdir("crypto-raw");
     let p = open_raw(&dir, "t.bin", &triage_blob(), 0x1000);
-    let page = p.crypto_scan(None, None, 0, 50).expect("scan");
+    let page = p.query().crypto_scan(None, None, 0, 50).expect("scan");
     assert_eq!(page.protocol, binscout::WIRE_PROTOCOL);
     assert_eq!(page.total, 5, "{:?}", page.items);
     assert_eq!(page.next_offset, None);
@@ -147,27 +147,35 @@ fn crypto_scan_raw_finds_embedded_constants() {
 fn crypto_scan_filters_and_pages() {
     let dir = tmpdir("crypto-filter");
     let p = open_raw(&dir, "t.bin", &triage_blob(), 0x1000);
-    let only = p.crypto_scan(Some("sha256-k"), None, 0, 50).expect("named");
+    let only = p
+        .query()
+        .crypto_scan(Some("sha256-k"), None, 0, 50)
+        .expect("named");
     assert_eq!(only.total, 1);
     assert_eq!(only.items[0].addr, 0x1040);
     assert!(matches!(
-        p.crypto_scan(Some("nope"), None, 0, 10).unwrap_err(),
+        p.query()
+            .crypto_scan(Some("nope"), None, 0, 10)
+            .unwrap_err(),
         Error::NotFound(_)
     ));
-    let err = p.crypto_scan(None, Some(".text"), 0, 10).unwrap_err();
+    let err = p
+        .query()
+        .crypto_scan(None, Some(".text"), 0, 10)
+        .unwrap_err();
     assert!(matches!(err, Error::NotFound(_)), "raw has no sections");
-    let p1 = p.crypto_scan(None, None, 0, 2).expect("page 1");
+    let p1 = p.query().crypto_scan(None, None, 0, 2).expect("page 1");
     assert_eq!(p1.total, 5);
     assert_eq!(p1.next_offset, Some(2));
     assert_eq!(p1.items.len(), 2);
-    let p2 = p.crypto_scan(None, None, 2, 50).expect("page 2");
+    let p2 = p.query().crypto_scan(None, None, 2, 50).expect("page 2");
     assert_eq!(p2.items.len(), 3);
     assert_eq!(p2.next_offset, None);
     assert_eq!(p2.items[0].addr, 0x1040);
-    let past = p.crypto_scan(None, None, 5, 50).expect("past end");
+    let past = p.query().crypto_scan(None, None, 5, 50).expect("past end");
     assert!(past.items.is_empty());
     assert_eq!(past.next_offset, None);
-    let clipped = p.crypto_scan(None, None, 0, 5000).expect("clipped");
+    let clipped = p.query().crypto_scan(None, None, 0, 5000).expect("clipped");
     assert_eq!(clipped.total, 5);
     assert_eq!(clipped.limit, 1024);
     assert_eq!(clipped.items.len(), 5);
@@ -189,6 +197,7 @@ fn crypto_scan_attributes_pe_section() {
     let db = temp_db(&dir, "patched");
     let p = Project::open_with_db(&bin, &db).expect("patched fixture opens");
     let page = p
+        .query()
         .crypto_scan(Some("aes-sbox"), Some(".rdata"), 0, 50)
         .expect("section scan");
     assert_eq!(page.total, 1, "{:?}", page.items);
@@ -197,7 +206,10 @@ fn crypto_scan_attributes_pe_section() {
     assert_eq!(hit.section.as_deref(), Some(".rdata"));
     assert_eq!(hit.file_off, Some(0x580));
     assert_eq!(hit.xrefs_count, 0, "slack bytes are unreferenced");
-    let all = p.crypto_scan(None, None, 0, 50).expect("unfiltered");
+    let all = p
+        .query()
+        .crypto_scan(None, None, 0, 50)
+        .expect("unfiltered");
     assert!(
         all.items
             .iter()

@@ -209,7 +209,7 @@ fn sig_gen_masks_calls_and_round_trips() {
     p.rename_function(BASE, "func_f").expect("rename F");
     p.rename_function(BASE + 0x20, "func_g").expect("rename G");
 
-    let doc = p.generate_signatures();
+    let doc = p.query().generate_signatures();
     assert_eq!(doc.version, SIGNATURE_FILE_VERSION);
     assert_eq!(doc.signatures.len(), 2, "F and G only: {doc:?}");
 
@@ -237,7 +237,8 @@ fn sig_gen_masks_calls_and_round_trips() {
     std::fs::write(&path, serde_json::to_string(&doc).expect("doc serializes")).expect("write doc");
     let extra = load_signature_file(&path).expect("round-trip loads");
     let page = p
-        .query_flirt_hints_with(None, 0, 50, &extra)
+        .query()
+        .flirt_hints_with(None, 0, 50, &extra)
         .expect("hints with user sigs");
     let names: Vec<&str> = page
         .items
@@ -254,7 +255,7 @@ fn generate_skips_unnamed_and_all_masked() {
     let dir = tmpdir("sigs-skip");
     let (_bin, p) = open_raw(&dir, "skip");
     // No renames: raw blobs carry no symbols, so nothing is named.
-    assert!(p.generate_signatures().signatures.is_empty());
+    assert!(p.query().generate_signatures().signatures.is_empty());
     // Direct unit check: a single masked instruction yields no signature.
     let a = binscout::analysis::analyze_raw(
         &[0xE8, 0x00, 0x00, 0x00, 0x00],

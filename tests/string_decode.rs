@@ -67,14 +67,15 @@ fn xor_obfuscated_marker_decodes_via_new_flag() {
     let before = std::fs::read(&bin).expect("fixture readable");
     let p = binscout::Project::open_with_db(&bin, &db).expect("blob must open");
 
-    let plain = p.query_strings(&filter()).expect("plain query works");
+    let plain = p.query().strings(&filter()).expect("plain query works");
     assert!(
         !plain.iter().any(|h| h.value == MARKER),
         "encoded marker must be invisible without decode: {plain:?}"
     );
 
     let rows = p
-        .query_strings_decoded(&filter(), DecodeSpec::Xor(0x41))
+        .query()
+        .strings_decoded(&filter(), DecodeSpec::Xor(0x41))
         .expect("decoded query works");
     // ASCII-channel assertion: decoded ASCII text carries a shifted
     // BMP-letter twin, so the decode contract pins the Ascii hit.
@@ -111,7 +112,8 @@ fn add_and_rot_views_decode_their_encodings() {
     let add_db = temp_db(&dir, "add");
     let p = binscout::Project::open_with_db(&add_bin, &add_db).expect("blob must open");
     let rows = p
-        .query_strings_decoded(&filter(), DecodeSpec::Add(7))
+        .query()
+        .strings_decoded(&filter(), DecodeSpec::Add(7))
         .expect("add view works");
     assert_eq!(ascii_values(&rows), [MARKER]);
 
@@ -119,13 +121,15 @@ fn add_and_rot_views_decode_their_encodings() {
     let rot_db = temp_db(&dir, "rot");
     let p = binscout::Project::open_with_db(&rot_bin, &rot_db).expect("blob must open");
     let rows = p
-        .query_strings_decoded(&filter(), DecodeSpec::Rot(3))
+        .query()
+        .strings_decoded(&filter(), DecodeSpec::Rot(3))
         .expect("rot view works");
     assert_eq!(ascii_values(&rows), [MARKER]);
 
     // Wrong keys stay obfuscated: the marker is absent, never mis-decoded.
     let rows = p
-        .query_strings_decoded(&filter(), DecodeSpec::Xor(0x42))
+        .query()
+        .strings_decoded(&filter(), DecodeSpec::Xor(0x42))
         .expect("wrong-key view works");
     assert!(!rows.iter().any(|h| h.value == MARKER));
     cleanup(&dir);
@@ -138,7 +142,8 @@ fn pattern_filters_decoded_text() {
     let db = temp_db(&dir, "pat");
     let p = binscout::Project::open_with_db(&bin, &db).expect("blob must open");
     let rows = p
-        .query_strings_decoded(
+        .query()
+        .strings_decoded(
             &StringsFilter {
                 pattern: Some("treasure".to_string()),
                 ..filter()
@@ -151,7 +156,8 @@ fn pattern_filters_decoded_text() {
         [MARKER]
     );
     let miss = p
-        .query_strings_decoded(
+        .query()
+        .strings_decoded(
             &StringsFilter {
                 pattern: Some("zzz-nope".to_string()),
                 ..filter()

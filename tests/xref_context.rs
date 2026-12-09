@@ -44,7 +44,7 @@ fn xref_rows_carry_listing_context() {
     let bin = write_fixture(&dir, builders::BASIC_NAME);
     let p = Project::open_with_db(&bin, &db).expect("fixture must open");
 
-    let (total, rows) = p.query_xref_rows_page(
+    let (total, rows) = p.query().xref_rows_page(
         Some(builders::BASIC_STRING_VA),
         None,
         Some(XrefKind::String),
@@ -80,7 +80,7 @@ fn xref_rows_carry_listing_context() {
     );
 
     // Data-kind rows share the referrer but carry no string preview.
-    let (_, data) = p.query_xref_rows_page(
+    let (_, data) = p.query().xref_rows_page(
         Some(builders::BASIC_STRING_VA),
         None,
         Some(XrefKind::Data),
@@ -111,7 +111,9 @@ fn xref_rows_resolve_code_target_names() {
     let db = temp_db(&dir, "call");
     let mut p = Project::open_with_db(&bin, &db).expect("raw blob must open");
 
-    let (_, rows) = p.query_xref_rows_page(None, None, Some(XrefKind::Code), 0, 50);
+    let (_, rows) = p
+        .query()
+        .xref_rows_page(None, None, Some(XrefKind::Code), 0, 50);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].from, 0);
     assert_eq!(rows[0].to, 0xa);
@@ -122,7 +124,9 @@ fn xref_rows_resolve_code_target_names() {
     // Rename-resolved names win over the fallback on both ends.
     p.rename_function(0xa, "callee").expect("rename works");
     p.rename_function(0, "entry_fn").expect("rename works");
-    let (_, rows) = p.query_xref_rows_page(None, None, Some(XrefKind::Code), 0, 50);
+    let (_, rows) = p
+        .query()
+        .xref_rows_page(None, None, Some(XrefKind::Code), 0, 50);
     assert_eq!(rows[0].to_name.as_deref(), Some("callee"));
     assert_eq!(rows[0].from_func_name.as_deref(), Some("entry_fn"));
     cleanup(&dir);
@@ -215,7 +219,9 @@ fn xref_row_names_import_targets() {
     let p = Project::open_with_db(&bin, &db).expect("PE64 project must open");
     let slot = 0x140_000_000u64 + 0x2038;
 
-    let (total, rows) = p.query_xref_rows_page(Some(slot), None, Some(XrefKind::Import), 0, 50);
+    let (total, rows) = p
+        .query()
+        .xref_rows_page(Some(slot), None, Some(XrefKind::Import), 0, 50);
     assert_eq!(total, 1);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].to_name.as_deref(), Some("foo"));
@@ -232,7 +238,8 @@ fn strings_with_xrefs_lists_referrers() {
     let p = Project::open_with_db(&bin, &db).expect("fixture must open");
 
     let rows = p
-        .query_strings_rows(&filter_all(), true)
+        .query()
+        .strings_rows(&filter_all(), true)
         .expect("query works");
     let hit = rows
         .iter()
@@ -252,7 +259,8 @@ fn strings_with_xrefs_lists_referrers() {
 
     // Without the flag the list is absent and the JSON matches StringHit.
     let plain = p
-        .query_strings_rows(&filter_all(), false)
+        .query()
+        .strings_rows(&filter_all(), false)
         .expect("query works");
     let hit = plain
         .iter()
@@ -281,7 +289,8 @@ fn strings_decoded_rows_carry_optional_refs() {
     // An unrelated transform hides the marker: refs resolve but find
     // nothing, which must stay a normal empty page, not an error.
     let rows = p
-        .query_strings_decoded_rows(&filter, DecodeSpec::Xor(0x41), true)
+        .query()
+        .strings_decoded_rows(&filter, DecodeSpec::Xor(0x41), true)
         .expect("decoded query works");
     assert!(
         rows.iter()

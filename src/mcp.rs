@@ -256,7 +256,7 @@ fn raw_options(raw: Option<&RawParams>) -> Result<Option<crate::loader::RawOptio
 /// `hint` is the wire `{"kind":"struct",..}` object, or null when the
 /// comment carries no hint; a corrupt hint is an error, never silent.
 fn hint_envelope(proj: &Project, addr: u64) -> Result<serde_json::Value, ErrorData> {
-    let hint = proj.type_hint_at(addr).map_err(error_data)?;
+    let hint = proj.query().type_hint_at(addr).map_err(error_data)?;
     let (addr_json, addr_hex) = crate::addr_pair(addr);
     Ok(serde_json::json!({
         "addr": addr_json,
@@ -1294,34 +1294,34 @@ fn run_batch_op(
     }
     match tool {
         "project_info" => {
-            Ok(serde_json::to_value(proj.project_info()).expect("project_info serializes"))
+            Ok(serde_json::to_value(proj.query().project_info()).expect("project_info serializes"))
         }
-        "symbols" => Ok(proj.symbols_json()),
-        "sections" => Ok(proj.sections_json()),
-        "stats" => proj.stats_json().map_err(|e| e.to_string()),
-        "headers" => proj.headers_json().map_err(|e| e.to_string()),
+        "symbols" => Ok(proj.query().symbols_json()),
+        "sections" => Ok(proj.query().sections_json()),
+        "stats" => proj.query().stats_json().map_err(|e| e.to_string()),
+        "headers" => proj.query().headers_json().map_err(|e| e.to_string()),
         "annotations_export" => {
-            let doc = proj.export_annotations().map_err(|e| e.to_string())?;
+            let doc = proj.query().export_annotations().map_err(|e| e.to_string())?;
             serde_json::from_str(&doc).map_err(|e| format!("encode annotation document: {e}"))
         }
         "func" | "cfg" | "structure" | "pseudo" | "annotation" => {
             let a: BatchAddr = parse_op(tool, params)?;
             let addr = parse_addr(&a.addr).map_err(|e| e.to_string())?;
             match tool {
-                "annotation" => Ok(proj.annotation_json(addr)),
+                "annotation" => Ok(proj.query().annotation_json(addr)),
                 "func" => proj
-                    .func_meta(addr)
+                    .query().func_meta(addr)
                     .map_err(|e| e.to_string())
                     .map(|m| serde_json::to_value(m).expect("func_meta serializes")),
-                "cfg" => proj.cfg_of(addr).map_err(|e| e.to_string()),
-                "structure" => proj.structure_of(addr).map_err(|e| e.to_string()),
-                _ => proj.pseudo_of(addr).map_err(|e| e.to_string()),
+                "cfg" => proj.query().cfg_of(addr).map_err(|e| e.to_string()),
+                "structure" => proj.query().structure_of(addr).map_err(|e| e.to_string()),
+                _ => proj.query().pseudo_of(addr).map_err(|e| e.to_string()),
             }
         }
         "get_type_hint" => {
             let a: BatchAddr = parse_op(tool, params)?;
             let addr = parse_addr(&a.addr).map_err(|e| e.to_string())?;
-            let hint = proj.type_hint_at(addr).map_err(|e| e.to_string())?;
+            let hint = proj.query().type_hint_at(addr).map_err(|e| e.to_string())?;
             let (addr_json, addr_hex) = crate::addr_pair(addr);
             Ok(serde_json::json!({
                 "addr": addr_json,
@@ -1332,7 +1332,7 @@ fn run_batch_op(
         "blocks" => {
             let a: BatchBlocks = parse_op(tool, params)?;
             let addr = parse_addr(&a.addr).map_err(|e| e.to_string())?;
-            proj.func_blocks_page(addr, a.offset.unwrap_or(0), a.limit.unwrap_or(50))
+            proj.query().func_blocks_page(addr, a.offset.unwrap_or(0), a.limit.unwrap_or(50))
                 .map_err(|e| e.to_string())
                 .map(|page| serde_json::to_value(page).expect("blocks page serializes"))
         }
@@ -1340,7 +1340,7 @@ fn run_batch_op(
             let a: BatchBlockInsns = parse_op(tool, params)?;
             let addr = parse_addr(&a.addr).map_err(|e| e.to_string())?;
             let block = parse_addr(&a.block).map_err(|e| e.to_string())?;
-            proj.func_block_insns_page(addr, block, a.offset.unwrap_or(0), a.limit.unwrap_or(50))
+            proj.query().func_block_insns_page(addr, block, a.offset.unwrap_or(0), a.limit.unwrap_or(50))
                 .map_err(|e| e.to_string())
                 .map(|page| serde_json::to_value(page).expect("block_insns page serializes"))
         }
@@ -1357,7 +1357,7 @@ fn run_batch_op(
                 .map(|v| parse_addr(&v))
                 .transpose()
                 .map_err(|e| e.to_string())?;
-            proj.query_diagnostics(kind, func, a.offset.unwrap_or(0), a.limit.unwrap_or(50))
+            proj.query().diagnostics(kind, func, a.offset.unwrap_or(0), a.limit.unwrap_or(50))
                 .map_err(|e| e.to_string())
                 .map(|page| serde_json::to_value(page).expect("diagnostics page serializes"))
         }
@@ -1365,11 +1365,11 @@ fn run_batch_op(
             let a: BatchRange = parse_op(tool, params)?;
             let addr = parse_addr(&a.addr).map_err(|e| e.to_string())?;
             if tool == "disasm" {
-                proj.disasm_at(addr, a.len)
+                proj.query().disasm_at(addr, a.len)
                     .map_err(|e| e.to_string())
                     .map(|v| serde_json::to_value(v).expect("partial disasm serializes"))
             } else {
-                proj.ir_at(addr, a.len).map_err(|e| e.to_string())
+                proj.query().ir_at(addr, a.len).map_err(|e| e.to_string())
             }
         }
         "bytes" => {
@@ -1396,10 +1396,10 @@ fn run_batch_op(
                 .unwrap_or(crate::query::BytesEndian::Le);
             match as_type {
                 Some(hint) => proj
-                    .bytes_view_as_type(addr, a.len, as_, endian, hint)
+                    .query().bytes_view_as_type(addr, a.len, as_, endian, hint)
                     .map_err(|e| e.to_string()),
                 None => proj
-                    .bytes_view(addr, a.len, as_, endian)
+                    .query().bytes_view(addr, a.len, as_, endian)
                     .map_err(|e| e.to_string())
                     .map(|v| serde_json::to_value(v).expect("bytes view serializes")),
             }
@@ -1435,7 +1435,7 @@ fn run_batch_op(
             if a.envelope == Some(false) {
                 eprintln!("warning: functions envelope is always on; envelope:false is ignored");
             }
-            Ok(serde_json::to_value(proj.functions_envelope(
+            Ok(serde_json::to_value(proj.query().functions_envelope(
                 &filter,
                 a.offset.unwrap_or(0),
                 a.limit.unwrap_or(50),
@@ -1459,7 +1459,7 @@ fn run_batch_op(
                 .map(|v| parse_addr(&v))
                 .transpose()
                 .map_err(|e| e.to_string())?;
-            Ok(serde_json::to_value(proj.xref_rows_envelope(
+            Ok(serde_json::to_value(proj.query().xref_rows_envelope(
                 to,
                 from,
                 kind,
@@ -1495,9 +1495,9 @@ fn run_batch_op(
             }
             let page = match decode {
                 Some(spec) => {
-                    proj.query_strings_decoded_rows_envelope(&filter, spec, with_xrefs)
+                    proj.query().strings_decoded_rows_envelope(&filter, spec, with_xrefs)
                 }
-                None => proj.query_strings_rows_envelope(&filter, with_xrefs),
+                None => proj.query().strings_rows_envelope(&filter, with_xrefs),
             }
             .map_err(invalid_msg)?;
             Ok(serde_json::to_value(page).expect("strings envelope serializes"))
@@ -1505,7 +1505,7 @@ fn run_batch_op(
         "stack_strings" => {
             let a: BatchPage = parse_op(tool, params)?;
             Ok(serde_json::to_value(
-                proj.stack_strings_page(a.offset.unwrap_or(0), a.limit.unwrap_or(50)),
+                proj.query().stack_strings_page(a.offset.unwrap_or(0), a.limit.unwrap_or(50)),
             )
             .expect("stack strings serialize"))
         }
@@ -1514,9 +1514,9 @@ fn run_batch_op(
             let addr = parse_addr(&a.addr).map_err(|e| e.to_string())?;
             let depth = a.depth.unwrap_or(crate::analysis::MAX_CALL_DEPTH);
             let page = if tool == "callees" {
-                proj.callees_page(addr, depth, a.offset.unwrap_or(0), a.limit.unwrap_or(50))
+                proj.query().callees_page(addr, depth, a.offset.unwrap_or(0), a.limit.unwrap_or(50))
             } else {
-                proj.callers_page(addr, depth, a.offset.unwrap_or(0), a.limit.unwrap_or(50))
+                proj.query().callers_page(addr, depth, a.offset.unwrap_or(0), a.limit.unwrap_or(50))
             }
             .map_err(invalid_msg)?;
             Ok(serde_json::to_value(page).expect("callgraph page serializes"))
@@ -1524,7 +1524,7 @@ fn run_batch_op(
         "slice" => {
             let a: BatchCallgraph = parse_op(tool, params)?;
             let addr = parse_addr(&a.addr).map_err(|e| e.to_string())?;
-            proj.slice_page(
+            proj.query().slice_page(
                 addr,
                 a.depth.unwrap_or(crate::analysis::DEFAULT_SLICE_DEPTH),
                 a.offset.unwrap_or(0),
@@ -1543,7 +1543,7 @@ fn run_batch_op(
                     Some((lo, hi.saturating_add(1)))
                 }
             };
-            proj.search_bytes(
+            proj.query().search_bytes(
                 &a.pattern,
                 a.section.as_deref(),
                 range,
@@ -1566,15 +1566,15 @@ fn run_batch_op(
                 .transpose()
                 .map_err(|e| e.to_string())?
                 .unwrap_or_default();
-            proj.query_flirt_hints_with(addr, a.offset.unwrap_or(0), a.limit.unwrap_or(50), &extra)
+            proj.query().flirt_hints_with(addr, a.offset.unwrap_or(0), a.limit.unwrap_or(50), &extra)
                 .map_err(|e| e.to_string())
                 .map(|page| serde_json::to_value(page).expect("flirt hints page serializes"))
         }
-        "sig_gen" => Ok(serde_json::to_value(proj.generate_signatures())
+        "sig_gen" => Ok(serde_json::to_value(proj.query().generate_signatures())
             .expect("signature document serializes")),
         "go_funcs" => {
             let a: BatchPage = parse_op(tool, params)?;
-            proj.go_funcs_page(a.offset.unwrap_or(0), a.limit.unwrap_or(50))
+            proj.query().go_funcs_page(a.offset.unwrap_or(0), a.limit.unwrap_or(50))
                 .map_err(|e| e.to_string())
                 .map(|page| serde_json::to_value(page).expect("go funcs serialize"))
         }
@@ -1585,7 +1585,7 @@ fn run_batch_op(
                 (None, None) => Ok(crate::ir_coverage(arch)),
                 (Some(addr_s), Some(len)) => {
                     let addr = parse_addr(&addr_s).map_err(|e| e.to_string())?;
-                    proj.ir_coverage_at(arch, addr, len).map_err(invalid_msg)
+                    proj.query().ir_coverage_at(arch, addr, len).map_err(invalid_msg)
                 }
                 _ => Err(
                     "op \"ir_coverage\": addr and len must be given together (binary comes from the batch envelope)"
@@ -1828,7 +1828,7 @@ impl BinscoutMcp {
             )
             .await?;
         let proj = entry.lock_project();
-        ok(serde_json::to_value(proj.project_info()).expect("project_info serializes"))
+        ok(serde_json::to_value(proj.query().project_info()).expect("project_info serializes"))
     }
 
     #[tool(
@@ -1853,7 +1853,7 @@ impl BinscoutMcp {
         if !proj.snapshot_fresh() {
             proj.save().map_err(error_data)?;
         }
-        ok(serde_json::to_value(proj.project_info()).expect("project_info serializes"))
+        ok(serde_json::to_value(proj.query().project_info()).expect("project_info serializes"))
     }
 
     #[tool(
@@ -1907,7 +1907,7 @@ impl BinscoutMcp {
             callee: opt_addr(callee)?,
             range,
         };
-        ok(serde_json::to_value(proj.functions_envelope(
+        ok(serde_json::to_value(proj.query().functions_envelope(
             &filter,
             offset.unwrap_or(0),
             limit.unwrap_or(50),
@@ -1933,7 +1933,8 @@ impl BinscoutMcp {
             .await?;
         let proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
-        proj.func_meta(addr)
+        proj.query()
+            .func_meta(addr)
             .map_err(error_data)
             .and_then(|m| ok(serde_json::to_value(m).expect("func_meta serializes")))
     }
@@ -1956,7 +1957,8 @@ impl BinscoutMcp {
             .await?;
         let proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
-        proj.func_blocks_page(addr, offset.unwrap_or(0), limit.unwrap_or(50))
+        proj.query()
+            .func_blocks_page(addr, offset.unwrap_or(0), limit.unwrap_or(50))
             .map_err(error_data)
             .and_then(|page| ok(serde_json::to_value(page).expect("blocks page serializes")))
     }
@@ -1980,7 +1982,8 @@ impl BinscoutMcp {
         let proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
         let block = parse_addr(&block_s).map_err(error_data)?;
-        proj.func_block_insns_page(addr, block, offset.unwrap_or(0), limit.unwrap_or(50))
+        proj.query()
+            .func_block_insns_page(addr, block, offset.unwrap_or(0), limit.unwrap_or(50))
             .map_err(error_data)
             .and_then(|page| ok(serde_json::to_value(page).expect("block_insns page serializes")))
     }
@@ -2008,7 +2011,8 @@ impl BinscoutMcp {
             .transpose()
             .map_err(error_data)?;
         let func = opt_addr(func_s)?;
-        proj.query_diagnostics(kind, func, offset.unwrap_or(0), limit.unwrap_or(50))
+        proj.query()
+            .diagnostics(kind, func, offset.unwrap_or(0), limit.unwrap_or(50))
             .map_err(error_data)
             .and_then(|page| ok(serde_json::to_value(page).expect("diagnostics page serializes")))
     }
@@ -2031,7 +2035,8 @@ impl BinscoutMcp {
             .await?;
         let proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
-        proj.disasm_at(addr, len)
+        proj.query()
+            .disasm_at(addr, len)
             .map_err(error_data)
             .and_then(|v| ok(serde_json::to_value(v).expect("partial disasm serializes")))
     }
@@ -2078,10 +2083,12 @@ impl BinscoutMcp {
             .unwrap_or(crate::query::BytesEndian::Le);
         match as_type {
             Some(hint) => proj
+                .query()
                 .bytes_view_as_type(addr, len, as_, endian, hint)
                 .map_err(error_data)
                 .and_then(ok),
             None => proj
+                .query()
                 .bytes_view(addr, len, as_, endian)
                 .map_err(error_data)
                 .and_then(|v| ok(serde_json::to_value(v).expect("bytes view serializes"))),
@@ -2106,7 +2113,7 @@ impl BinscoutMcp {
             .await?;
         let proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
-        proj.cfg_of(addr).map_err(error_data).and_then(ok)
+        proj.query().cfg_of(addr).map_err(error_data).and_then(ok)
     }
 
     #[tool(
@@ -2127,7 +2134,10 @@ impl BinscoutMcp {
             .await?;
         let proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
-        proj.structure_of(addr).map_err(error_data).and_then(ok)
+        proj.query()
+            .structure_of(addr)
+            .map_err(error_data)
+            .and_then(ok)
     }
 
     #[tool(
@@ -2148,7 +2158,10 @@ impl BinscoutMcp {
             .await?;
         let proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
-        proj.pseudo_of(addr).map_err(error_data).and_then(ok)
+        proj.query()
+            .pseudo_of(addr)
+            .map_err(error_data)
+            .and_then(ok)
     }
 
     #[tool(
@@ -2169,14 +2182,15 @@ impl BinscoutMcp {
             .await?;
         let proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
-        proj.callees_page(
-            addr,
-            depth.unwrap_or(crate::analysis::MAX_CALL_DEPTH),
-            offset.unwrap_or(0),
-            limit.unwrap_or(50),
-        )
-        .map_err(error_data)
-        .and_then(|page| ok(serde_json::to_value(page).expect("callees page serializes")))
+        proj.query()
+            .callees_page(
+                addr,
+                depth.unwrap_or(crate::analysis::MAX_CALL_DEPTH),
+                offset.unwrap_or(0),
+                limit.unwrap_or(50),
+            )
+            .map_err(error_data)
+            .and_then(|page| ok(serde_json::to_value(page).expect("callees page serializes")))
     }
 
     #[tool(
@@ -2197,14 +2211,15 @@ impl BinscoutMcp {
             .await?;
         let proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
-        proj.callers_page(
-            addr,
-            depth.unwrap_or(crate::analysis::MAX_CALL_DEPTH),
-            offset.unwrap_or(0),
-            limit.unwrap_or(50),
-        )
-        .map_err(error_data)
-        .and_then(|page| ok(serde_json::to_value(page).expect("callers page serializes")))
+        proj.query()
+            .callers_page(
+                addr,
+                depth.unwrap_or(crate::analysis::MAX_CALL_DEPTH),
+                offset.unwrap_or(0),
+                limit.unwrap_or(50),
+            )
+            .map_err(error_data)
+            .and_then(|page| ok(serde_json::to_value(page).expect("callers page serializes")))
     }
 
     #[tool(
@@ -2225,14 +2240,15 @@ impl BinscoutMcp {
             .await?;
         let proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
-        proj.slice_page(
-            addr,
-            depth.unwrap_or(crate::analysis::DEFAULT_SLICE_DEPTH),
-            offset.unwrap_or(0),
-            limit.unwrap_or(50),
-        )
-        .map_err(error_data)
-        .and_then(|page| ok(serde_json::to_value(page).expect("slice page serializes")))
+        proj.query()
+            .slice_page(
+                addr,
+                depth.unwrap_or(crate::analysis::DEFAULT_SLICE_DEPTH),
+                offset.unwrap_or(0),
+                limit.unwrap_or(50),
+            )
+            .map_err(error_data)
+            .and_then(|page| ok(serde_json::to_value(page).expect("slice page serializes")))
     }
 
     #[tool(
@@ -2264,7 +2280,7 @@ impl BinscoutMcp {
             .transpose()
             .map_err(error_data)?;
         let (to, from) = (opt_addr(to_s)?, opt_addr(from_s)?);
-        ok(serde_json::to_value(proj.xref_rows_envelope(
+        ok(serde_json::to_value(proj.query().xref_rows_envelope(
             to,
             from,
             kind,
@@ -2325,8 +2341,10 @@ impl BinscoutMcp {
         }
         .into();
         let page = match decode {
-            Some(spec) => proj.query_strings_decoded_rows_envelope(&filter, spec, with_xrefs),
-            None => proj.query_strings_rows_envelope(&filter, with_xrefs),
+            Some(spec) => proj
+                .query()
+                .strings_decoded_rows_envelope(&filter, spec, with_xrefs),
+            None => proj.query().strings_rows_envelope(&filter, with_xrefs),
         }
         .map_err(error_data)?;
         ok(serde_json::to_value(page).expect("strings envelope serializes"))
@@ -2350,6 +2368,7 @@ impl BinscoutMcp {
         ok(serde_json::to_value(
             entry
                 .lock_project()
+                .query()
                 .stack_strings_page(p.offset.unwrap_or(0), p.limit.unwrap_or(50)),
         )
         .expect("stack strings serialize"))
@@ -2370,7 +2389,7 @@ impl BinscoutMcp {
                 debug_options(p.pdb, p.debug_file),
             )
             .await?;
-        ok(entry.lock_project().symbols_json())
+        ok(entry.lock_project().query().symbols_json())
     }
 
     #[tool(
@@ -2390,6 +2409,7 @@ impl BinscoutMcp {
             .await?;
         entry
             .lock_project()
+            .query()
             .stats_json()
             .map_err(error_data)
             .and_then(ok)
@@ -2412,6 +2432,7 @@ impl BinscoutMcp {
             .await?;
         entry
             .lock_project()
+            .query()
             .headers_json()
             .map_err(error_data)
             .and_then(ok)
@@ -2432,7 +2453,7 @@ impl BinscoutMcp {
                 debug_options(p.pdb, p.debug_file),
             )
             .await?;
-        ok(entry.lock_project().sections_json())
+        ok(entry.lock_project().query().sections_json())
     }
 
     #[tool(
@@ -2453,7 +2474,10 @@ impl BinscoutMcp {
             .await?;
         let proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
-        proj.ir_at(addr, len).map_err(error_data).and_then(ok)
+        proj.query()
+            .ir_at(addr, len)
+            .map_err(error_data)
+            .and_then(ok)
     }
 
     #[tool(
@@ -2477,7 +2501,8 @@ impl BinscoutMcp {
                     .await?;
                 let proj = entry.lock_project();
                 let addr = parse_addr(&addr_s).map_err(error_data)?;
-                proj.ir_coverage_at(arch, addr, len)
+                proj.query()
+                    .ir_coverage_at(arch, addr, len)
                     .map_err(error_data)
                     .and_then(ok)
             }
@@ -2508,7 +2533,7 @@ impl BinscoutMcp {
         let mut proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
         proj.rename_function(addr, &name).map_err(error_data)?;
-        ok(proj.annotation_json(addr))
+        ok(proj.query().annotation_json(addr))
     }
 
     #[tool(
@@ -2532,7 +2557,7 @@ impl BinscoutMcp {
         let mut proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
         proj.set_comment(addr, &comment).map_err(error_data)?;
-        ok(proj.annotation_json(addr))
+        ok(proj.query().annotation_json(addr))
     }
 
     #[tool(
@@ -2598,7 +2623,7 @@ impl BinscoutMcp {
             .await?;
         let proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
-        ok(proj.annotation_json(addr))
+        ok(proj.query().annotation_json(addr))
     }
 
     #[tool(
@@ -2627,7 +2652,7 @@ impl BinscoutMcp {
             .transpose()
             .map_err(error_data)?;
         proj.define_func(addr, mode).map_err(error_data)?;
-        ok(proj.seed_json(addr))
+        ok(proj.query().seed_json(addr))
     }
 
     #[tool(
@@ -2651,7 +2676,7 @@ impl BinscoutMcp {
         let mut proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
         proj.undefine_func(addr).map_err(error_data)?;
-        ok(proj.seed_json(addr))
+        ok(proj.query().seed_json(addr))
     }
 
     #[tool(
@@ -2689,15 +2714,16 @@ impl BinscoutMcp {
                     Some((lo, hi.saturating_add(1)))
                 }
             };
-        proj.search_bytes(
-            &pattern,
-            section.as_deref(),
-            range,
-            offset.unwrap_or(0),
-            limit.unwrap_or(50),
-        )
-        .map_err(error_data)
-        .and_then(|page| ok(serde_json::to_value(page).expect("search_bytes page serializes")))
+        proj.query()
+            .search_bytes(
+                &pattern,
+                section.as_deref(),
+                range,
+                offset.unwrap_or(0),
+                limit.unwrap_or(50),
+            )
+            .map_err(error_data)
+            .and_then(|page| ok(serde_json::to_value(page).expect("search_bytes page serializes")))
     }
 
     #[tool(
@@ -2717,14 +2743,15 @@ impl BinscoutMcp {
             )
             .await?;
         let proj = entry.lock_project();
-        proj.crypto_scan(
-            name.as_deref(),
-            section.as_deref(),
-            offset.unwrap_or(0),
-            limit.unwrap_or(50),
-        )
-        .map_err(error_data)
-        .and_then(|page| ok(serde_json::to_value(page).expect("crypto_scan page serializes")))
+        proj.query()
+            .crypto_scan(
+                name.as_deref(),
+                section.as_deref(),
+                offset.unwrap_or(0),
+                limit.unwrap_or(50),
+            )
+            .map_err(error_data)
+            .and_then(|page| ok(serde_json::to_value(page).expect("crypto_scan page serializes")))
     }
 
     #[tool(
@@ -2750,15 +2777,16 @@ impl BinscoutMcp {
             )
             .await?;
         let proj = entry.lock_project();
-        proj.scan_yara(
-            std::path::Path::new(&rules),
-            rule.as_deref(),
-            section.as_deref(),
-            offset.unwrap_or(0),
-            limit.unwrap_or(50),
-        )
-        .map_err(error_data)
-        .and_then(|page| ok(serde_json::to_value(page).expect("scan_yara page serializes")))
+        proj.query()
+            .scan_yara(
+                std::path::Path::new(&rules),
+                rule.as_deref(),
+                section.as_deref(),
+                offset.unwrap_or(0),
+                limit.unwrap_or(50),
+            )
+            .map_err(error_data)
+            .and_then(|page| ok(serde_json::to_value(page).expect("scan_yara page serializes")))
     }
 
     #[tool(
@@ -2777,7 +2805,7 @@ impl BinscoutMcp {
             )
             .await?;
         let proj = entry.lock_project();
-        let doc = proj.export_annotations().map_err(error_data)?;
+        let doc = proj.query().export_annotations().map_err(error_data)?;
         serde_json::from_str::<serde_json::Value>(&doc)
             .map_err(|e| {
                 error_data(crate::error::Error::Storage(format!(
@@ -2846,7 +2874,8 @@ impl BinscoutMcp {
             })
             .transpose()?
             .unwrap_or_default();
-        proj.query_flirt_hints_with(addr, offset.unwrap_or(0), limit.unwrap_or(50), &extra)
+        proj.query()
+            .flirt_hints_with(addr, offset.unwrap_or(0), limit.unwrap_or(50), &extra)
             .map_err(error_data)
             .and_then(|page| ok(serde_json::to_value(page).expect("flirt hints page serializes")))
     }
@@ -2867,10 +2896,8 @@ impl BinscoutMcp {
             )
             .await?;
         let proj = entry.lock_project();
-        ok(
-            serde_json::to_value(proj.generate_signatures())
-                .expect("signature document serializes"),
-        )
+        ok(serde_json::to_value(proj.query().generate_signatures())
+            .expect("signature document serializes"))
     }
 
     #[tool(
@@ -2889,7 +2916,8 @@ impl BinscoutMcp {
             )
             .await?;
         let proj = entry.lock_project();
-        proj.go_funcs_page(p.offset.unwrap_or(0), p.limit.unwrap_or(50))
+        proj.query()
+            .go_funcs_page(p.offset.unwrap_or(0), p.limit.unwrap_or(50))
             .map_err(error_data)
             .and_then(|page| ok(serde_json::to_value(page).expect("go funcs serialize")))
     }
@@ -3031,7 +3059,10 @@ impl BinscoutMcp {
             }
             (None, None) => return Err(invalid_params("patch needs asm or bytes")),
         };
-        let preview = proj.patch_preview(addr, &input).map_err(error_data)?;
+        let preview = proj
+            .query()
+            .patch_preview(addr, &input)
+            .map_err(error_data)?;
         let mut value = serde_json::to_value(&preview).expect("patch preview serializes");
         if let Some(out) = out {
             let fmt = match format {
@@ -3039,6 +3070,7 @@ impl BinscoutMcp {
                 None => crate::patch::PatchFileFormat::Json,
             };
             let summary = proj
+                .query()
                 .write_patch_file(&preview, Path::new(&out), fmt)
                 .map_err(error_data)?;
             for (key, val) in summary.as_object().expect("summary is an object") {

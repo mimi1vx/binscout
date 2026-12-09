@@ -31,8 +31,8 @@ use crate::analysis::{AnalysisSummary, DiagnosticKind, SeedMode, Xref, XrefKind}
 use crate::error::{Error, Result};
 use crate::loader::strings::StringHit;
 use crate::loader::{LoadedBinary, RawOptions, load_raw, load_raw_vec, load_with_debug};
-use crate::query::{BytesAs, BytesEndian};
-use crate::snapshot::{LoaderSnapshot, Snapshot};
+use crate::query::{BytesAs, BytesEndian, Query};
+use crate::snapshot::{LoaderSnapshot, Snapshot, Source};
 
 /// Crate version, also served via CLI `--version` and MCP `project_info`.
 pub fn version() -> &'static str {
@@ -420,7 +420,7 @@ fn read_debug_inputs(debug: &DebugOptions) -> Result<OpenDebug> {
     Ok(OpenDebug { id, inputs })
 }
 
-/// Filters for [`Snapshot::functions_filtered`]: every present field must match.
+/// Filters for [`Query::functions_filtered`]: every present field must match.
 ///
 /// `query` is a case-insensitive substring over the rename-resolved display
 /// name (functions with no name never match a query). `caller` keeps the
@@ -505,6 +505,20 @@ pub enum LoaderOpened {
     Fresh(Box<Project>),
 }
 
+impl LoaderOpened {
+    /// Borrow the read-only query view over either variant.
+    ///
+    /// Cache hits and fresh opens serve byte-identical JSON through the
+    /// shared [`Source`] implementation.
+    #[must_use]
+    pub fn query(&self) -> Query<'_, dyn Source> {
+        match self {
+            LoaderOpened::Cached(p) => Query::new(p.as_ref()),
+            LoaderOpened::Fresh(p) => Query::new(&p.snapshot),
+        }
+    }
+}
+
 /// Opened analysis project: binary plus its cached analysis and annotations.
 ///
 /// Thin wrapper over one [`Snapshot`]: the open constructors live here and
@@ -536,6 +550,12 @@ impl Project {
     #[must_use]
     pub fn snapshot(&self) -> &Snapshot {
         &self.snapshot
+    }
+
+    /// Borrow the read-only query view over this project's snapshot.
+    #[must_use]
+    pub fn query(&self) -> Query<'_, Snapshot> {
+        self.snapshot.query()
     }
 
     /// [`Snapshot::open`] with an optional explicit DB path (`None` = sidecar).
@@ -725,7 +745,7 @@ impl Project {
 /// Families publish the same mnemonic slices the [`crate::ir`] dispatch
 /// predicates consult, with explicit implemented/partial/unmapped status
 /// plus the engine-wide limitations; unknown mnemonics stay fallback NOP
-/// with a warning. With a range, use [`Snapshot::ir_coverage_at`], which
+/// with a warning. With a range, use [`Query::ir_coverage_at`], which
 /// adds per-range `decoded`/`lifted`/`unlifted` counts from actual lifts.
 #[must_use]
 pub fn ir_coverage(arch: crate::disasm::Arch) -> serde_json::Value {

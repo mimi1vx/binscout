@@ -1009,7 +1009,7 @@ fn load(
         binscout::LoaderOpened::Cached(p) => {
             // Cache hit: the open replayed the stored snapshot, so there is
             // nothing to save.
-            Ok(serde_json::to_value(p.project_info()).expect("project_info serializes"))
+            Ok(serde_json::to_value(p.query().project_info()).expect("project_info serializes"))
         }
         binscout::LoaderOpened::Fresh(p) => {
             // Stale or missing snapshot: same skip as before, so repeat
@@ -1018,7 +1018,7 @@ fn load(
             if !p.snapshot_fresh() {
                 p.save()?;
             }
-            Ok(serde_json::to_value(p.project_info()).expect("project_info serializes"))
+            Ok(serde_json::to_value(p.query().project_info()).expect("project_info serializes"))
         }
     }
 }
@@ -1061,7 +1061,7 @@ fn functions(
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug)?;
     Ok(
-        serde_json::to_value(p.functions_envelope(filter, offset, limit))
+        serde_json::to_value(p.query().functions_envelope(filter, offset, limit))
             .expect("functions envelope serializes"),
     )
 }
@@ -1075,7 +1075,7 @@ fn func(
     addr: &str,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug)?;
-    let meta = p.func_meta(binscout::parse_addr(addr)?)?;
+    let meta = p.query().func_meta(binscout::parse_addr(addr)?)?;
     Ok(serde_json::to_value(meta).expect("func_meta serializes"))
 }
 
@@ -1094,7 +1094,9 @@ fn blocks(
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug)?;
-    let page = p.func_blocks_page(binscout::parse_addr(addr)?, offset, limit)?;
+    let page = p
+        .query()
+        .func_blocks_page(binscout::parse_addr(addr)?, offset, limit)?;
     Ok(serde_json::to_value(page).expect("blocks page serializes"))
 }
 
@@ -1114,7 +1116,7 @@ fn block_insns(
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug)?;
-    let page = p.func_block_insns_page(
+    let page = p.query().func_block_insns_page(
         binscout::parse_addr(addr)?,
         binscout::parse_addr(block)?,
         offset,
@@ -1141,7 +1143,7 @@ fn diagnostics(
     let p = open(binary, db, raw, fat_arch, debug)?;
     let kind = kind.map(binscout::parse_diagnostic_kind).transpose()?;
     let func = opt_addr(func)?;
-    let page = p.query_diagnostics(kind, func, offset, limit)?;
+    let page = p.query().diagnostics(kind, func, offset, limit)?;
     Ok(serde_json::to_value(page).expect("diagnostics page serializes"))
 }
 
@@ -1156,7 +1158,7 @@ fn disasm(
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug)?;
     let addr = binscout::parse_addr(addr)?;
-    Ok(serde_json::to_value(p.disasm_at(addr, len)?).expect("partial disasm serializes"))
+    Ok(serde_json::to_value(p.query().disasm_at(addr, len)?).expect("partial disasm serializes"))
 }
 
 #[allow(
@@ -1179,17 +1181,12 @@ fn bytes(
     let as_type = as_type.map(binscout::parse_addr).transpose()?;
     let as_ = binscout::parse_bytes_as(as_view)?;
     let endian = binscout::parse_bytes_endian(endian)?;
-    match open_loader(binary, db, raw, fat_arch, debug)? {
-        binscout::LoaderOpened::Cached(p) => match as_type {
-            Some(hint) => p.bytes_view_as_type(addr, len, as_, endian, hint),
-            None => Ok(serde_json::to_value(p.bytes_view(addr, len, as_, endian)?)
-                .expect("bytes view serializes")),
-        },
-        binscout::LoaderOpened::Fresh(p) => match as_type {
-            Some(hint) => p.bytes_view_as_type(addr, len, as_, endian, hint),
-            None => Ok(serde_json::to_value(p.bytes_view(addr, len, as_, endian)?)
-                .expect("bytes view serializes")),
-        },
+    let opened = open_loader(binary, db, raw, fat_arch, debug)?;
+    let q = opened.query();
+    match as_type {
+        Some(hint) => q.bytes_view_as_type(addr, len, as_, endian, hint),
+        None => Ok(serde_json::to_value(q.bytes_view(addr, len, as_, endian)?)
+            .expect("bytes view serializes")),
     }
 }
 
@@ -1217,7 +1214,7 @@ fn type_hint(
     if let Some(json) = json {
         p.set_type_hint_json(addr, json)?;
     }
-    let hint = p.type_hint_at(addr)?;
+    let hint = p.query().type_hint_at(addr)?;
     let (addr_json, addr_hex) = binscout::addr_pair(addr);
     Ok(serde_json::json!({
         "addr": addr_json,
@@ -1235,7 +1232,7 @@ fn cfg(
     addr: &str,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug)?;
-    p.cfg_of(binscout::parse_addr(addr)?)
+    p.query().cfg_of(binscout::parse_addr(addr)?)
 }
 
 fn structure(
@@ -1247,7 +1244,7 @@ fn structure(
     addr: &str,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug)?;
-    p.structure_of(binscout::parse_addr(addr)?)
+    p.query().structure_of(binscout::parse_addr(addr)?)
 }
 
 fn pseudo(
@@ -1259,7 +1256,7 @@ fn pseudo(
     addr: &str,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug)?;
-    p.pseudo_of(binscout::parse_addr(addr)?)
+    p.query().pseudo_of(binscout::parse_addr(addr)?)
 }
 
 #[allow(
@@ -1278,7 +1275,9 @@ fn callees(
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug)?;
-    let page = p.callees_page(binscout::parse_addr(addr)?, depth, offset, limit)?;
+    let page = p
+        .query()
+        .callees_page(binscout::parse_addr(addr)?, depth, offset, limit)?;
     Ok(serde_json::to_value(page).expect("callees page serializes"))
 }
 
@@ -1298,7 +1297,9 @@ fn callers(
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug)?;
-    let page = p.callers_page(binscout::parse_addr(addr)?, depth, offset, limit)?;
+    let page = p
+        .query()
+        .callers_page(binscout::parse_addr(addr)?, depth, offset, limit)?;
     Ok(serde_json::to_value(page).expect("callers page serializes"))
 }
 
@@ -1318,7 +1319,9 @@ fn slice(
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug)?;
-    let page = p.slice_page(binscout::parse_addr(addr)?, depth, offset, limit)?;
+    let page = p
+        .query()
+        .slice_page(binscout::parse_addr(addr)?, depth, offset, limit)?;
     Ok(serde_json::to_value(page).expect("slice page serializes"))
 }
 
@@ -1342,7 +1345,7 @@ fn xrefs(
     let kind = kind.map(binscout::parse_xref_kind).transpose()?;
     let (to, from) = (opt_addr(to)?, opt_addr(from)?);
     Ok(
-        serde_json::to_value(p.xref_rows_envelope(to, from, kind, offset, limit))
+        serde_json::to_value(p.query().xref_rows_envelope(to, from, kind, offset, limit))
             .expect("xrefs page serializes"),
     )
 }
@@ -1379,8 +1382,8 @@ fn strings_from_loader(
 ) -> binscout::error::Result<serde_json::Value> {
     let filter = filter.clone().into();
     let page = match decode {
-        Some(spec) => p.query_strings_decoded_envelope(&filter, spec)?,
-        None => p.query_strings_envelope(&filter)?,
+        Some(spec) => p.query().strings_decoded_envelope(&filter, spec)?,
+        None => p.query().strings_envelope(&filter)?,
     };
     Ok(serde_json::to_value(page).expect("strings envelope serializes"))
 }
@@ -1393,8 +1396,10 @@ fn strings_from_project(
 ) -> binscout::error::Result<serde_json::Value> {
     let filter = filter.clone().into();
     let page = match decode {
-        Some(spec) => p.query_strings_decoded_rows_envelope(&filter, spec, with_xrefs)?,
-        None => p.query_strings_rows_envelope(&filter, with_xrefs)?,
+        Some(spec) => p
+            .query()
+            .strings_decoded_rows_envelope(&filter, spec, with_xrefs)?,
+        None => p.query().strings_rows_envelope(&filter, with_xrefs)?,
     };
     Ok(serde_json::to_value(page).expect("strings envelope serializes"))
 }
@@ -1406,10 +1411,9 @@ fn symbols(
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
 ) -> binscout::error::Result<serde_json::Value> {
-    Ok(match open_loader(binary, db, raw, fat_arch, debug)? {
-        binscout::LoaderOpened::Cached(p) => p.symbols_json(),
-        binscout::LoaderOpened::Fresh(p) => p.symbols_json(),
-    })
+    Ok(open_loader(binary, db, raw, fat_arch, debug)?
+        .query()
+        .symbols_json())
 }
 
 #[allow(
@@ -1426,7 +1430,9 @@ fn stack_strings(
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
     Ok(serde_json::to_value(
-        open(binary, db, raw, fat_arch, debug)?.stack_strings_page(offset, limit),
+        open(binary, db, raw, fat_arch, debug)?
+            .query()
+            .stack_strings_page(offset, limit),
     )
     .expect("stack strings serialize"))
 }
@@ -1438,10 +1444,9 @@ fn sections(
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
 ) -> binscout::error::Result<serde_json::Value> {
-    Ok(match open_loader(binary, db, raw, fat_arch, debug)? {
-        binscout::LoaderOpened::Cached(p) => p.sections_json(),
-        binscout::LoaderOpened::Fresh(p) => p.sections_json(),
-    })
+    Ok(open_loader(binary, db, raw, fat_arch, debug)?
+        .query()
+        .sections_json())
 }
 
 #[allow(
@@ -1458,7 +1463,7 @@ fn ir(
     len: usize,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug)?;
-    p.ir_at(binscout::parse_addr(addr)?, len)
+    p.query().ir_at(binscout::parse_addr(addr)?, len)
 }
 
 #[allow(
@@ -1479,6 +1484,7 @@ fn ir_coverage(
     match (binary, addr, len) {
         (None, None, None) => Ok(binscout::ir_coverage(arch)),
         (Some(binary), Some(addr), Some(len)) => open(binary, db, raw, fat_arch, debug)?
+            .query()
             .ir_coverage_at(arch, binscout::parse_addr(addr)?, len),
         _ => Err(binscout::error::Error::Invalid(
             "ir-coverage range needs BINARY ADDR LEN together".to_string(),
@@ -1493,10 +1499,9 @@ fn stats(
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
 ) -> binscout::error::Result<serde_json::Value> {
-    match open_loader(binary, db, raw, fat_arch, debug)? {
-        binscout::LoaderOpened::Cached(p) => p.stats_json(),
-        binscout::LoaderOpened::Fresh(p) => p.stats_json(),
-    }
+    open_loader(binary, db, raw, fat_arch, debug)?
+        .query()
+        .stats_json()
 }
 
 fn headers(
@@ -1506,10 +1511,9 @@ fn headers(
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
 ) -> binscout::error::Result<serde_json::Value> {
-    match open_loader(binary, db, raw, fat_arch, debug)? {
-        binscout::LoaderOpened::Cached(p) => p.headers_json(),
-        binscout::LoaderOpened::Fresh(p) => p.headers_json(),
-    }
+    open_loader(binary, db, raw, fat_arch, debug)?
+        .query()
+        .headers_json()
 }
 
 #[allow(
@@ -1532,7 +1536,9 @@ fn flirt_hints(
         .transpose()?
         .unwrap_or_default();
     let p = open(binary, db, raw, fat_arch, debug)?;
-    let page = p.query_flirt_hints_with(opt_addr(addr)?, offset, limit, &extra)?;
+    let page = p
+        .query()
+        .flirt_hints_with(opt_addr(addr)?, offset, limit, &extra)?;
     Ok(serde_json::to_value(page).expect("flirt hints page serializes"))
 }
 
@@ -1544,7 +1550,8 @@ fn sig_gen(
     debug: &binscout::DebugOptions,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug)?;
-    Ok(serde_json::to_value(p.generate_signatures()).expect("signature document serializes"))
+    Ok(serde_json::to_value(p.query().generate_signatures())
+        .expect("signature document serializes"))
 }
 
 #[allow(
@@ -1561,7 +1568,7 @@ fn go_funcs(
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug)?;
-    Ok(serde_json::to_value(p.go_funcs_page(offset, limit)?).expect("go funcs serialize"))
+    Ok(serde_json::to_value(p.query().go_funcs_page(offset, limit)?).expect("go funcs serialize"))
 }
 
 #[allow(
@@ -1581,7 +1588,7 @@ fn annotate(
     let mut p = open(binary, db, raw, fat_arch, debug)?;
     let addr = binscout::parse_addr(addr)?;
     p.annotate(addr, rename, comment)?;
-    Ok(p.annotation_json(addr))
+    Ok(p.query().annotation_json(addr))
 }
 
 fn define_func(
@@ -1597,7 +1604,7 @@ fn define_func(
     let addr = binscout::parse_addr(addr)?;
     let mode = mode.map(binscout::parse_seed_mode).transpose()?;
     p.define_func(addr, mode)?;
-    Ok(p.seed_json(addr))
+    Ok(p.query().seed_json(addr))
 }
 
 fn undefine_func(
@@ -1611,7 +1618,7 @@ fn undefine_func(
     let mut p = open(binary, db, raw, fat_arch, debug)?;
     let addr = binscout::parse_addr(addr)?;
     p.undefine_func(addr)?;
-    Ok(p.seed_json(addr))
+    Ok(p.query().seed_json(addr))
 }
 
 #[allow(
@@ -1639,14 +1646,9 @@ fn search_bytes(
             )),
         })
         .transpose()?;
-    let page = match opened {
-        binscout::LoaderOpened::Cached(p) => {
-            p.search_bytes(pattern, section, range, offset, limit)?
-        }
-        binscout::LoaderOpened::Fresh(p) => {
-            p.search_bytes(pattern, section, range, offset, limit)?
-        }
-    };
+    let page = opened
+        .query()
+        .search_bytes(pattern, section, range, offset, limit)?;
     Ok(serde_json::to_value(page).expect("search_bytes page serializes"))
 }
 
@@ -1666,7 +1668,7 @@ fn crypto_scan(
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug)?;
-    let page = p.crypto_scan(name, section, offset, limit)?;
+    let page = p.query().crypto_scan(name, section, offset, limit)?;
     Ok(serde_json::to_value(page).expect("crypto_scan page serializes"))
 }
 
@@ -1687,7 +1689,7 @@ fn scan_yara(
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug)?;
-    let page = p.scan_yara(rules, rule, section, offset, limit)?;
+    let page = p.query().scan_yara(rules, rule, section, offset, limit)?;
     Ok(serde_json::to_value(page).expect("scan_yara page serializes"))
 }
 
@@ -1698,10 +1700,9 @@ fn annotations_export(
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
 ) -> binscout::error::Result<serde_json::Value> {
-    let doc = match open_loader(binary, db, raw, fat_arch, debug)? {
-        binscout::LoaderOpened::Cached(p) => p.export_annotations()?,
-        binscout::LoaderOpened::Fresh(p) => p.export_annotations()?,
-    };
+    let doc = open_loader(binary, db, raw, fat_arch, debug)?
+        .query()
+        .export_annotations()?;
     serde_json::from_str(&doc)
         .map_err(|e| binscout::error::Error::Storage(format!("encode annotation document: {e}")))
 }
@@ -1842,14 +1843,16 @@ fn patch(
             ));
         }
     };
-    let preview = p.patch_preview(binscout::parse_addr(addr)?, &input)?;
+    let preview = p
+        .query()
+        .patch_preview(binscout::parse_addr(addr)?, &input)?;
     let mut value = serde_json::to_value(&preview).expect("patch preview serializes");
     if let Some(out) = out {
         let fmt = match format {
             Some(name) => binscout::patch::parse_patch_format(name)?,
             None => binscout::patch::PatchFileFormat::Json,
         };
-        let summary = p.write_patch_file(&preview, out, fmt)?;
+        let summary = p.query().write_patch_file(&preview, out, fmt)?;
         for (key, val) in summary.as_object().expect("summary is an object") {
             value[key] = val.clone();
         }

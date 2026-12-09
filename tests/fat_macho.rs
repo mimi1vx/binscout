@@ -315,7 +315,7 @@ fn fat_slice_alias_shares_annotations() {
         Some("slice_main"),
         "alias spelling must share annotations with the canonical one"
     );
-    assert_eq!(again.project_info().mode, "fat");
+    assert_eq!(again.query().project_info().mode, "fat");
     common::cleanup(&dir);
 }
 
@@ -485,7 +485,7 @@ fn fat_open_mapped_threads_selection_end_to_end() {
         &binscout::DebugOptions::default(),
     )
     .expect("x86_64 slice must open");
-    let info = x86.project_info();
+    let info = x86.query().project_info();
     assert_eq!(info.mode, "fat");
     assert_eq!(info.arch, "x86_64");
     assert_eq!(info.format, "macho");
@@ -499,7 +499,7 @@ fn fat_open_mapped_threads_selection_end_to_end() {
         &binscout::DebugOptions::default(),
     )
     .expect("arm64 slice must open");
-    let info = arm.project_info();
+    let info = arm.query().project_info();
     assert_eq!(info.mode, "fat");
     assert_eq!(info.arch, "aarch64");
 
@@ -513,7 +513,7 @@ fn fat_open_mapped_threads_selection_end_to_end() {
         &binscout::DebugOptions::default(),
     )
     .expect("same slice must reopen");
-    assert_eq!(again.project_info().mode, "fat");
+    assert_eq!(again.query().project_info().mode, "fat");
     assert_eq!(again.binary().arch, Arch::Aarch64);
 
     // Explicit raw and fat selections are exclusive.
@@ -539,8 +539,8 @@ fn fat_open_mapped_threads_selection_end_to_end() {
     // `Project::open_fat` agrees with `open_mapped`.
     let db = common::temp_db(&dir, "direct");
     let direct = binscout::Project::open_fat(&bin, &db, "x86_64").expect("open_fat");
-    assert_eq!(direct.project_info().arch, "x86_64");
-    assert_eq!(direct.project_info().mode, "fat");
+    assert_eq!(direct.query().project_info().arch, "x86_64");
+    assert_eq!(direct.query().project_info().mode, "fat");
     common::cleanup(&dir);
 }
 

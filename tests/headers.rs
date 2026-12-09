@@ -14,7 +14,7 @@ use common::{binscout_bin, cleanup, open_test_project, tmpdir, write_bin, write_
 
 fn headers_of(bin: &std::path::Path, db: &std::path::Path) -> Value {
     let proj = binscout::Project::open_with_db(bin, db).expect("fixture must open");
-    serde_json::to_value(proj.headers_json().expect("headers")).expect("json")
+    serde_json::to_value(proj.query().headers_json().expect("headers")).expect("json")
 }
 
 fn put16(v: &mut [u8], off: usize, x: u16) {
@@ -438,7 +438,7 @@ fn headers_read_never_creates_sidecar() {
     let bin = write_fixture(&dir, "pe32-basic.exe");
     let db = common::temp_db(&dir, "basic");
     let proj = binscout::Project::open_with_db(&bin, &db).expect("open");
-    proj.headers_json().expect("headers");
+    proj.query().headers_json().expect("headers");
     assert!(!db.exists(), "reads never create the sidecar");
     cleanup(&dir);
 }
@@ -474,7 +474,7 @@ fn cli_headers_prints_one_json_value() {
 fn open_test_project_helper_opens_headers() {
     let dir = tmpdir("headers-helper");
     let proj = open_test_project(&dir, "le-minimal.exe");
-    let v = proj.headers_json().expect("headers");
+    let v = proj.query().headers_json().expect("headers");
     assert_eq!(v["format"], "le");
     assert!(v["pe"].is_null() && v["elf"].is_null() && v["macho"].is_null());
     cleanup(&dir);

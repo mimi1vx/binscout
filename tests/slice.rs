@@ -121,6 +121,7 @@ fn slice_traces_pe_string_refs_to_loader_entry() {
     let push_b = BASIC_ENTRY_VA + 8;
 
     let page = p
+        .query()
         .slice_page(BASIC_STRING_VA, 1, 0, 50)
         .expect("depth-1 page");
     assert_eq!(page.protocol, 1);
@@ -138,7 +139,10 @@ fn slice_traces_pe_string_refs_to_loader_entry() {
 
     // Depth 2 pulls the mov before the first push; depth 3 reaches the
     // loader entry itself through the frame setup.
-    let page = p.slice_page(BASIC_STRING_VA, 5, 0, 50).expect("full slice");
+    let page = p
+        .query()
+        .slice_page(BASIC_STRING_VA, 5, 0, 50)
+        .expect("full slice");
     assert_eq!(page.total, 4);
     assert_eq!(
         page.items
@@ -166,18 +170,20 @@ fn slice_traces_pe_string_refs_to_loader_entry() {
     // Depth zero is an empty page; over-cap depth is Invalid; an
     // unmapped root is NotFound.
     let empty = p
+        .query()
         .slice_page(BASIC_STRING_VA, 0, 0, 50)
         .expect("depth-0 page");
     assert_eq!(empty.total, 0);
     assert!(empty.items.is_empty());
     let err = p
+        .query()
         .slice_page(BASIC_STRING_VA, MAX_SLICE_DEPTH + 1, 0, 10)
         .unwrap_err();
     assert!(
         matches!(err, binscout::error::Error::Invalid(_)),
         "got {err:?}"
     );
-    let err = p.slice_page(0xdead, 5, 0, 10).unwrap_err();
+    let err = p.query().slice_page(0xdead, 5, 0, 10).unwrap_err();
     assert!(
         matches!(err, binscout::error::Error::NotFound(_)),
         "got {err:?}"
@@ -205,16 +211,19 @@ fn slice_pages_keep_exact_total_and_read_only() {
     )
     .expect("two-func opens");
 
-    let first = p.slice_page(0x1010, 5, 0, 2).expect("first page");
+    let first = p.query().slice_page(0x1010, 5, 0, 2).expect("first page");
     assert_eq!(first.total, 3);
     assert_eq!(first.items.len(), 2);
     assert_eq!(first.next_offset, Some(2));
-    let second = p.slice_page(0x1010, 5, 2, 2).expect("second page");
+    let second = p.query().slice_page(0x1010, 5, 2, 2).expect("second page");
     assert_eq!(second.total, 3);
     assert_eq!(second.items.len(), 1);
     assert_eq!(second.next_offset, None);
     // Over-cap limits clip to the 1024-row cap.
-    let clipped = p.slice_page(0x1010, 5, 0, 5000).expect("clipped page");
+    let clipped = p
+        .query()
+        .slice_page(0x1010, 5, 0, 5000)
+        .expect("clipped page");
     assert_eq!(clipped.limit, 1024);
     assert!(!db.exists(), "reads never create the sidecar");
     cleanup(&dir);

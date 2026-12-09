@@ -1165,7 +1165,7 @@ fn unrelated_binary_drops_annotations_with_warning() {
         warning.contains("dropped 1"),
         "warning must count dropped rows, got {warning:?}"
     );
-    let stats = q.stats_json().expect("stats");
+    let stats = q.query().stats_json().expect("stats");
     assert_eq!(stats["annotations_dropped"], 1);
     assert!(stats["stale_warning"].is_string(), "stats must warn");
 

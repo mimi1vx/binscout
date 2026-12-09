@@ -59,7 +59,7 @@ fn round_trip_export_import_reopen() {
         p.set_comment(unmapped, "far away").expect("comment");
         p
     };
-    let doc = p.export_annotations().expect("export");
+    let doc = p.query().export_annotations().expect("export");
     assert!(doc.len() < MAX_TRANSFER_BYTES);
     let v = doc_value(&doc);
     assert_eq!(v["revision"], 1);
@@ -117,13 +117,13 @@ fn export_is_read_only() {
     let (bin, db) = basic_pair(&dir, "a");
 
     let p = Project::open_with_db(&bin, &db).expect("open");
-    let _ = p.export_annotations().expect("export");
+    let _ = p.query().export_annotations().expect("export");
     assert!(!db.exists(), "export must not create a sidecar");
     drop(p);
 
     let p = bootstrap_annotated(&bin, &db);
     let before = std::fs::read(&db).expect("sidecar");
-    let _ = p.export_annotations().expect("export");
+    let _ = p.query().export_annotations().expect("export");
     assert_eq!(std::fs::read(&db).expect("sidecar"), before);
     common::cleanup(&dir);
 }
@@ -133,7 +133,7 @@ fn empty_export_import_is_noop() {
     let dir = common::tmpdir("xfer-empty");
     let (bin, db) = basic_pair(&dir, "a");
     let p = Project::open_with_db(&bin, &db).expect("open");
-    let doc = p.export_annotations().expect("export");
+    let doc = p.query().export_annotations().expect("export");
     assert_eq!(
         doc_value(&doc)["annotations"]
             .as_array()
@@ -156,7 +156,7 @@ fn identity_mismatch_leaves_everything() {
     let dir = common::tmpdir("xfer-identity");
     let (bin, db) = basic_pair(&dir, "a");
     let mut p = bootstrap_annotated(&bin, &db);
-    let doc = p.export_annotations().expect("export");
+    let doc = p.query().export_annotations().expect("export");
     let before = state_of(&p, &db);
 
     let mut bad_sha = doc_value(&doc);
@@ -196,7 +196,7 @@ fn mapping_mismatch_rejected_without_sidecar() {
     let dir = common::tmpdir("xfer-mapping");
     let (bin, db) = basic_pair(&dir, "a");
     let p = bootstrap_annotated(&bin, &db);
-    let doc = p.export_annotations().expect("export");
+    let doc = p.query().export_annotations().expect("export");
     drop(p);
 
     let db_raw = common::temp_db(&dir, "raw");
@@ -228,7 +228,7 @@ fn duplicate_addresses_rejected() {
     let mut p = bootstrap_annotated(&bin, &db);
     let before = state_of(&p, &db);
 
-    let mut v = doc_value(&p.export_annotations().expect("export"));
+    let mut v = doc_value(&p.query().export_annotations().expect("export"));
     let first = v["annotations"].as_array().expect("rows")[0].clone();
     v["annotations"].as_array_mut().expect("rows").push(first);
     let err = p.import_annotations(&v.to_string(), false).unwrap_err();
@@ -244,7 +244,7 @@ fn unsupported_revision_rejected() {
     let mut p = bootstrap_annotated(&bin, &db);
     let before = state_of(&p, &db);
 
-    let mut v = doc_value(&p.export_annotations().expect("export"));
+    let mut v = doc_value(&p.query().export_annotations().expect("export"));
     v["revision"] = 999.into();
     let err = p.import_annotations(&v.to_string(), false).unwrap_err();
     assert!(matches!(err, Error::Invalid(_)), "got {err:?}");
@@ -283,7 +283,7 @@ fn oversized_fields_rejected() {
     let before = state_of(&p, &db);
     let big = "y".repeat(db::MAX_ANNOTATION_BYTES + 1);
 
-    let mut v = doc_value(&p.export_annotations().expect("export"));
+    let mut v = doc_value(&p.query().export_annotations().expect("export"));
     v["annotations"]
         .as_array_mut()
         .expect("rows")
@@ -291,7 +291,7 @@ fn oversized_fields_rejected() {
     let err = p.import_annotations(&v.to_string(), false).unwrap_err();
     assert!(matches!(err, Error::Limit(_)), "got {err:?}");
 
-    let mut v = doc_value(&p.export_annotations().expect("export"));
+    let mut v = doc_value(&p.query().export_annotations().expect("export"));
     for row in v["annotations"].as_array_mut().expect("rows") {
         if row["addr"].as_u64() == Some(entry_va()) {
             row["rename"] = big.clone().into();
@@ -311,7 +311,7 @@ fn unknown_rename_rejected() {
     let mut p = bootstrap_annotated(&bin, &db);
     let before = state_of(&p, &db);
 
-    let mut v = doc_value(&p.export_annotations().expect("export"));
+    let mut v = doc_value(&p.query().export_annotations().expect("export"));
     v["annotations"]
         .as_array_mut()
         .expect("rows")
@@ -338,7 +338,7 @@ fn final_row_failure_leaves_db_and_memory_unchanged() {
     let before = state_of(&p, &db);
 
     // Two valid new comments plus a failing last row: nothing may stick.
-    let mut v = doc_value(&p.export_annotations().expect("export"));
+    let mut v = doc_value(&p.query().export_annotations().expect("export"));
     let rows = v["annotations"].as_array_mut().expect("rows");
     rows.push(serde_json::json!({"addr": 0x1111u64, "comment": "first"}));
     rows.push(serde_json::json!({"addr": 0x2222u64, "comment": "second"}));
@@ -359,7 +359,7 @@ fn reimport_is_idempotent_and_write_free() {
     let dir = common::tmpdir("xfer-idem");
     let (bin, db) = basic_pair(&dir, "a");
     let p = bootstrap_annotated(&bin, &db);
-    let doc = p.export_annotations().expect("export");
+    let doc = p.query().export_annotations().expect("export");
     drop(p);
 
     let db2 = common::temp_db(&dir, "b");
@@ -387,7 +387,7 @@ fn default_conflict_fails_overwrite_applies() {
     let before = state_of(&p, &db);
 
     // Differing rename under default: conflict, nothing changes.
-    let mut v = doc_value(&p.export_annotations().expect("export"));
+    let mut v = doc_value(&p.query().export_annotations().expect("export"));
     for row in v["annotations"].as_array_mut().expect("rows") {
         if row["addr"].as_u64() == Some(entry_va()) {
             row["rename"] = "other_name".into();
@@ -413,7 +413,7 @@ fn default_conflict_fails_overwrite_applies() {
     );
 
     // Equal values stay idempotent under default.
-    let doc = p.export_annotations().expect("export");
+    let doc = p.query().export_annotations().expect("export");
     let summary = p.import_annotations(&doc, false).expect("reimport");
     assert_eq!(summary.changed, 0);
     common::cleanup(&dir);
@@ -430,7 +430,7 @@ fn overwrite_replaces_supplied_fields_only() {
 
     // Default fill: a comment where none exists fills freely.
     let mut p = Project::open_with_db(&bin, &db).expect("reopen");
-    let doc = p.export_annotations().expect("export");
+    let doc = p.query().export_annotations().expect("export");
     let mut v = doc_value(&doc);
     let rows = v["annotations"].as_array_mut().expect("rows");
     rows.push(serde_json::json!({"addr": string_va(), "comment": "fresh note"}));
@@ -443,7 +443,7 @@ fn overwrite_replaces_supplied_fields_only() {
     );
 
     // But a differing supplied comment under default conflicts.
-    let mut v = doc_value(&p.export_annotations().expect("export"));
+    let mut v = doc_value(&p.query().export_annotations().expect("export"));
     let rows = v["annotations"].as_array_mut().expect("rows");
     rows.retain(|r| r["addr"].as_u64() != Some(entry_va()));
     rows.push(serde_json::json!({"addr": entry_va(), "comment": "other"}));
@@ -451,7 +451,7 @@ fn overwrite_replaces_supplied_fields_only() {
     assert!(err.to_string().contains("conflict"), "unexpected: {err:?}");
 
     // Overwrite with only rename supplied: existing comment survives.
-    let mut v = doc_value(&p.export_annotations().expect("export"));
+    let mut v = doc_value(&p.query().export_annotations().expect("export"));
     let rows = v["annotations"].as_array_mut().expect("rows");
     rows.retain(|r| r["addr"].as_u64() != Some(entry_va()));
     rows.push(serde_json::json!({"addr": entry_va(), "rename": "changed"}));
@@ -476,7 +476,7 @@ fn empty_string_clears_supplied_field() {
     p.set_comment(entry_va(), "clear me").expect("comment");
 
     // Clear only the comment: rename survives, row stays alive.
-    let mut v = doc_value(&p.export_annotations().expect("export"));
+    let mut v = doc_value(&p.query().export_annotations().expect("export"));
     let rows = v["annotations"].as_array_mut().expect("rows");
     rows.retain(|r| r["addr"].as_u64() != Some(entry_va()));
     rows.push(serde_json::json!({"addr": entry_va(), "comment": ""}));
@@ -490,7 +490,7 @@ fn empty_string_clears_supplied_field() {
     );
 
     // Clear the rename too: the row vanishes.
-    let mut v = doc_value(&p.export_annotations().expect("export"));
+    let mut v = doc_value(&p.query().export_annotations().expect("export"));
     let rows = v["annotations"].as_array_mut().expect("rows");
     rows.retain(|r| r["addr"].as_u64() != Some(entry_va()));
     rows.push(serde_json::json!({"addr": entry_va(), "rename": ""}));
@@ -513,7 +513,7 @@ fn row_cap_enforced_before_any_write() {
     let mut p = bootstrap_annotated(&bin, &db);
     let before = state_of(&p, &db);
 
-    let mut v = doc_value(&p.export_annotations().expect("export"));
+    let mut v = doc_value(&p.query().export_annotations().expect("export"));
     let rows = v["annotations"].as_array_mut().expect("rows");
     for i in 0..(db::MAX_SNAPSHOT_ANNOTATIONS + 1) {
         rows.push(serde_json::json!({"addr": 0x10000u64 + i as u64, "comment": "c"}));
@@ -542,7 +542,7 @@ fn oversized_export_fails_explicitly() {
             },
         );
     }
-    let info = p.project_info();
+    let info = p.query().project_info();
     let meta = db::BinaryMeta {
         version: db::SCHEMA_VERSION,
         binary_path: p.path().display().to_string(),
@@ -569,8 +569,8 @@ fn oversized_export_fails_explicitly() {
     drop(p);
 
     let q = Project::open_with_db(&bin, &db).expect("reopen");
-    assert_eq!(q.project_info().annotations, 2150);
-    let err = q.export_annotations().unwrap_err();
+    assert_eq!(q.query().project_info().annotations, 2150);
+    let err = q.query().export_annotations().unwrap_err();
     assert!(matches!(err, Error::Limit(_)), "got {err:?}");
     assert!(err.to_string().contains("import cap"), "got {err:?}");
     common::cleanup(&dir);

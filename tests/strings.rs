@@ -40,7 +40,7 @@ fn values(rows: &[binscout::loader::strings::StringHit]) -> Vec<&str> {
 fn default_page_shows_data_strings_without_executable_noise() {
     let dir = tmpdir("strings-default");
     let p = open_test_project(&dir, builders::BASIC_NAME);
-    let rows = p.query_strings(&filter()).expect("default query works");
+    let rows = p.query().strings(&filter()).expect("default query works");
     let got = values(&rows);
     assert!(
         got.contains(&builders::BASIC_STRING),
@@ -65,7 +65,7 @@ fn default_page_shows_data_strings_without_executable_noise() {
 fn marker_is_tagged_rdata_and_not_executable() {
     let dir = tmpdir("strings-tag");
     let p = open_test_project(&dir, builders::BASIC_NAME);
-    let rows = p.query_strings(&filter()).expect("default query works");
+    let rows = p.query().strings(&filter()).expect("default query works");
     let marker = rows
         .iter()
         .find(|h| h.value == builders::BASIC_STRING)
@@ -85,7 +85,8 @@ fn pattern_save_with_min_len_finds_marker() {
     let dir = tmpdir("strings-pattern");
     let p = open_test_project(&dir, builders::BASIC_NAME);
     let rows = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             pattern: Some("SAVE".to_string()),
             min_len: Some(6),
             ..filter()
@@ -101,14 +102,16 @@ fn min_len_counts_characters() {
     let p = open_test_project(&dir, builders::BASIC_NAME);
     let n = builders::BASIC_STRING.chars().count();
     let at = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             min_len: Some(n),
             ..filter()
         })
         .expect("threshold query works");
     assert!(values(&at).contains(&builders::BASIC_STRING));
     let over = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             min_len: Some(n + 1),
             ..filter()
         })
@@ -122,7 +125,8 @@ fn section_filter_selects_exact_section() {
     let dir = tmpdir("strings-section");
     let p = open_test_project(&dir, builders::BASIC_NAME);
     let rdata = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             section: Some(".rdata".to_string()),
             ..filter()
         })
@@ -131,7 +135,8 @@ fn section_filter_selects_exact_section() {
     assert!(rdata.iter().all(|h| h.section.as_deref() == Some(".rdata")));
 
     let text = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             section: Some(".text".to_string()),
             ..filter()
         })
@@ -139,7 +144,8 @@ fn section_filter_selects_exact_section() {
     assert!(text.is_empty(), "basic .text holds no runs: {text:?}");
 
     let missing = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             section: Some(".nope".to_string()),
             ..filter()
         })
@@ -152,12 +158,13 @@ fn section_filter_selects_exact_section() {
 fn garbage_default_page_is_empty_but_searchable() {
     let dir = tmpdir("strings-garbage");
     let p = open_test_project(&dir, builders::GARBAGE_NAME);
-    let def = p.query_strings(&filter()).expect("default query works");
+    let def = p.query().strings(&filter()).expect("default query works");
     assert!(def.is_empty(), "byte-noise must hide by default: {def:?}");
 
     // A threshold alone does not opt back into executable memory.
     let gated = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             min_len: Some(1),
             ..filter()
         })
@@ -165,7 +172,8 @@ fn garbage_default_page_is_empty_but_searchable() {
     assert!(gated.is_empty());
 
     let code = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             include_code: true,
             ..filter()
         })
@@ -177,7 +185,8 @@ fn garbage_default_page_is_empty_but_searchable() {
 
     // An explicit pattern searches everything, including code noise.
     let found = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             pattern: Some(builders::GARBAGE_STR1.to_string()),
             ..filter()
         })
@@ -191,7 +200,8 @@ fn regex_prefix_opts_in_and_bad_regex_errors() {
     let dir = tmpdir("strings-regex");
     let p = open_test_project(&dir, builders::BASIC_NAME);
     let rows = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             pattern: Some("regex:SAVE.*invalid".to_string()),
             ..filter()
         })
@@ -199,7 +209,8 @@ fn regex_prefix_opts_in_and_bad_regex_errors() {
     assert_eq!(values(&rows), [builders::BASIC_STRING]);
 
     let err = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             pattern: Some("regex:([".to_string()),
             ..filter()
         })
@@ -215,17 +226,19 @@ fn regex_prefix_opts_in_and_bad_regex_errors() {
 fn paging_applies_after_filtering() {
     let dir = tmpdir("strings-paging");
     let p = open_test_project(&dir, builders::BASIC_NAME);
-    let all = p.query_strings(&filter()).expect("default query works");
+    let all = p.query().strings(&filter()).expect("default query works");
     assert!(all.len() >= 2, "need rows to page: {all:?}");
     let first = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             start: 0,
             limit: 1,
             ..filter()
         })
         .expect("paged query works");
     let second = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             start: 1,
             limit: 1,
             ..filter()
@@ -234,7 +247,8 @@ fn paging_applies_after_filtering() {
     assert_eq!(first, all[..1]);
     assert_eq!(second, all[1..2]);
     let past = p
-        .query_strings(&StringsFilter {
+        .query()
+        .strings(&StringsFilter {
             start: all.len() + 5,
             limit: 5,
             ..filter()
@@ -252,7 +266,7 @@ fn tags_survive_sidecar_round_trip() {
     let p = binscout::Project::open_with_db(&bin, &db).expect("fixture must open");
     p.save().expect("snapshot saves");
     let q = binscout::Project::open_with_db(&bin, &db).expect("snapshot must reopen");
-    let rows = q.query_strings(&filter()).expect("default query works");
+    let rows = q.query().strings(&filter()).expect("default query works");
     let marker = rows
         .iter()
         .find(|h| h.value == builders::BASIC_STRING)

@@ -332,15 +332,15 @@ fn count_xrefs_matches_query_before_paging() {
     let dir = common::tmpdir("x1-count");
     let p = common::open_test_project(&dir, builders::BASIC_NAME);
     let to = Some(builders::BASIC_STRING_VA);
-    assert_eq!(p.count_xrefs(to, None, None), 4);
+    assert_eq!(p.query().count_xrefs(to, None, None), 4);
     assert_eq!(
-        p.count_xrefs(to, None, Some(XrefKind::String)),
+        p.query().count_xrefs(to, None, Some(XrefKind::String)),
         2,
         "two string refs into the marker"
     );
-    let page = p.query_xrefs(to, None, None, 1, 1);
+    let page = p.query().xrefs(to, None, None, 1, 1);
     assert_eq!(page.len(), 1, "paged rows shrink but the total does not");
-    assert_eq!(p.count_xrefs(to, None, None), 4);
+    assert_eq!(p.query().count_xrefs(to, None, None), 4);
     common::cleanup(&dir);
 }
 
@@ -453,8 +453,8 @@ fn backward_jump_below_first_entry_stays_unowned() {
     };
     let p = binscout::Project::open_raw(&bin, &db, opts).expect("raw open");
     assert_eq!(p.analysis().containing_function(0x1000), None);
-    assert!(p.func_detail(0x1000).is_err());
-    let page = p.slice_page(0x1010, 5, 0, 64).expect("slice pages");
+    assert!(p.query().func_detail(0x1000).is_err());
+    let page = p.query().slice_page(0x1010, 5, 0, 64).expect("slice pages");
     let row = page
         .items
         .iter()

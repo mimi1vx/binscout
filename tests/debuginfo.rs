@@ -344,7 +344,7 @@ fn dwarf_seeds_carry_debug_reason_and_names() {
         (0x400020, None),
         (0x400030, Some("delta")),
     ] {
-        let meta = p.func_meta(addr).expect("debug seed must decode");
+        let meta = p.query().func_meta(addr).expect("debug seed must decode");
         assert_eq!(meta.entry, addr);
         assert_eq!(p.function_name(addr).as_deref(), name);
         assert!(
@@ -353,7 +353,7 @@ fn dwarf_seeds_carry_debug_reason_and_names() {
             meta.reasons
         );
     }
-    assert_eq!(p.project_info().debug_funcs, 4);
+    assert_eq!(p.query().project_info().debug_funcs, 4);
     common::cleanup(&dir);
 }
 
@@ -364,7 +364,7 @@ fn debug_file_attaches_names_to_stripped_binary() {
     let ext = common::write_bin(&dir, "full.elf", &dwarf_elf(true));
     let db = common::temp_db(&dir, "stripped");
     let plain = binscout::Project::open_with_db(&stripped, &db).expect("stripped must open");
-    assert_eq!(plain.project_info().debug_funcs, 0);
+    assert_eq!(plain.query().project_info().debug_funcs, 0);
     assert_eq!(plain.function_name(0x400010), None);
     let debug = binscout::DebugOptions {
         pdb: None,
@@ -373,9 +373,9 @@ fn debug_file_attaches_names_to_stripped_binary() {
     let db2 = common::temp_db(&dir, "stripped-debug");
     let p = binscout::Project::open_with_db_and_debug(&stripped, &db2, &debug)
         .expect("external DWARF must attach");
-    assert_eq!(p.project_info().debug_funcs, 4);
+    assert_eq!(p.query().project_info().debug_funcs, 4);
     assert_eq!(p.function_name(0x400010).as_deref(), Some("beta"));
-    let meta = p.func_meta(0x400010).expect("beta must decode");
+    let meta = p.query().func_meta(0x400010).expect("beta must decode");
     assert!(meta.reasons.contains(&DiscoveryReason::Debug));
     common::cleanup(&dir);
 }
@@ -428,8 +428,14 @@ fn pdb_end_to_end_names_and_bounds() {
     };
     let p =
         binscout::Project::open_with_db_and_debug(&exe, &db, &debug).expect("pdb open must work");
-    assert_eq!(p.project_info().debug_funcs, 2, "two pdb rows attach");
-    let rows = p.functions_filtered(&binscout::FunctionFilter::default(), 0, 1024);
+    assert_eq!(
+        p.query().project_info().debug_funcs,
+        2,
+        "two pdb rows attach"
+    );
+    let rows = p
+        .query()
+        .functions_filtered(&binscout::FunctionFilter::default(), 0, 1024);
     let names: Vec<String> = rows
         .iter()
         .filter_map(|f| f["name"].as_str().map(str::to_string))
@@ -445,7 +451,7 @@ fn pdb_end_to_end_names_and_bounds() {
     for f in &rows {
         if f["name"].as_str().is_some_and(|n| n.contains("main")) {
             let entry = f["entry"].as_u64().expect("entry");
-            let meta = p.func_meta(entry).expect("main must decode");
+            let meta = p.query().func_meta(entry).expect("main must decode");
             assert!(meta.reasons.contains(&DiscoveryReason::Debug));
         }
     }

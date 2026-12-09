@@ -243,7 +243,7 @@ fn effects_visible_through_project_ir() {
     let bin = write_bin(&dir, "stack.bin", &[0x50, 0xc3]);
     let db = temp_db(&dir, "stack");
     let p = binscout::Project::open_with_db(&bin, &db).expect("raw fallback opens");
-    let v = p.ir_at(0, 2).expect("ir rows");
+    let v = p.query().ir_at(0, 2).expect("ir rows");
     let rows = v["ir"].as_array().expect("ir array");
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0]["op"], "Store");
