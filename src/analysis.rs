@@ -141,21 +141,26 @@ pub const MAX_NORETURN_ROUNDS: usize = 64;
 const MACHO_STUB_MAX: u64 = 16;
 
 /// What a cross-reference points through.
+///
+/// Discriminants are the sidecar wire codes (append-only: new variants take
+/// `max + 1`, never renumber existing codes). Discriminant order is also the
+/// sort order: derived `Ord` compares discriminants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[repr(u8)]
 pub enum XrefKind {
     /// Branch/call target reference.
-    Code,
+    Code = 0,
     /// Data access reference (PC-relative slot or absolute pointer).
-    Data,
+    Data = 1,
     /// Reference into an extracted string.
-    String,
+    String = 2,
     /// Import call-site reference: an indirect `call`/`jmp` through a PE
     /// IAT or ELF GOT slot, or a direct `call`/`jmp` to a PLT stub or
     /// import thunk. `to` is the import's slot address (see
     /// [`ImportRef::address`](crate::loader::ImportRef::address)); the
     /// `Data` slot row (indirect sites) and the `Code` stub row (direct
     /// sites) are retained alongside, so import rows are purely additive.
-    Import,
+    Import = 3,
     /// Provenance-marked inferred code edge: a resolved single-slot
     /// absolute indirect jump or a resolved guarded table entry
     /// (`site -> target`). Direct edges stay
@@ -164,7 +169,7 @@ pub enum XrefKind {
     /// Wire form is kebab-case (`inferred-code`); the direct kinds keep
     /// their historical CamelCase spelling.
     #[serde(rename = "inferred-code")]
-    InferredCode,
+    InferredCode = 4,
 }
 
 /// One cross-reference: instruction at `from` refers to `to`.
@@ -208,66 +213,71 @@ impl Serialize for Xref {
 /// `prologue`, `pdata`, `tls-callback`, `init-array`, `function-starts`,
 /// `pointer`); pre-provenance rows in the historical CamelCase spelling
 /// still decode via aliases.
+///
+/// Discriminants are the sidecar wire codes (append-only: new variants take
+/// `max + 1`, never renumber existing codes). Discriminant order is also the
+/// sort order: derived `Ord` compares discriminants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[repr(u8)]
 pub enum DiscoveryReason {
     /// Binary entry point (or the fallback first executable byte when no
     /// entry or export seeds analysis).
     #[serde(alias = "Entry")]
-    Entry,
+    Entry = 0,
     /// Export address resolving to executable code.
     #[serde(alias = "Export")]
-    Export,
+    Export = 1,
     /// Symbol-table address (locals included) resolving to executable
     /// code.
     #[serde(alias = "Symbol")]
-    Symbol,
+    Symbol = 2,
     /// Direct call target followed during recursive descent.
     #[serde(alias = "DirectCall")]
-    DirectCall,
+    DirectCall = 3,
     /// Prologue-scan hit outside round-one reached code.
     #[serde(alias = "Prologue")]
-    Prologue,
+    Prologue = 4,
     /// User-defined seed from `define-func`: an agent asserted there is
     /// code at this address (shellcode, firmware vectors, obfuscated
     /// code, missed callbacks).
     #[serde(alias = "User")]
-    User,
+    User = 5,
     /// PE `.pdata` `RUNTIME_FUNCTION` start resolving to executable code.
     ///
     /// Exact starts for every non-leaf function on 64-bit Windows.
     #[serde(alias = "Pdata")]
-    Pdata,
+    Pdata = 6,
     /// PE TLS callback resolving to executable code.
     ///
     /// `IMAGE_TLS_DIRECTORY.AddressOfCallBacks` entry: a common
     /// malware anti-debug entry point.
     #[serde(alias = "TlsCallback")]
-    TlsCallback,
+    TlsCallback = 7,
     /// ELF init/fini address resolving to executable code.
     ///
     /// `.init_array`/`.fini_array`/`.ctors`/`.dtors` entries plus `DT_INIT`,
     /// `DT_FINI`, and `DT_INIT_ARRAY`/`DT_FINI_ARRAY` slots.
     #[serde(alias = "InitArray")]
-    InitArray,
+    InitArray = 8,
     /// Mach-O `LC_FUNCTION_STARTS` address resolving to executable code.
     ///
     /// Exact starts decoded from ULEB deltas off the `__TEXT` base.
     #[serde(alias = "FunctionStarts")]
-    FunctionStarts,
+    FunctionStarts = 9,
     /// Aligned pointer-sized value in non-executable data landing on
     /// decodable executable code (vtables, callback tables).
     ///
     /// Lower confidence than table-derived seeds: opt-in via
     /// [`AnalyzeOptions::pointer_scan`], never on by default.
     #[serde(alias = "Pointer")]
-    Pointer,
+    Pointer = 10,
     /// Debug-info address (DWARF `DW_TAG_subprogram` or PDB public /
     /// procedure row) resolving to executable code.
     ///
     /// Compiler-emitted starts and names; exact like symbol-table seeds.
     #[serde(alias = "Debug")]
-    Debug,
+    Debug = 11,
 }
 
 /// Decode mode of one user-defined function seed (`define-func --mode`).
@@ -371,30 +381,36 @@ impl AnalyzeOptions {
 /// termination, never a [`DiagnosticKind::DecodeFailure`].
 ///
 /// Wire form is kebab-case (`unresolved-indirect-jump`,
-/// `unresolved-indirect-call`, `decode-failure`); rows persisted under
-/// the historical CamelCase spelling still decode via aliases.
+/// `unresolved-indirect-call`, `decode-failure`, `noreturn-cut`); rows
+/// persisted under the historical CamelCase spelling still decode via
+/// aliases.
+///
+/// Discriminants are the sidecar wire codes (append-only: new variants take
+/// `max + 1`, never renumber existing codes). Discriminant order is also the
+/// sort order: derived `Ord` compares discriminants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[repr(u8)]
 pub enum DiagnosticKind {
     /// Branch without a direct target (`Branch`/`CBranch` with no target
     /// from the lift: indirect forms and unsupported `loop`-style
     /// branches). The site stays edgeless.
     #[serde(alias = "UnresolvedIndirectJump")]
-    UnresolvedIndirectJump,
+    UnresolvedIndirectJump = 0,
     /// Call without a direct target. The site stays edgeless.
     #[serde(alias = "UnresolvedIndirectCall")]
-    UnresolvedIndirectCall,
+    UnresolvedIndirectCall = 1,
+    /// Executable bytes at a discovery address that did not decode.
+    /// Only queued discovery addresses are recorded, never every
+    /// undecoded byte in the binary.
+    #[serde(alias = "DecodeFailure")]
+    DecodeFailure = 2,
     /// Call to a target that never returns (a known-noreturn import or a
     /// function with no return-reachable exit). The fall-through edge is
     /// cut: the site keeps its callgraph and import edges, but the next
     /// instruction is not a successor.
     #[serde(alias = "NoreturnCut")]
-    NoreturnCut,
-    /// Executable bytes at a discovery address that did not decode.
-    /// Only queued discovery addresses are recorded, never every
-    /// undecoded byte in the binary.
-    #[serde(alias = "DecodeFailure")]
-    DecodeFailure,
+    NoreturnCut = 3,
 }
 
 /// One analysis diagnostic: an incomplete-analysis site.
