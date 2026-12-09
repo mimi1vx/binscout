@@ -25,27 +25,31 @@ pub const MAX_PATTERN_LEN: usize = 1024;
 pub const REGEX_PREFIX: &str = "regex:";
 
 /// Encoding of an extracted string.
+///
+/// Discriminants are the sidecar wire codes (append-only: new variants take
+/// `max + 1`, never renumber existing codes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(u8)]
 pub enum Encoding {
     /// Single-byte printable runs.
-    Ascii,
+    Ascii = 0,
     /// UTF-16LE runs over the ASCII subset.
-    Utf16Le,
+    Utf16Le = 1,
     /// UTF-16BE runs over the ASCII subset.
-    Utf16Be,
+    Utf16Be = 2,
     /// UTF-8 runs holding at least one non-ASCII character (CJK,
     /// Cyrillic, emoji, ...). Pure-ASCII runs report as [`Encoding::Ascii`]
     /// only, never here.
-    Utf8,
+    Utf8 = 3,
     /// UTF-16LE runs over non-ASCII BMP letters. Disjoint from
     /// [`Encoding::Utf16Le`]: a unit is ASCII-subset or BMP-only, never
     /// both, so the two LE passes partition the buffer and classic runs
     /// never merge into BMP runs or move.
-    Utf16LeBmp,
+    Utf16LeBmp = 4,
     /// Base64-decoded view: the decoded plaintext of a base64 blob
     /// (see [`extract_base64`]). Only produced by the
     /// [`DecodeSpec::Base64`] decoded view, never stored.
-    Base64,
+    Base64 = 5,
 }
 
 /// One extracted string.
