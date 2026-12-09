@@ -12,8 +12,10 @@
 //! disassembler contract (mnemonics are the powerpc crate's `simplified`
 //! names) plus the control-flow mapping.
 
-use binscout::disasm::{Arch, disasm_first, disasm_range, disasm_range_partial};
-use binscout::ir::{control_op, is_mapped, lift};
+use binscout::disasm::{
+    Arch, ControlFlow, control_flow, disasm_first, disasm_range, disasm_range_partial,
+};
+use binscout::ir::{is_mapped, lift};
 
 fn w(word: u32) -> [u8; 4] {
     word.to_be_bytes()
@@ -135,7 +137,7 @@ fn ppc_lifter_maps_control_flow() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].warning, None);
     assert_eq!(
-        control_op(Arch::Ppc32, &insns[0]),
-        Some((binscout::ir::IrOp::Call, Some(0x100)))
+        control_flow(Arch::Ppc32, &insns[0]),
+        Some(ControlFlow::Call(Some(0x100)))
     );
 }

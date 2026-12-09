@@ -11,7 +11,8 @@
 //! edge and flag the function row; wrappers propagate to a bounded
 //! fixpoint (see `plan_noreturn`).
 //!
-//! Control flow reuses the M3 lift ([`lift`](crate::ir::lift)): `Branch`/`CBranch`/`Call`
+//! Control flow reuses the decode-layer classifier
+//! ([`crate::disasm::control_flow`]): `Branch`/`CBranch`/`Call`
 //! carry their direct target, `Return` ends a path, everything else
 //! (including unlifted `Nop`) falls through. Known gaps: indirect jumps and
 //! `loop`-style branches have no target, so those edges are missing rather
@@ -30,9 +31,10 @@ use memchr::{memchr2, memchr3};
 use petgraph::graphmap::DiGraphMap;
 use serde::{Deserialize, Serialize};
 
-use crate::disasm::{Arch, Insn, arm_base_mnem, resolve_const_pair, resolve_movw_pair};
+use crate::disasm::{
+    Arch, ControlFlow, Insn, arm_base_mnem, control_flow, resolve_const_pair, resolve_movw_pair,
+};
 use crate::error::{Error, Result};
-use crate::ir::IrOp;
 use crate::loader::strings::{self, Encoding, StringHit};
 use crate::loader::{ArmHints, BinaryFormat, LoadedBinary, RawOptions, Section, Segment, load_raw};
 use crate::protocol::MAX_ROWS;
@@ -847,8 +849,10 @@ impl Function {
     /// Loops are direct-CFG back edges: one iterative depth-first walk over
     /// ascending block starts (gray means on the DFS stack); an edge to a
     /// gray node closes a cycle, grouped by header with sorted latches.
-    /// Ifs are blocks whose terminator lifts (see [`crate::ir::lift`]) to
-    /// [`IrOp::CBranch`] with exactly two direct-CFG successors. Pure
+    /// Ifs are blocks whose terminator classifies (see
+    /// [`crate::disasm::control_flow`]) as
+    /// [`ControlFlow::CBranch`](crate::disasm::ControlFlow) with exactly two
+    /// direct-CFG successors. Pure
     /// read-only pass over `blocks`/`cfg` plus the control-flow check; inferred
     /// single-slot edges never participate.
     #[must_use]
@@ -903,7 +907,7 @@ impl Function {
             let Some(ctrl) = block_control(arch, block) else {
                 continue;
             };
-            let Some((IrOp::CBranch, target)) = crate::ir::control_op(arch, ctrl) else {
+            let Some(ControlFlow::CBranch(target)) = control_flow(arch, ctrl) else {
                 continue;
             };
             let mut succs = self.successors(*start);
@@ -2207,16 +2211,16 @@ impl Flow {
 }
 
 /// Control-flow effect of one instruction, without lifting (see
-/// [`crate::ir::control_op`]). Matches `crate::ir::lift` restricted to
-/// the control ops (see `control_op_matches_lift` in `tests/ir.rs`);
+/// [`crate::disasm::control_flow`]). Matches the decode-layer classifier
+/// restricted to the control ops;
 /// hot paths call this instead of lifting per instruction to skip the
 /// IR allocation and the full mnemonic-table walk.
 fn flow_of(arch: Arch, insn: &Insn) -> Flow {
-    match crate::ir::control_op(arch, insn) {
-        Some((IrOp::Branch, target)) => Flow::Branch { target },
-        Some((IrOp::CBranch, target)) => Flow::CBranch { target },
-        Some((IrOp::Call, target)) => Flow::Call { target },
-        Some((IrOp::Return, _)) => Flow::Ret,
+    match control_flow(arch, insn) {
+        Some(ControlFlow::Branch(target)) => Flow::Branch { target },
+        Some(ControlFlow::CBranch(target)) => Flow::CBranch { target },
+        Some(ControlFlow::Call(target)) => Flow::Call { target },
+        Some(ControlFlow::Return) => Flow::Ret,
         _ => Flow::Seq,
     }
 }
@@ -2228,8 +2232,7 @@ fn flow_of(arch: Arch, insn: &Insn) -> Flow {
 /// fallback reads the same flow there.
 fn block_control(arch: Arch, block: &BasicBlock) -> Option<&Insn> {
     let last = block.insns.last()?;
-    if arch == Arch::Mips32 && block.insns.len() >= 2 && crate::ir::control_op(arch, last).is_none()
-    {
+    if arch == Arch::Mips32 && block.insns.len() >= 2 && control_flow(arch, last).is_none() {
         block.insns.get(block.insns.len() - 2)
     } else {
         Some(last)
