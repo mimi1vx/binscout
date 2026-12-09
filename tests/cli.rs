@@ -1899,6 +1899,40 @@ fn loader_only_open_matches_full_open() {
         full.query().export_annotations().expect("full export"),
         "annotations-export"
     );
+    // The shared generic impl serves the whole loader-compatible surface
+    // from the cache hit too, not just the previously duplicated reads.
+    assert_eq!(
+        loader.query().bytes_at(0, 16).expect("loader bytes_at"),
+        full.query().bytes_at(0, 16).expect("full bytes_at"),
+        "bytes_at"
+    );
+    assert_eq!(
+        loader.query().file_off_of(0x1000),
+        full.query().file_off_of(0x1000),
+        "file_off_of"
+    );
+    assert_eq!(
+        loader.query().va_of_file_off(0),
+        full.query().va_of_file_off(0),
+        "va_of_file_off"
+    );
+    assert_eq!(
+        loader.query().section_of(0x1000),
+        full.query().section_of(0x1000),
+        "section_of"
+    );
+    assert_eq!(
+        loader
+            .query()
+            .type_hint_at(0x1000)
+            .expect("loader hint")
+            .is_none(),
+        full.query()
+            .type_hint_at(0x1000)
+            .expect("full hint")
+            .is_none(),
+        "type_hint_at"
+    );
 
     let as_u8 = binscout::query::BytesAs::U8;
     let as_cstr = binscout::query::BytesAs::CStr;
@@ -1966,6 +2000,12 @@ fn loader_only_open_matches_full_open() {
             .unwrap_err()
             .to_string(),
         "search-bytes error envelope"
+    );
+    // The borrowed view is cheaply copyable on every backend.
+    assert_eq!(
+        full.query().clone().project_info().functions,
+        loader.query().clone().project_info().functions,
+        "cloned queries agree"
     );
 
     let plain = binscout::analysis::StringsFilter::default();
@@ -2101,6 +2141,29 @@ fn loader_opened_query_matches_cached_and_fresh() {
         cached.query().headers_json().expect("cached headers"),
         fresh.query().headers_json().expect("fresh headers"),
         "headers"
+    );
+    // The borrowed view is cheaply copyable, including over `dyn Source`.
+    assert_eq!(
+        cached
+            .query()
+            .clone()
+            .headers_json()
+            .expect("cloned headers"),
+        fresh.query().headers_json().expect("fresh headers"),
+        "cloned dyn query"
+    );
+    // Dyn dispatch covers the whole generic surface: identity-light reads
+    // agree on both backends (paths and sidecar sizes legitimately differ,
+    // so only the analysis counts are compared).
+    assert_eq!(
+        cached.query().project_info().functions,
+        fresh.query().project_info().functions,
+        "project_info counts"
+    );
+    assert_eq!(
+        cached.query().stats_json().expect("cached stats")["functions"],
+        fresh.query().stats_json().expect("fresh stats")["functions"],
+        "stats counts"
     );
     assert_eq!(
         serde_json::to_value(
