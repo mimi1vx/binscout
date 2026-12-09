@@ -23,8 +23,10 @@ IR, analysis, database — and both the CLI (`binscout`) and the MCP server
   rolling multi-byte `xor:0x<HEXKEY>`, or bare `base64` blob-plaintext
   detection. Inputs over 512 MiB are rejected
   before parsing.
-- **Disassembler** (`disasm`): x86_64 and 32-bit x86 via iced-x86, AArch64,
-  32-bit ARM, and Thumb via yaxpeax-arm. Each instruction becomes an `Insn` with its bytes,
+- **Disassembler** (`disasm`): `x86_64` and `x86_32` via iced-x86,
+  `aarch64`, `arm32`, and `thumb` via yaxpeax-arm, `riscv32`/`riscv64` via
+  rvdasm, `mips32` via rabbitizer, and `ppc32`/`ppc64` via the `powerpc`
+  crate. Each instruction becomes an `Insn` with its bytes,
   mnemonic, operand strings, and resolved branch/data targets
   (including typed absolute-slot targets for single-slot indirect
   jumps, which the resolver below consumes). An AArch64 `adrp` decodes
@@ -47,8 +49,9 @@ IR, analysis, database — and both the CLI (`binscout`) and the MCP server
   functions unreachable from those seeds. Mach-O stub entries seed
   their own functions under their import's name. Builds per-function CFGs, a
   callgraph, and code/data/string cross-references. Records discovery
-  `reasons` per function (`entry`, `export`, `direct-call`,
-  `prologue`), retains bounded diagnostics (unresolved indirect
+  `reasons` per function (`entry`, `export`, `symbol`, `direct-call`,
+  `prologue`, `user`, `pdata`, `tls-callback`, `init-array`,
+  `function-starts`, `pointer`, `debug`), retains bounded diagnostics (unresolved indirect
   sites, decode failures; 100,000-record cap with truncation counts),
   and resolves single-slot absolute indirect jumps and guarded
   scaled-index tables in raw mappings to
@@ -61,7 +64,8 @@ IR, analysis, database — and both the CLI (`binscout`) and the MCP server
   and switch targets start their own function so no function spans
   both modes. Where an `adrp` + `add`/`ldr` pair resolves, the second
   instruction also carries a `Data` xref at the final address alongside
-  the page-base row. Analysis revision 5; older snapshots re-analyze.
+  the page-base row. The analysis revision is a build-derived hash of the engine source tree and
+  locked dependency versions, so any engine change re-analyzes older snapshots.
 - **Search** (`search`): bounded literal/`??`-wildcard scan over mapped
   file-backed bytes (pattern cap 4096 bytes, 256 MiB scan cap,
   1024-row pages; gaps never bridged, BSS never materialized).
@@ -71,8 +75,8 @@ IR, analysis, database — and both the CLI (`binscout`) and the MCP server
 - **Database** (`db`): caches the snapshot and the user annotations in a
   `redb` sidecar; see [Sidecar format](sidecar-format.md). Cache
   identity covers content, loader mapping, and analysis revision —
-  a changed binary, a different raw mapping, or an older schema
-  (current version 5) re-analyzes instead of replaying layouts.
+  a changed binary, a different raw mapping, or an older
+  sidecar schema re-analyzes instead of replaying layouts.
 
 ## Format support
 
