@@ -369,7 +369,7 @@ fn coff_opens_end_to_end_with_project() {
     let p = common::open_test_project(&dir, builders::COFF_NAME);
     assert_eq!(p.binary().format, BinaryFormat::Coff);
     assert_eq!(p.binary().arch, Arch::X86_64);
-    assert_eq!(p.project_info().format, "coff");
+    assert_eq!(p.query().project_info().format, "coff");
     common::cleanup(&dir);
 }
 
@@ -526,7 +526,7 @@ fn pe32_ordinals_carry_unresolved_and_demangled() {
     // `symbols_json` surfaces the same rows agents see via CLI/MCP.
     let dir = common::tmpdir("l3-symbols");
     let p = common::open_test_project(&dir, builders::ORDINALS_NAME);
-    let symbols = p.symbols_json();
+    let symbols = p.query().symbols_json();
     let imports = symbols["imports"].as_array().expect("imports array");
     assert_eq!(imports.len(), bin.imports.len());
     let unresolved = imports

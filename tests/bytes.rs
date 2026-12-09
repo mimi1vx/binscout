@@ -62,6 +62,7 @@ fn bytes_view_u8_shape_and_provenance() {
     let dir = tmpdir("bytes-u8");
     let p = open_raw(&dir, "r", &[0x90, 0x90, 0xC3]);
     let v = p
+        .query()
         .bytes_view(0, 3, BytesAs::U8, BytesEndian::Le)
         .expect("range must read");
     assert_eq!(v.addr, 0);
@@ -94,6 +95,7 @@ fn bytes_view_multibyte_endian_and_truncation() {
     let bytes = [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08];
     let p = open_raw(&dir, "r", &bytes);
     let le = p
+        .query()
         .bytes_view(0, 8, BytesAs::U16, BytesEndian::Le)
         .expect("u16 le");
     assert_eq!(
@@ -101,6 +103,7 @@ fn bytes_view_multibyte_endian_and_truncation() {
         json!([0x0201, 0x0403, 0x0605, 0x0807])
     );
     let be = p
+        .query()
         .bytes_view(0, 8, BytesAs::U16, BytesEndian::Be)
         .expect("u16 be");
     assert_eq!(
@@ -108,6 +111,7 @@ fn bytes_view_multibyte_endian_and_truncation() {
         json!([0x0102, 0x0304, 0x0506, 0x0708])
     );
     let w32 = p
+        .query()
         .bytes_view(0, 8, BytesAs::U32, BytesEndian::Le)
         .expect("u32 le");
     assert_eq!(
@@ -115,6 +119,7 @@ fn bytes_view_multibyte_endian_and_truncation() {
         json!([0x04030201u64, 0x08070605u64])
     );
     let w64 = p
+        .query()
         .bytes_view(0, 8, BytesAs::U64, BytesEndian::Le)
         .expect("u64 le");
     assert_eq!(
@@ -122,11 +127,13 @@ fn bytes_view_multibyte_endian_and_truncation() {
         json!([0x0807060504030201u64])
     );
     let ptr = p
+        .query()
         .bytes_view(0, 8, BytesAs::Ptr, BytesEndian::Le)
         .expect("ptr");
     assert_eq!(ptr.values, w64.values, "x86_64 pointers are 8 bytes");
     // Trailing partial units are dropped, never an error.
     let odd = p
+        .query()
         .bytes_view(0, 3, BytesAs::U16, BytesEndian::Le)
         .expect("odd u16");
     assert_eq!(Value::Array(odd.values.clone()), json!([0x0201]));
@@ -151,6 +158,7 @@ fn bytes_view_ptr_width_follows_arch() {
     )
     .expect("raw x86_32 must open");
     let v = p
+        .query()
         .bytes_view(0x1000, 8, BytesAs::Ptr, BytesEndian::Le)
         .expect("ptr");
     assert_eq!(
@@ -166,28 +174,33 @@ fn bytes_view_cstr_and_utf16_strings() {
     let dir = tmpdir("bytes-str");
     let p = open_raw(&dir, "r", b"Hi\0trailing");
     let v = p
+        .query()
         .bytes_view(0, 11, BytesAs::CStr, BytesEndian::Le)
         .expect("cstr");
     assert_eq!(Value::Array(v.values.clone()), json!(["Hi"]));
     // No NUL in range: the whole range decodes.
     let v = p
+        .query()
         .bytes_view(3, 8, BytesAs::CStr, BytesEndian::Le)
         .expect("cstr");
     assert_eq!(Value::Array(v.values.clone()), json!(["trailing"]));
     // Lossy on invalid UTF-8.
     let q = open_raw(&dir, "q", &[0x41, 0xFF, 0x00]);
     let v = q
+        .query()
         .bytes_view(0, 3, BytesAs::CStr, BytesEndian::Le)
         .expect("cstr");
     assert_eq!(Value::Array(v.values.clone()), json!(["A\u{fffd}"]));
 
     let u = open_raw(&dir, "u", &[0x48, 0x00, 0x69, 0x00, 0x00, 0x00, 0x41, 0x00]);
     let v = u
+        .query()
         .bytes_view(0, 8, BytesAs::Utf16, BytesEndian::Le)
         .expect("utf16 le");
     assert_eq!(Value::Array(v.values.clone()), json!(["Hi"]));
     let b = open_raw(&dir, "b", &[0x00, 0x48, 0x00, 0x69, 0x00, 0x00]);
     let v = b
+        .query()
         .bytes_view(0, 6, BytesAs::Utf16, BytesEndian::Be)
         .expect("utf16 be");
     assert_eq!(Value::Array(v.values.clone()), json!(["Hi"]));
@@ -220,24 +233,28 @@ fn file_off_and_va_round_trip_on_pe() {
     use common::builders::{BASIC_STRING_RDATA_OFF, BASIC_STRING_VA, TEXT_VA};
     let dir = tmpdir("bytes-off");
     let p = common::open_test_project(&dir, "pe32-basic.exe");
-    assert_eq!(p.file_off_of(TEXT_VA), Some(0x200));
-    assert_eq!(p.va_of_file_off(0x200), Some(TEXT_VA));
-    assert_eq!(p.section_of(TEXT_VA), Some(".text"));
+    assert_eq!(p.query().file_off_of(TEXT_VA), Some(0x200));
+    assert_eq!(p.query().va_of_file_off(0x200), Some(TEXT_VA));
+    assert_eq!(p.query().section_of(TEXT_VA), Some(".text"));
     let rdata_off = 0x400 + BASIC_STRING_RDATA_OFF as u64;
-    assert_eq!(p.file_off_of(BASIC_STRING_VA), Some(rdata_off));
-    assert_eq!(p.va_of_file_off(rdata_off), Some(BASIC_STRING_VA));
-    assert_eq!(p.section_of(BASIC_STRING_VA), Some(".rdata"));
+    assert_eq!(p.query().file_off_of(BASIC_STRING_VA), Some(rdata_off));
+    assert_eq!(p.query().va_of_file_off(rdata_off), Some(BASIC_STRING_VA));
+    assert_eq!(p.query().section_of(BASIC_STRING_VA), Some(".rdata"));
     // Unmapped VA and past-end offsets have no provenance.
-    assert_eq!(p.file_off_of(0xdead_beef), None);
-    assert_eq!(p.section_of(0xdead_beef), None);
-    assert_eq!(p.va_of_file_off(u64::MAX), None);
+    assert_eq!(p.query().file_off_of(0xdead_beef), None);
+    assert_eq!(p.query().section_of(0xdead_beef), None);
+    assert_eq!(p.query().va_of_file_off(u64::MAX), None);
     // Round trip both ways through the view.
     let v = p
+        .query()
         .bytes_view(TEXT_VA, 3, BytesAs::U8, BytesEndian::Le)
         .expect("text view");
     assert_eq!(v.file_off, Some(0x200));
     assert_eq!(v.section.as_deref(), Some(".text"));
-    assert_eq!(p.va_of_file_off(v.file_off.expect("backed")), Some(TEXT_VA));
+    assert_eq!(
+        p.query().va_of_file_off(v.file_off.expect("backed")),
+        Some(TEXT_VA)
+    );
     cleanup(&dir);
 }
 
@@ -250,20 +267,25 @@ fn bss_tail_reads_zeros_with_null_provenance() {
     let p = Project::open_with_db(&bin, &db).expect("bss ELF must open");
     // Wholly zero-filled tail: zeros with null file_off/section.
     let v = p
+        .query()
         .bytes_view(BASE + 8, 4, BytesAs::U8, BytesEndian::Le)
         .expect("tail must read");
     assert_eq!(v.bytes, vec![0u8; 4]);
     assert_eq!(Value::Array(v.values.clone()), json!([0, 0, 0, 0]));
     assert_eq!(v.file_off, None);
     assert_eq!(v.section, None);
-    assert_eq!(p.file_off_of(BASE + 8), None);
-    assert_eq!(p.section_of(BASE + 8), None);
+    assert_eq!(p.query().file_off_of(BASE + 8), None);
+    assert_eq!(p.query().section_of(BASE + 8), None);
     // Mixed file/zero range: starts backed, tails zero.
     let v = p
+        .query()
         .bytes_view(BASE + 1, 5, BytesAs::U8, BytesEndian::Le)
         .expect("mixed must read");
     assert_eq!(v.bytes, vec![0x90, 0xC3, 0x00, 0x00, 0x00]);
-    assert_eq!(p.file_off_of(BASE + 1), p.file_off_of(BASE).map(|o| o + 1));
+    assert_eq!(
+        p.query().file_off_of(BASE + 1),
+        p.query().file_off_of(BASE).map(|o| o + 1)
+    );
     cleanup(&dir);
 }
 
@@ -523,6 +545,7 @@ fn bytes_view_values_hex_twins_integer_views() {
     let wide = 0x8010_0000_0000_0001u64;
     let p = open_raw(&dir, "w", &wide.to_le_bytes());
     let v = p
+        .query()
         .bytes_view(0, 8, BytesAs::U64, BytesEndian::Le)
         .expect("u64 view");
     assert_eq!(Value::Array(v.values.clone()), json!([wide]));
@@ -530,11 +553,13 @@ fn bytes_view_values_hex_twins_integer_views() {
     let json = serde_json::to_value(&v).expect("view serializes");
     assert_eq!(json["values_hex"], json!(["0x8010000000000001"]));
     let ptr = p
+        .query()
         .bytes_view(0, 8, BytesAs::Ptr, BytesEndian::Le)
         .expect("ptr view");
     assert_eq!(ptr.values_hex, Some(vec!["0x8010000000000001".to_string()]));
     let q = open_raw(&dir, "b", &[0x90, 0x90, 0xC3]);
     let v = q
+        .query()
         .bytes_view(0, 3, BytesAs::U8, BytesEndian::Le)
         .expect("u8 view");
     assert_eq!(Value::Array(v.values.clone()), json!([144, 144, 195]));
@@ -547,6 +572,7 @@ fn bytes_view_values_hex_twins_integer_views() {
         ])
     );
     let s = q
+        .query()
         .bytes_view(0, 3, BytesAs::CStr, BytesEndian::Le)
         .expect("cstr view");
     assert_eq!(s.values_hex, None);

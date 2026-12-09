@@ -70,8 +70,8 @@ struct StepOutput {
 /// Every response is serialized so `bytes` reflects wire cost; `canonical`
 /// excludes host paths so fresh/cached outputs can be compared exactly.
 fn run_workflow(p: &Project) -> (serde_json::Value, usize) {
-    let info = serde_json::to_value(p.project_info()).expect("info serializes");
-    let functions = serde_json::to_value(p.functions_resolved(0, 1024)).expect("functions");
+    let info = serde_json::to_value(p.query().project_info()).expect("info serializes");
+    let functions = serde_json::to_value(p.query().functions_resolved(0, 1024)).expect("functions");
     let entry = p
         .analysis()
         .functions
@@ -84,18 +84,22 @@ fn run_workflow(p: &Project) -> (serde_json::Value, usize) {
         .keys()
         .next()
         .expect("function has a block");
-    let meta = serde_json::to_value(p.func_meta(entry).expect("meta")).expect("meta");
-    let blocks =
-        serde_json::to_value(p.func_blocks_page(entry, 0, 1024).expect("blocks")).expect("blocks");
+    let meta = serde_json::to_value(p.query().func_meta(entry).expect("meta")).expect("meta");
+    let blocks = serde_json::to_value(p.query().func_blocks_page(entry, 0, 1024).expect("blocks"))
+        .expect("blocks");
     let insns = serde_json::to_value(
-        p.func_block_insns_page(entry, block, 0, 1024)
+        p.query()
+            .func_block_insns_page(entry, block, 0, 1024)
             .expect("insns"),
     )
     .expect("insns");
-    let xrefs = serde_json::to_value(p.query_xrefs(None, None, None, 0, 1024)).expect("xrefs");
-    let strings =
-        serde_json::to_value(p.query_strings(&StringsFilter::default()).expect("strings"))
-            .expect("strings");
+    let xrefs = serde_json::to_value(p.query().xrefs(None, None, None, 0, 1024)).expect("xrefs");
+    let strings = serde_json::to_value(
+        p.query()
+            .strings(&StringsFilter::default())
+            .expect("strings"),
+    )
+    .expect("strings");
     let counts = serde_json::json!({
         "functions": info["functions"], "blocks": info["blocks"],
         "insns": info["insns"], "xrefs": info["xrefs"], "strings": info["strings"],
@@ -234,7 +238,7 @@ fn check_agree(tag: &str, cold: &[StepOutput], saved: &[StepOutput], repeated: &
 }
 
 fn fixture_counts(p: &Project) -> serde_json::Value {
-    let info = p.project_info();
+    let info = p.query().project_info();
     let size = std::fs::metadata(p.path()).map(|m| m.len()).unwrap_or(0);
     serde_json::json!({
         "file_bytes": size, "functions": info.functions, "blocks": info.blocks,

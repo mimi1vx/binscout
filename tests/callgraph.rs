@@ -122,7 +122,10 @@ fn project_pages_depth_errors_and_snapping() {
     .expect("diamond opens");
     let (root, b, c, d) = entries();
 
-    let page = p.callees_page(root, 1, 0, 50).expect("depth-1 page");
+    let page = p
+        .query()
+        .callees_page(root, 1, 0, 50)
+        .expect("depth-1 page");
     assert_eq!(page.total, 2);
     assert_eq!(page.protocol, 1);
     assert_eq!(
@@ -133,14 +136,17 @@ fn project_pages_depth_errors_and_snapping() {
         [(b, 1), (c, 1)]
     );
     // Interior address snaps to the root.
-    let snapped = p.callees_page(root + 1, 2, 0, 50).expect("snap page");
+    let snapped = p
+        .query()
+        .callees_page(root + 1, 2, 0, 50)
+        .expect("snap page");
     assert_eq!(snapped.total, 3);
     assert!(
         snapped.items.iter().any(|r| r.entry == d && r.depth == 2),
         "D at depth 2: {snapped:?}"
     );
 
-    let back = p.callers_page(d, 2, 0, 50).expect("callers page");
+    let back = p.query().callers_page(d, 2, 0, 50).expect("callers page");
     assert_eq!(back.total, 3);
     assert_eq!(
         back.items
@@ -151,26 +157,32 @@ fn project_pages_depth_errors_and_snapping() {
     );
 
     // Depth zero is an empty page, not an error.
-    let empty = p.callees_page(root, 0, 0, 50).expect("depth-0 page");
+    let empty = p
+        .query()
+        .callees_page(root, 0, 0, 50)
+        .expect("depth-0 page");
     assert_eq!(empty.total, 0);
     assert!(empty.items.is_empty());
 
     // Paging precedes nothing: total stays exact across pages.
-    let first = p.callees_page(root, 5, 0, 2).expect("first page");
+    let first = p.query().callees_page(root, 5, 0, 2).expect("first page");
     assert_eq!(first.total, 3);
     assert_eq!(first.items.len(), 2);
     assert_eq!(first.next_offset, Some(2));
-    let second = p.callees_page(root, 5, 2, 2).expect("second page");
+    let second = p.query().callees_page(root, 5, 2, 2).expect("second page");
     assert_eq!(second.items.len(), 1);
     assert_eq!(second.next_offset, None);
 
     // Over-cap depth errors without writing.
-    let err = p.callees_page(root, MAX_CALL_DEPTH + 1, 0, 10).unwrap_err();
+    let err = p
+        .query()
+        .callees_page(root, MAX_CALL_DEPTH + 1, 0, 10)
+        .unwrap_err();
     assert!(matches!(err, Error::Invalid(_)), "got {err:?}");
-    let err = p.callers_page(root, usize::MAX, 0, 10).unwrap_err();
+    let err = p.query().callers_page(root, usize::MAX, 0, 10).unwrap_err();
     assert!(matches!(err, Error::Invalid(_)), "got {err:?}");
     assert!(matches!(
-        p.callees_page(0xdead, 5, 0, 10).unwrap_err(),
+        p.query().callees_page(0xdead, 5, 0, 10).unwrap_err(),
         Error::NotFound(_)
     ));
     assert!(!db.exists(), "reads never create the sidecar");

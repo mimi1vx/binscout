@@ -123,7 +123,7 @@ fn project_snaps_and_stays_read_only() {
     )
     .expect("loop opens");
 
-    let v = p.structure_of(BASE).expect("structure");
+    let v = p.query().structure_of(BASE).expect("structure");
     assert_eq!(v["entry"], BASE);
     assert_eq!(v["entry_hex"], format!("{BASE:#x}"));
     assert_eq!(v["structure"]["warning"], STRUCTURE_WARNING);
@@ -137,7 +137,7 @@ fn project_snaps_and_stays_read_only() {
     assert_eq!(v["structure"]["ifs"][0]["else_target"], BASE + 0x09);
 
     // Interior address snaps to the entry.
-    let snapped = p.structure_of(BASE + 1).expect("snap");
+    let snapped = p.query().structure_of(BASE + 1).expect("snap");
     assert_eq!(snapped["entry"], v["entry"]);
     assert_eq!(
         snapped["structure"], v["structure"],
@@ -156,7 +156,7 @@ fn project_snaps_and_stays_read_only() {
     assert_eq!(v["query_addr"], BASE, "entry view echoes the entry");
 
     assert!(
-        p.structure_of(0xdead).is_err(),
+        p.query().structure_of(0xdead).is_err(),
         "outside any function is NotFound"
     );
     assert!(!db.exists(), "reads never create the sidecar");

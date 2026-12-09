@@ -259,7 +259,7 @@ fn dos4gw_project_analysis_finds_entry_function() {
     let p = binscout::Project::open_with_db(&bin, &db).expect("DOS4GW-style LE must open");
     assert_eq!(p.binary().format, binscout::loader::BinaryFormat::Le);
     assert_eq!(p.binary().arch, binscout::disasm::Arch::X86_32);
-    let funcs = p.functions_resolved(0, 100);
+    let funcs = p.query().functions_resolved(0, 100);
     assert!(!funcs.is_empty(), "LE code must yield functions");
     assert!(
         funcs.iter().any(|f| f["entry"] == 0x10000),

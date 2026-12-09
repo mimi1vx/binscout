@@ -92,7 +92,7 @@ fn check_rows(rows: &serde_json::Value) {
 fn sections_json_matches_builder_table() {
     let dir = tmpdir("sections-lib");
     let p = common::open_test_project(&dir, builders::BASIC_NAME);
-    check_rows(&p.sections_json());
+    check_rows(&p.query().sections_json());
     cleanup(&dir);
 }
 
@@ -114,7 +114,7 @@ fn sections_empty_without_table() {
     let dir = tmpdir("sections-raw");
     let p = common::open_test_project(&dir, builders::GARBAGE_NAME);
     assert_eq!(
-        p.sections_json(),
+        p.query().sections_json(),
         serde_json::Value::Array(Vec::new()),
         "raw must report no sections"
     );
@@ -131,7 +131,7 @@ fn sections_cached_matches_full_open() {
     let db = temp_db(&dir, "basic");
     let full = binscout::Project::open_with_db(&bin, &db).expect("fixture must open");
     full.save().expect("warm the sidecar");
-    let want = full.sections_json();
+    let want = full.query().sections_json();
     let cached = match binscout::open_mapped_loader_only(
         &bin,
         Some(&db),
@@ -144,7 +144,7 @@ fn sections_cached_matches_full_open() {
         binscout::LoaderOpened::Cached(p) => p,
         binscout::LoaderOpened::Fresh(_) => panic!("warmed sidecar must hit"),
     };
-    let got = cached.sections_json();
+    let got = cached.query().sections_json();
     assert_eq!(got, want, "cached sections match the full open");
     for row in got.as_array().expect("sections is an array") {
         assert!(

@@ -67,7 +67,10 @@ fn open_bss(tag: &str) -> (Project, std::path::PathBuf, std::path::PathBuf) {
 #[test]
 fn bytes_at_mixed_file_zero_range() {
     let (p, _bin, dir) = open_bss("bytes-mixed");
-    let got = p.bytes_at(BASE + 1, 5).expect("mixed range must read");
+    let got = p
+        .query()
+        .bytes_at(BASE + 1, 5)
+        .expect("mixed range must read");
     assert_eq!(got, vec![0x90, 0xC3, 0x00, 0x00, 0x00]);
     cleanup(&dir);
 }
@@ -75,7 +78,10 @@ fn bytes_at_mixed_file_zero_range() {
 #[test]
 fn bytes_at_wholly_zero_filled_tail() {
     let (p, _bin, dir) = open_bss("bytes-tail");
-    let got = p.bytes_at(BASE + 8, 4).expect("tail must read as zeros");
+    let got = p
+        .query()
+        .bytes_at(BASE + 8, 4)
+        .expect("tail must read as zeros");
     assert_eq!(got, vec![0u8; 4]);
     cleanup(&dir);
 }
@@ -84,6 +90,7 @@ fn bytes_at_wholly_zero_filled_tail() {
 fn bytes_at_off_exactly_at_data_len() {
     let (p, _bin, dir) = open_bss("bytes-exact");
     let got = p
+        .query()
         .bytes_at(BASE + FILE_LEN as u64, 4)
         .expect("read at file end must be zeros");
     assert_eq!(got, vec![0u8; 4]);
@@ -94,6 +101,7 @@ fn bytes_at_off_exactly_at_data_len() {
 fn bytes_at_off_beyond_data_len() {
     let (p, _bin, dir) = open_bss("bytes-beyond");
     let got = p
+        .query()
         .bytes_at(BASE + 5, 4)
         .expect("read past file data must be zeros");
     assert_eq!(got, vec![0u8; 4]);
@@ -103,9 +111,9 @@ fn bytes_at_off_beyond_data_len() {
 #[test]
 fn bytes_at_unmapped_range_errors() {
     let (p, _bin, dir) = open_bss("bytes-unmapped");
-    let err = p.bytes_at(BASE + MEM_SIZE, 1).unwrap_err();
+    let err = p.query().bytes_at(BASE + MEM_SIZE, 1).unwrap_err();
     assert!(matches!(err, Error::NotFound(_)), "got {err:?}");
-    let err = p.bytes_at(BASE + MEM_SIZE + 16, 4).unwrap_err();
+    let err = p.query().bytes_at(BASE + MEM_SIZE + 16, 4).unwrap_err();
     assert!(matches!(err, Error::NotFound(_)), "got {err:?}");
     cleanup(&dir);
 }

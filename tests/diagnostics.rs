@@ -461,7 +461,7 @@ fn site_tuples(
 #[test]
 fn query_orders_by_kind_then_addr_and_pages() {
     let (p, dir) = open_three_site("diag-query-order");
-    let page = p.query_diagnostics(None, None, 0, 50).expect("query");
+    let page = p.query().diagnostics(None, None, 0, 50).expect("query");
     assert_eq!(page.protocol, binscout::WIRE_PROTOCOL);
     assert_eq!(page.total, 3);
     assert_eq!(
@@ -473,19 +473,19 @@ fn query_orders_by_kind_then_addr_and_pages() {
         ]
     );
     // Paging slices the same order: successive pages concatenate exactly.
-    let first = p.query_diagnostics(None, None, 0, 2).expect("page 1");
+    let first = p.query().diagnostics(None, None, 0, 2).expect("page 1");
     assert_eq!(first.limit, 2);
     assert_eq!(first.next_offset, Some(2));
-    let second = p.query_diagnostics(None, None, 2, 2).expect("page 2");
+    let second = p.query().diagnostics(None, None, 2, 2).expect("page 2");
     assert_eq!(second.next_offset, None);
     let mut joined = site_tuples(&first);
     joined.extend(site_tuples(&second));
     assert_eq!(joined, site_tuples(&page));
     // Zero limit and past-end offsets are normal empty pages, not errors.
-    let zero = p.query_diagnostics(None, None, 0, 0).expect("zero");
+    let zero = p.query().diagnostics(None, None, 0, 0).expect("zero");
     assert_eq!((zero.total, zero.limit, zero.items.len()), (3, 0, 0));
     assert_eq!(zero.next_offset, None);
-    let past = p.query_diagnostics(None, None, 99, 50).expect("past end");
+    let past = p.query().diagnostics(None, None, 99, 50).expect("past end");
     assert_eq!((past.total, past.items.len()), (3, 0));
     assert_eq!(past.next_offset, None);
     common::cleanup(&dir);
@@ -500,13 +500,14 @@ fn query_kind_filter_precedes_pagination() {
         (DiagnosticKind::DecodeFailure, 0x1007u64),
     ] {
         let page = p
-            .query_diagnostics(Some(kind), None, 0, 50)
+            .query()
+            .diagnostics(Some(kind), None, 0, 50)
             .expect("filter");
         assert_eq!(page.total, 1, "filtered total for {kind:?}");
         assert_eq!(site_tuples(&page), [(addr, kind)]);
         // The filtered total survives a zero limit: the count is exact
         // but no rows come back.
-        let zero = p.query_diagnostics(Some(kind), None, 0, 0).expect("zero");
+        let zero = p.query().diagnostics(Some(kind), None, 0, 0).expect("zero");
         assert_eq!((zero.total, zero.items.len()), (1, 0));
     }
     common::cleanup(&dir);
@@ -518,7 +519,8 @@ fn query_func_filter_snaps_and_rejects_gaps() {
     // Only the indirect call site lies in func 0x1000; the decode
     // failure at 0x1007 is in no function.
     let page = p
-        .query_diagnostics(None, Some(0x1000), 0, 50)
+        .query()
+        .diagnostics(None, Some(0x1000), 0, 50)
         .expect("func");
     assert_eq!(page.total, 1);
     assert_eq!(
@@ -527,12 +529,14 @@ fn query_func_filter_snaps_and_rejects_gaps() {
     );
     // An interior address snaps to the same entry.
     let snapped = p
-        .query_diagnostics(None, Some(0x1006), 0, 50)
+        .query()
+        .diagnostics(None, Some(0x1006), 0, 50)
         .expect("snap");
     assert_eq!(site_tuples(&snapped), site_tuples(&page));
     // The jump site's function keeps only its own row.
     let other = p
-        .query_diagnostics(None, Some(0x1011), 0, 50)
+        .query()
+        .diagnostics(None, Some(0x1011), 0, 50)
         .expect("other");
     assert_eq!(
         site_tuples(&other),
@@ -541,7 +545,7 @@ fn query_func_filter_snaps_and_rejects_gaps() {
     // A failure site in no function, and an unmapped address, are
     // NotFound rather than empty pages.
     for addr in [0x1007u64, 0x2000] {
-        let err = p.query_diagnostics(None, Some(addr), 0, 50).unwrap_err();
+        let err = p.query().diagnostics(None, Some(addr), 0, 50).unwrap_err();
         assert!(
             matches!(err, Error::NotFound(_)),
             "func {addr:#x} must be NotFound, got: {err:?}"
@@ -553,7 +557,7 @@ fn query_func_filter_snaps_and_rejects_gaps() {
 #[test]
 fn query_rows_carry_hex_twins_func_and_detail() {
     let (p, dir) = open_three_site("diag-query-rows");
-    let page = p.query_diagnostics(None, None, 0, 50).expect("query");
+    let page = p.query().diagnostics(None, None, 0, 50).expect("query");
     let v = serde_json::to_value(&page).expect("page serializes");
     let items = v["items"].as_array().expect("items array");
     assert_eq!(items.len(), 3);
@@ -577,20 +581,20 @@ fn query_rows_carry_hex_twins_func_and_detail() {
 #[test]
 fn func_meta_carries_reasons_and_survives_rename_and_reopen() {
     let (mut p, dir) = open_three_site("diag-meta-rename");
-    let meta = p.func_meta(0x1010).expect("meta");
+    let meta = p.query().func_meta(0x1010).expect("meta");
     assert_eq!(meta.reasons, [DiscoveryReason::DirectCall]);
     let v = serde_json::to_value(&meta).expect("meta serializes");
     assert_eq!(v["reasons"], serde_json::json!(["direct-call"]));
-    let entry_meta =
-        serde_json::to_value(p.func_meta(0x1000).expect("entry meta")).expect("meta serializes");
+    let entry_meta = serde_json::to_value(p.query().func_meta(0x1000).expect("entry meta"))
+        .expect("meta serializes");
     assert_eq!(entry_meta["reasons"], serde_json::json!(["entry"]));
     // Renames change the name, never the provenance.
     p.rename_function(0x1010, "jump_target").expect("rename");
-    let meta = p.func_meta(0x1010).expect("meta after rename");
+    let meta = p.query().func_meta(0x1010).expect("meta after rename");
     assert_eq!(meta.name.as_deref(), Some("jump_target"));
     assert_eq!(meta.reasons, [DiscoveryReason::DirectCall]);
     // Reasons and diagnostics survive a snapshot reopen bit-identically.
-    let before = p.query_diagnostics(None, None, 0, 50).expect("before");
+    let before = p.query().diagnostics(None, None, 0, 50).expect("before");
     p.save().expect("save");
     drop(p);
     let dir_bin = dir.join("three.bin");
@@ -598,11 +602,11 @@ fn func_meta_carries_reasons_and_survives_rename_and_reopen() {
     let q = binscout::Project::open_raw(&dir_bin, &db, three_site_opts()).expect("reopen");
     assert_eq!(q.function_name(0x1010).as_deref(), Some("jump_target"));
     assert_eq!(
-        q.func_meta(0x1010).expect("reopened meta").reasons,
+        q.query().func_meta(0x1010).expect("reopened meta").reasons,
         [DiscoveryReason::DirectCall]
     );
     assert_eq!(
-        q.query_diagnostics(None, None, 0, 50).expect("after"),
+        q.query().diagnostics(None, None, 0, 50).expect("after"),
         before
     );
     common::cleanup(&dir);
@@ -611,7 +615,7 @@ fn func_meta_carries_reasons_and_survives_rename_and_reopen() {
 #[test]
 fn project_info_carries_diagnostic_totals_and_revision() {
     let (p, dir) = open_three_site("diag-info");
-    let info = p.project_info();
+    let info = p.query().project_info();
     assert_eq!(info.diagnostics, 3);
     assert!(!info.diagnostics_truncated);
     assert_eq!(info.diagnostics_omitted, 0);
@@ -628,7 +632,7 @@ fn project_info_carries_diagnostic_totals_and_revision() {
         binscout::analysis::ANALYSIS_REVISION
     );
     // `stats` reports the same four fields.
-    let stats = p.stats_json().expect("stats");
+    let stats = p.query().stats_json().expect("stats");
     for k in [
         "diagnostics",
         "diagnostics_truncated",
@@ -656,13 +660,14 @@ fn truncated_totals_round_trip_through_info_and_pages() {
         entry: Some(0x1000),
     };
     let p = binscout::Project::open_raw(&bin, &db, opts).expect("open");
-    let info = p.project_info();
+    let info = p.query().project_info();
     assert_eq!(info.diagnostics, MAX_DIAGNOSTICS);
     assert!(info.diagnostics_truncated);
     assert_eq!(info.diagnostics_omitted, 1);
     // The page total is the retained (capped) count.
     let page = p
-        .query_diagnostics(Some(DiagnosticKind::UnresolvedIndirectCall), None, 0, 50)
+        .query()
+        .diagnostics(Some(DiagnosticKind::UnresolvedIndirectCall), None, 0, 50)
         .expect("filtered page");
     assert_eq!(page.total, MAX_DIAGNOSTICS);
     assert_eq!(page.items.len(), 50);
@@ -670,7 +675,7 @@ fn truncated_totals_round_trip_through_info_and_pages() {
     p.save().expect("save truncated snapshot");
     drop(p);
     let q = binscout::Project::open_raw(&bin, &db, opts).expect("reopen");
-    assert_eq!(q.project_info(), info);
+    assert_eq!(q.query().project_info(), info);
     common::cleanup(&dir);
 }
 
@@ -680,9 +685,9 @@ fn querying_never_writes_a_sidecar() {
     let bin = common::write_bin(&dir, "three.bin", &three_site_blob());
     let db = common::temp_db(&dir, "fresh");
     let p = binscout::Project::open_raw(&bin, &db, three_site_opts()).expect("open");
-    let _ = p.query_diagnostics(None, None, 0, 50).expect("query");
-    let _ = p.func_meta(0x1000).expect("meta");
-    let _ = p.project_info();
+    let _ = p.query().diagnostics(None, None, 0, 50).expect("query");
+    let _ = p.query().func_meta(0x1000).expect("meta");
+    let _ = p.query().project_info();
     assert!(!db.exists(), "queries must never create the sidecar");
     common::cleanup(&dir);
 }

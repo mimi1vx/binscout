@@ -224,7 +224,7 @@ fn fast_clear_keeps_sibling_field_and_matches_full() {
     let r = Project::open_with_db(&bin, &db).expect("reopen after clear");
     assert!(r.annotation(entry).is_none());
     assert_eq!(r.analysis().summary(), before_summary);
-    assert_eq!(r.project_info().annotations, 0);
+    assert_eq!(r.query().project_info().annotations, 0);
     common::cleanup(&dir);
 }
 
@@ -238,7 +238,7 @@ fn fresh_db_bootstraps_full_snapshot() {
 
     {
         let probe = Project::open_with_db(&bin, &db).expect("open fresh");
-        let info = probe.project_info();
+        let info = probe.query().project_info();
         let meta = db::BinaryMeta {
             version: db::SCHEMA_VERSION,
             binary_path: probe.path().display().to_string(),
@@ -359,7 +359,7 @@ fn unrelated_annotations_survive_fast_writes() {
         q.annotation(data_va).and_then(|a| a.comment.as_deref()),
         Some("third")
     );
-    assert_eq!(q.project_info().annotations, 3);
+    assert_eq!(q.query().project_info().annotations, 3);
 
     let mut r = Project::open_with_db(&bin, &db).expect("reopen");
     r.set_comment(string_va, "keep-b2").expect("mutate b");

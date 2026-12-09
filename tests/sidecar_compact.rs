@@ -84,7 +84,7 @@ fn compact_sidecar_under_3x_and_round_trips() {
     let entries: Vec<u64> = p.analysis().functions.keys().copied().collect();
     let before: Vec<serde_json::Value> = entries
         .iter()
-        .map(|e| p.func_detail(*e).expect("detail"))
+        .map(|e| p.query().func_detail(*e).expect("detail"))
         .collect();
     p.save().expect("save");
 
@@ -103,7 +103,7 @@ fn compact_sidecar_under_3x_and_round_trips() {
     assert_eq!(q.analysis().xrefs, before_xrefs);
     assert_eq!(q.analysis().strings, before_strings);
     for (entry, want) in entries.iter().zip(before.iter()) {
-        let got = q.func_detail(*entry).expect("detail after reopen");
+        let got = q.query().func_detail(*entry).expect("detail after reopen");
         assert_eq!(&got, want, "func {entry:#x} differs");
     }
     common::cleanup(&dir);

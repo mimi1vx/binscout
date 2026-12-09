@@ -954,21 +954,26 @@ fn fresh_save_and_reopen_agree_on_inferred_edges() {
         );
     }
     // Query layer agrees too: kind filter, detail, CFG, and info flags.
-    assert_eq!(q.count_xrefs(None, None, Some(XrefKind::InferredCode)), 2);
     assert_eq!(
-        q.query_xrefs(None, None, Some(XrefKind::InferredCode), 0, 64)
+        q.query()
+            .count_xrefs(None, None, Some(XrefKind::InferredCode)),
+        2
+    );
+    assert_eq!(
+        q.query()
+            .xrefs(None, None, Some(XrefKind::InferredCode), 0, 64)
             .len(),
         2
     );
     for entry in [0x400000u64, 0x40001au64] {
-        let detail = q.func_detail(entry).expect("detail");
+        let detail = q.query().func_detail(entry).expect("detail");
         assert_eq!(detail["inferred_edges"].as_array().expect("array").len(), 1);
-        let cfg = q.cfg_of(entry).expect("cfg");
+        let cfg = q.query().cfg_of(entry).expect("cfg");
         assert_eq!(cfg["inferred_edges"].as_array().expect("array").len(), 1);
-        let meta = q.func_meta(entry).expect("meta");
+        let meta = q.query().func_meta(entry).expect("meta");
         assert_eq!(meta.inferred_edges, 1);
     }
-    let info = q.project_info();
+    let info = q.query().project_info();
     assert!(!info.inferred_truncated);
     assert_eq!(info.inferred_omitted, 0);
     assert_eq!(

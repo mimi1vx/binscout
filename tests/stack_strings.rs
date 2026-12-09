@@ -45,7 +45,7 @@ fn mov_runs_reassemble_with_func_and_addr() {
     let bin = write_bin(&dir, "stack.bin", &stack_blob());
     let db = temp_db(&dir, "stack");
     let p = binscout::Project::open_with_db(&bin, &db).expect("blob must open");
-    let rows = p.stack_strings();
+    let rows = p.query().stack_strings();
     assert_eq!(
         rows.iter()
             .map(|r| (r.func, r.addr, r.value.as_str()))

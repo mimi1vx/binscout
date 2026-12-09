@@ -115,7 +115,7 @@ fn pe32_basic_loads_with_expected_shape() {
 fn pe32_basic_opens_end_to_end() {
     let dir = common::tmpdir("f0-basic");
     let p = common::open_test_project(&dir, builders::BASIC_NAME);
-    let info = p.project_info();
+    let info = p.query().project_info();
     assert_eq!(info.format, "pe");
     assert_eq!(info.arch, "x86_32");
     assert_eq!(info.entry, Some(builders::BASIC_ENTRY_VA));
@@ -179,7 +179,7 @@ fn le_fixture_opens_and_analyzes_as_x86_32() {
     assert_eq!(p.binary().entry, Some(0x10000));
     assert_eq!(p.binary().sections.len(), 1);
     assert!(
-        !p.functions_resolved(0, 10).is_empty(),
+        !p.query().functions_resolved(0, 10).is_empty(),
         "LE code must yield functions"
     );
     common::cleanup(&dir);

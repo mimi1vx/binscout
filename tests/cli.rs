@@ -1835,7 +1835,7 @@ fn loader_only_open_matches_full_open() {
     {
         let mut full = binscout::Project::open_with_db(&bin, &db).expect("fixture must open");
         assert_eq!(
-            full.project_info().functions,
+            full.query().project_info().functions,
             64,
             "prologue scan finds every body"
         );
@@ -1862,26 +1862,36 @@ fn loader_only_open_matches_full_open() {
     };
     assert!(loader.snapshot_fresh(), "loader hit is fresh");
 
-    assert_eq!(loader.sections_json(), full.sections_json(), "sections");
-    assert_eq!(loader.symbols_json(), full.symbols_json(), "symbols");
     assert_eq!(
-        serde_json::to_value(loader.stats_json().expect("loader stats")).expect("stats serializes"),
-        serde_json::to_value(full.stats_json().expect("full stats")).expect("stats serializes"),
+        loader.query().sections_json(),
+        full.query().sections_json(),
+        "sections"
+    );
+    assert_eq!(
+        loader.query().symbols_json(),
+        full.query().symbols_json(),
+        "symbols"
+    );
+    assert_eq!(
+        serde_json::to_value(loader.query().stats_json().expect("loader stats"))
+            .expect("stats serializes"),
+        serde_json::to_value(full.query().stats_json().expect("full stats"))
+            .expect("stats serializes"),
         "stats"
     );
     assert_eq!(
-        serde_json::to_value(loader.project_info()).expect("loader info serializes"),
-        serde_json::to_value(full.project_info()).expect("full info serializes"),
+        serde_json::to_value(loader.query().project_info()).expect("loader info serializes"),
+        serde_json::to_value(full.query().project_info()).expect("full info serializes"),
         "project_info"
     );
     assert_eq!(
-        loader.headers_json().expect("loader headers"),
-        full.headers_json().expect("full headers"),
+        loader.query().headers_json().expect("loader headers"),
+        full.query().headers_json().expect("full headers"),
         "headers"
     );
     assert_eq!(
-        loader.export_annotations().expect("loader export"),
-        full.export_annotations().expect("full export"),
+        loader.query().export_annotations().expect("loader export"),
+        full.query().export_annotations().expect("full export"),
         "annotations-export"
     );
 
@@ -1892,21 +1902,28 @@ fn loader_only_open_matches_full_open() {
         assert_eq!(
             serde_json::to_value(
                 loader
+                    .query()
                     .bytes_view(addr, len, as_view, le)
                     .expect("loader bytes")
             )
             .expect("bytes serializes"),
-            serde_json::to_value(full.bytes_view(addr, len, as_view, le).expect("full bytes"))
-                .expect("bytes serializes"),
+            serde_json::to_value(
+                full.query()
+                    .bytes_view(addr, len, as_view, le)
+                    .expect("full bytes")
+            )
+            .expect("bytes serializes"),
             "bytes at {addr:#x}"
         );
     }
     assert_eq!(
         loader
+            .query()
             .bytes_view(u64::MAX, 16, as_u8, le)
             .unwrap_err()
             .to_string(),
-        full.bytes_view(u64::MAX, 16, as_u8, le)
+        full.query()
+            .bytes_view(u64::MAX, 16, as_u8, le)
             .unwrap_err()
             .to_string(),
         "bytes error envelope"
@@ -1919,12 +1936,14 @@ fn loader_only_open_matches_full_open() {
         assert_eq!(
             serde_json::to_value(
                 loader
+                    .query()
                     .search_bytes(pattern, section, range, 0, 50)
                     .expect("loader search")
             )
             .expect("search serializes"),
             serde_json::to_value(
-                full.search_bytes(pattern, section, range, 0, 50)
+                full.query()
+                    .search_bytes(pattern, section, range, 0, 50)
                     .expect("full search")
             )
             .expect("search serializes"),
@@ -1933,10 +1952,12 @@ fn loader_only_open_matches_full_open() {
     }
     assert_eq!(
         loader
+            .query()
             .search_bytes("zz", None, None, 0, 50)
             .unwrap_err()
             .to_string(),
-        full.search_bytes("zz", None, None, 0, 50)
+        full.query()
+            .search_bytes("zz", None, None, 0, 50)
             .unwrap_err()
             .to_string(),
         "search-bytes error envelope"
@@ -1949,45 +1970,149 @@ fn loader_only_open_matches_full_open() {
     };
     for filter in [&plain, &patterned] {
         assert_eq!(
-            loader.query_strings(filter).expect("loader strings"),
-            full.query_strings(filter).expect("full strings"),
+            loader.query().strings(filter).expect("loader strings"),
+            full.query().strings(filter).expect("full strings"),
             "strings"
         );
         assert_eq!(
             serde_json::to_value(
                 loader
-                    .query_strings_envelope(filter)
+                    .query()
+                    .strings_envelope(filter)
                     .expect("loader envelope")
             )
             .expect("envelope serializes"),
-            serde_json::to_value(full.query_strings_envelope(filter).expect("full envelope"))
-                .expect("envelope serializes"),
+            serde_json::to_value(
+                full.query()
+                    .strings_envelope(filter)
+                    .expect("full envelope")
+            )
+            .expect("envelope serializes"),
             "strings envelope"
         );
         let decode =
             binscout::loader::strings::parse_decode_spec("xor:0x42").expect("decode spec parses");
         assert_eq!(
             loader
-                .query_strings_decoded(filter, decode.clone())
+                .query()
+                .strings_decoded(filter, decode.clone())
                 .expect("loader decoded"),
-            full.query_strings_decoded(filter, decode.clone())
+            full.query()
+                .strings_decoded(filter, decode.clone())
                 .expect("full decoded"),
             "strings --decode"
         );
         assert_eq!(
             serde_json::to_value(
                 loader
-                    .query_strings_decoded_envelope(filter, decode.clone())
+                    .query()
+                    .strings_decoded_envelope(filter, decode.clone())
                     .expect("loader decoded envelope")
             )
             .expect("envelope serializes"),
             serde_json::to_value(
-                full.query_strings_decoded_envelope(filter, decode)
+                full.query()
+                    .strings_decoded_envelope(filter, decode)
                     .expect("full decoded envelope")
             )
             .expect("envelope serializes"),
             "strings --decode envelope"
         );
     }
+    cleanup(&dir);
+}
+
+/// `LoaderOpened::query()` serves identical JSON from cache hits and misses.
+///
+/// The `dyn Source` dispatch must not change a single row: a warmed sidecar
+/// (`Cached`) and a cold DB path (`Fresh`) agree on strings, bytes, and
+/// headers for the same binary.
+#[test]
+fn loader_opened_query_matches_cached_and_fresh() {
+    let dir = tmpdir("loader-opened-query");
+    let mut blob = vec![0x90u8; 64];
+    blob.extend_from_slice(b"query-parity-probe\x00");
+    let bin = write_bin(&dir, "q.bin", &blob);
+    let warm_db = temp_db(&dir, "warm");
+    {
+        let full = binscout::Project::open_with_db(&bin, &warm_db).expect("warm open");
+        full.save().expect("warm the sidecar");
+    }
+    let debug = binscout::DebugOptions::default();
+    let cached = binscout::open_mapped_loader_only(&bin, Some(&warm_db), None, None, &debug)
+        .expect("cached open");
+    assert!(
+        matches!(cached, binscout::LoaderOpened::Cached(_)),
+        "warmed sidecar must hit"
+    );
+    let cold_db = temp_db(&dir, "cold");
+    let fresh = binscout::open_mapped_loader_only(&bin, Some(&cold_db), None, None, &debug)
+        .expect("fresh open");
+    assert!(
+        matches!(fresh, binscout::LoaderOpened::Fresh(_)),
+        "cold DB path must miss"
+    );
+
+    let filter = binscout::analysis::StringsFilter::default();
+    assert_eq!(
+        serde_json::to_value(
+            cached
+                .query()
+                .strings_envelope(&filter)
+                .expect("cached strings")
+        )
+        .expect("strings serializes"),
+        serde_json::to_value(
+            fresh
+                .query()
+                .strings_envelope(&filter)
+                .expect("fresh strings")
+        )
+        .expect("strings serializes"),
+        "strings envelope"
+    );
+    let (as_u8, le) = (
+        binscout::query::BytesAs::U8,
+        binscout::query::BytesEndian::Le,
+    );
+    assert_eq!(
+        serde_json::to_value(
+            cached
+                .query()
+                .bytes_view(0, 16, as_u8, le)
+                .expect("cached bytes")
+        )
+        .expect("bytes serializes"),
+        serde_json::to_value(
+            fresh
+                .query()
+                .bytes_view(0, 16, as_u8, le)
+                .expect("fresh bytes")
+        )
+        .expect("bytes serializes"),
+        "bytes view"
+    );
+    assert_eq!(
+        cached.query().headers_json().expect("cached headers"),
+        fresh.query().headers_json().expect("fresh headers"),
+        "headers"
+    );
+    assert_eq!(
+        serde_json::to_value(
+            cached
+                .query()
+                .search_bytes("90", None, None, 0, 50)
+                .expect("cached search")
+        )
+        .expect("search serializes"),
+        serde_json::to_value(
+            fresh
+                .query()
+                .search_bytes("90", None, None, 0, 50)
+                .expect("fresh search")
+        )
+        .expect("search serializes"),
+        "search-bytes"
+    );
     cleanup(&dir);
 }

@@ -853,6 +853,7 @@ fn range_accounting_agrees_with_actual_lifts() {
     assert_eq!(p.binary().arch, Arch::X86_64);
 
     let v = p
+        .query()
         .ir_coverage_at(Arch::X86_64, 0, 6)
         .expect("coverage range");
     assert_eq!(v["arch"], "x86_64");
@@ -872,14 +873,14 @@ fn range_accounting_agrees_with_actual_lifts() {
     assert!(range["error_at"].is_null());
 
     // Same counts fall out of the actual `ir` rows.
-    let ir = p.ir_at(0, 6).expect("ir rows");
+    let ir = p.query().ir_at(0, 6).expect("ir rows");
     let rows = ir["ir"].as_array().expect("ir array");
     assert_eq!(rows.len(), range["decoded"].as_u64().unwrap() as usize);
     let warned = rows.iter().filter(|r| !r["warning"].is_null()).count();
     assert_eq!(warned, range["unlifted"].as_u64().unwrap() as usize);
 
     // Coverage arch must match the binary arch.
-    assert!(p.ir_coverage_at(Arch::Aarch64, 0, 6).is_err());
+    assert!(p.query().ir_coverage_at(Arch::Aarch64, 0, 6).is_err());
     // Range reads never save the sidecar.
     assert!(!db.exists(), "reads never create the sidecar");
     cleanup(&dir);

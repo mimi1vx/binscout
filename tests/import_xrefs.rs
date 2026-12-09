@@ -424,18 +424,21 @@ fn project_queries_filter_import_kind_and_carry_names() {
     let db = temp_db(&dir, "iat");
     let p = Project::open_with_db(&bin_path, &db).expect("PE64 project must open");
     assert_eq!(
-        p.count_xrefs(Some(PE64_SLOT), None, Some(XrefKind::Import)),
+        p.query()
+            .count_xrefs(Some(PE64_SLOT), None, Some(XrefKind::Import)),
         1
     );
-    let rows = p.query_xrefs(Some(PE64_SLOT), None, Some(XrefKind::Import), 0, 50);
+    let rows = p
+        .query()
+        .xrefs(Some(PE64_SLOT), None, Some(XrefKind::Import), 0, 50);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].from, PE64_ENTRY);
-    assert_eq!(p.count_xrefs(Some(PE64_SLOT), None, None), 2);
+    assert_eq!(p.query().count_xrefs(Some(PE64_SLOT), None, None), 2);
 
-    let partial = p.disasm_at(PE64_ENTRY, 7).expect("disasm works");
+    let partial = p.query().disasm_at(PE64_ENTRY, 7).expect("disasm works");
     assert_eq!(partial.insns[0].import.as_deref(), Some("foo"));
     assert_eq!(partial.insns[1].import, None);
-    let pseudo = p.pseudo_of(PE64_ENTRY).expect("pseudo works");
+    let pseudo = p.query().pseudo_of(PE64_ENTRY).expect("pseudo works");
     let line = pseudo["pseudo"]["lines"]
         .as_array()
         .expect("pseudo lines")

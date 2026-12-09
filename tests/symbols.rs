@@ -215,7 +215,7 @@ fn symbols_output_exposes_locals_with_hex_twins() {
     let path = common::write_bin(&dir, "sym.obj", &coff_static_case());
     let db = common::temp_db(&dir, "sym");
     let p = binscout::Project::open_with_db(&path, &db).expect("fixture must open");
-    let v = p.symbols_json();
+    let v = p.query().symbols_json();
     assert!(v["imports"].as_array().expect("imports").is_empty());
     assert!(v["exports"].as_array().expect("exports").is_empty());
     let rows = v["symbols"].as_array().expect("symbols array");

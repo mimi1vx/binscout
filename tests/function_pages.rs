@@ -163,7 +163,7 @@ fn large_function_reconstructs_exactly_from_pages() {
     let dir = common::tmpdir("func-pages-big");
     let p = open_big(&dir, "big.bin");
 
-    let meta = p.func_meta(BASE).expect("big function metadata");
+    let meta = p.query().func_meta(BASE).expect("big function metadata");
     assert_eq!(meta.blocks, WANT_BLOCKS);
     assert_eq!(meta.insns, WANT_INSNS);
     assert_eq!(meta.entry, BASE);
@@ -174,7 +174,10 @@ fn large_function_reconstructs_exactly_from_pages() {
     let mut offset = 0usize;
     let mut pages = 0usize;
     loop {
-        let page = p.func_blocks_page(BASE, offset, 100).expect("blocks page");
+        let page = p
+            .query()
+            .func_blocks_page(BASE, offset, 100)
+            .expect("blocks page");
         assert_eq!(page.protocol, WIRE_PROTOCOL);
         assert_eq!(page.total, WANT_BLOCKS);
         assert_eq!(page.offset, offset);
@@ -205,6 +208,7 @@ fn large_function_reconstructs_exactly_from_pages() {
     let mut offset = 0usize;
     loop {
         let page = p
+            .query()
             .func_block_insns_page(BASE, BASE, offset, 256)
             .expect("insns page");
         assert_eq!(page.total, FAT_INSNS);
@@ -227,6 +231,7 @@ fn large_function_reconstructs_exactly_from_pages() {
         let mut offset = 0usize;
         loop {
             let page = p
+                .query()
                 .func_block_insns_page(BASE, *start, offset, 300)
                 .expect("block insns page");
             covered.extend(page.items.iter().map(|i| i.addr));
@@ -262,11 +267,15 @@ fn page_contract_edges() {
     let p = open_big(&dir, "big.bin");
 
     // Zero limit: exact total, no rows, null next.
-    let page = p.func_blocks_page(BASE, 0, 0).expect("zero-limit blocks");
+    let page = p
+        .query()
+        .func_blocks_page(BASE, 0, 0)
+        .expect("zero-limit blocks");
     assert_eq!(page.total, WANT_BLOCKS);
     assert!(page.items.is_empty());
     assert_eq!((page.limit, page.next_offset, page.offset), (0, None, 0));
     let page = p
+        .query()
         .func_block_insns_page(BASE, BASE, 0, 0)
         .expect("zero-limit insns");
     assert_eq!(page.total, FAT_INSNS);
@@ -274,11 +283,15 @@ fn page_contract_edges() {
     assert_eq!(page.next_offset, None);
 
     // Huge limits clip to the 1024-row cap and report the clipped limit.
-    let page = p.func_blocks_page(BASE, 0, 5000).expect("clipped blocks");
+    let page = p
+        .query()
+        .func_blocks_page(BASE, 0, 5000)
+        .expect("clipped blocks");
     assert_eq!(page.limit, 1024);
     assert_eq!(page.items.len(), 1024);
     assert_eq!(page.next_offset, Some(1024));
     let page = p
+        .query()
         .func_block_insns_page(BASE, BASE, 0, usize::MAX)
         .expect("clipped insns");
     assert_eq!(page.limit, 1024);
@@ -287,11 +300,13 @@ fn page_contract_edges() {
 
     // Final partial page carries the tail and a null next.
     let page = p
+        .query()
         .func_blocks_page(BASE, WANT_BLOCKS - 1, 1024)
         .expect("final page");
     assert_eq!(page.items.len(), 1);
     assert_eq!(page.next_offset, None);
     let page = p
+        .query()
         .func_block_insns_page(BASE, BASE, FAT_INSNS - 1, 50)
         .expect("final insns");
     assert_eq!(page.items.len(), 1);
@@ -299,6 +314,7 @@ fn page_contract_edges() {
 
     // Offset past the end is an empty page with the exact total, not an error.
     let page = p
+        .query()
         .func_blocks_page(BASE, WANT_BLOCKS + 100, 50)
         .expect("past-end blocks");
     assert_eq!(page.total, WANT_BLOCKS);
@@ -306,6 +322,7 @@ fn page_contract_edges() {
     assert_eq!(page.next_offset, None);
     assert_eq!(page.offset, WANT_BLOCKS + 100);
     let page = p
+        .query()
         .func_block_insns_page(BASE, BASE, usize::MAX, 50)
         .expect("past-end insns");
     assert_eq!(page.total, FAT_INSNS);
@@ -313,23 +330,38 @@ fn page_contract_edges() {
     assert_eq!(page.next_offset, None);
 
     // Interior addresses resolve exactly like func_detail.
-    let detail = p.func_detail(BASE + 7).expect("interior detail");
+    let detail = p.query().func_detail(BASE + 7).expect("interior detail");
     assert_eq!(detail["entry"], BASE);
-    assert_eq!(p.func_meta(BASE + 7).expect("interior meta").entry, BASE);
-    let at_entry = p.func_blocks_page(BASE, 0, 5).expect("entry page");
-    let inside = p.func_blocks_page(BASE + 7, 0, 5).expect("interior page");
+    assert_eq!(
+        p.query().func_meta(BASE + 7).expect("interior meta").entry,
+        BASE
+    );
+    let at_entry = p.query().func_blocks_page(BASE, 0, 5).expect("entry page");
+    let inside = p
+        .query()
+        .func_blocks_page(BASE + 7, 0, 5)
+        .expect("interior page");
     assert_eq!(at_entry.items, inside.items);
 
     // Unknown function: every view reports NotFound.
     let nowhere = 0xDEAD_BEEF;
-    assert!(is_not_found(p.func_meta(nowhere)));
-    assert!(is_not_found(p.func_blocks_page(nowhere, 0, 10)));
-    assert!(is_not_found(p.func_block_insns_page(nowhere, BASE, 0, 10)));
+    assert!(is_not_found(p.query().func_meta(nowhere)));
+    assert!(is_not_found(p.query().func_blocks_page(nowhere, 0, 10)));
+    assert!(is_not_found(
+        p.query().func_block_insns_page(nowhere, BASE, 0, 10)
+    ));
 
     // Block interior (not a block start) of the same function: NotFound.
-    assert!(is_not_found(p.func_block_insns_page(BASE, BASE + 1, 0, 10)));
+    assert!(is_not_found(p.query().func_block_insns_page(
+        BASE,
+        BASE + 1,
+        0,
+        10
+    )));
     // Unmapped block address: NotFound.
-    assert!(is_not_found(p.func_block_insns_page(BASE, nowhere, 0, 10)));
+    assert!(is_not_found(
+        p.query().func_block_insns_page(BASE, nowhere, 0, 10)
+    ));
     common::cleanup(&dir);
 }
 
@@ -343,8 +375,8 @@ fn foreign_block_is_not_found() {
     assert!(p.analysis().functions.contains_key(&callee));
 
     // Call counts, not target arrays.
-    assert_eq!(p.func_meta(caller).expect("caller meta").calls, 1);
-    assert_eq!(p.func_meta(callee).expect("callee meta").calls, 0);
+    assert_eq!(p.query().func_meta(caller).expect("caller meta").calls, 1);
+    assert_eq!(p.query().func_meta(callee).expect("callee meta").calls, 0);
 
     let callee_block = *p.analysis().functions[&callee]
         .blocks
@@ -358,19 +390,20 @@ fn foreign_block_is_not_found() {
         .expect("caller has a block");
     // Each block reads fine under its own function ...
     assert!(
-        !p.func_block_insns_page(callee, callee_block, 0, 10)
+        !p.query()
+            .func_block_insns_page(callee, callee_block, 0, 10)
             .expect("own block")
             .items
             .is_empty()
     );
     // ... but a block owned by another function is NotFound either way.
-    assert!(is_not_found(p.func_block_insns_page(
+    assert!(is_not_found(p.query().func_block_insns_page(
         caller,
         callee_block,
         0,
         10
     )));
-    assert!(is_not_found(p.func_block_insns_page(
+    assert!(is_not_found(p.query().func_block_insns_page(
         callee,
         caller_block,
         0,
@@ -384,7 +417,8 @@ fn compact_meta_has_no_unbounded_arrays() {
     let dir = common::tmpdir("func-pages-meta");
     let mut p = open_big(&dir, "big.bin");
 
-    let value = serde_json::to_value(p.func_meta(BASE).expect("meta")).expect("meta serializes");
+    let value =
+        serde_json::to_value(p.query().func_meta(BASE).expect("meta")).expect("meta serializes");
     let obj = value.as_object().expect("meta is an object");
     let keys: BTreeSet<&str> = obj.keys().map(String::as_str).collect();
     assert_eq!(
@@ -415,7 +449,7 @@ fn compact_meta_has_no_unbounded_arrays() {
 
     // The envelope shape matches the protocol-1 contract.
     let envelope: serde_json::Value =
-        serde_json::to_value(p.func_blocks_page(BASE, 0, 5).expect("page"))
+        serde_json::to_value(p.query().func_blocks_page(BASE, 0, 5).expect("page"))
             .expect("page serializes");
     let page_obj = envelope.as_object().expect("page is an object");
     let page_keys: BTreeSet<&str> = page_obj.keys().map(String::as_str).collect();
@@ -436,11 +470,16 @@ fn compact_meta_has_no_unbounded_arrays() {
     // Renames resolve through the compact view, including interior queries.
     p.rename_function(BASE, "big").expect("rename works");
     assert_eq!(
-        p.func_meta(BASE).expect("renamed meta").name.as_deref(),
+        p.query()
+            .func_meta(BASE)
+            .expect("renamed meta")
+            .name
+            .as_deref(),
         Some("big")
     );
     assert_eq!(
-        p.func_meta(BASE + 3)
+        p.query()
+            .func_meta(BASE + 3)
             .expect("interior renamed meta")
             .name
             .as_deref(),
@@ -453,7 +492,7 @@ fn compact_meta_has_no_unbounded_arrays() {
 fn pages_materialize_page_sized_rows() {
     let dir = common::tmpdir("func-pages-alloc");
     let p = open_big(&dir, "big.bin");
-    assert_eq!(p.func_meta(BASE).expect("meta").blocks, WANT_BLOCKS);
+    assert_eq!(p.query().func_meta(BASE).expect("meta").blocks, WANT_BLOCKS);
 
     // Block pages: allocation grows with the page, never the function.
     let measure_blocks = |offset: usize, limit: usize| {
@@ -461,6 +500,7 @@ fn pages_materialize_page_sized_rows() {
             s.spawn(|| {
                 reset_thread_allocs();
                 let items = p
+                    .query()
                     .func_blocks_page(BASE, offset, limit)
                     .expect("blocks page")
                     .items;
@@ -499,6 +539,7 @@ fn pages_materialize_page_sized_rows() {
             s.spawn(|| {
                 reset_thread_allocs();
                 let items = p
+                    .query()
                     .func_block_insns_page(BASE, BASE, offset, limit)
                     .expect("insns page")
                     .items;
@@ -533,6 +574,6 @@ fn pages_materialize_page_sized_rows() {
 
     // Silence the unused-import warning path: Page is part of the signature.
     let _: Page<binscout::analysis::BlockSummary> =
-        p.func_blocks_page(BASE, 0, 1).expect("typed page");
+        p.query().func_blocks_page(BASE, 0, 1).expect("typed page");
     common::cleanup(&dir);
 }

@@ -141,52 +141,57 @@ fn every_addr_has_matching_hex() {
     let entry = builders::BASIC_ENTRY_VA;
 
     check_value(
-        &Value::Array(p.functions_filtered(&Default::default(), 0, 50)),
+        &Value::Array(p.query().functions_filtered(&Default::default(), 0, 50)),
         "functions",
     );
-    check_value(&p.func_detail(entry).expect("func"), "func");
+    check_value(&p.query().func_detail(entry).expect("func"), "func");
     check_value(
-        &p.func_detail(entry + 1).expect("mid-function snap"),
+        &p.query().func_detail(entry + 1).expect("mid-function snap"),
         "func-mid",
     );
-    check_value(&p.cfg_of(entry).expect("cfg"), "cfg");
-    check_value(&p.structure_of(entry).expect("structure"), "structure");
-    check_value(&p.pseudo_of(entry).expect("pseudo"), "pseudo");
+    check_value(&p.query().cfg_of(entry).expect("cfg"), "cfg");
     check_value(
-        &p.func_detail(entry + 1).expect("mid-function snap"),
+        &p.query().structure_of(entry).expect("structure"),
+        "structure",
+    );
+    check_value(&p.query().pseudo_of(entry).expect("pseudo"), "pseudo");
+    check_value(
+        &p.query().func_detail(entry + 1).expect("mid-function snap"),
         "func-mid",
     );
     check_value(
-        &serde_json::to_value(p.disasm_at(entry, 16).expect("disasm")).expect("json"),
+        &serde_json::to_value(p.query().disasm_at(entry, 16).expect("disasm")).expect("json"),
         "disasm",
     );
-    check_value(&p.ir_at(entry, 16).expect("ir"), "ir");
+    check_value(&p.query().ir_at(entry, 16).expect("ir"), "ir");
     check_value(
-        &p.ir_coverage_at(binscout::disasm::Arch::X86_32, entry, 16)
+        &p.query()
+            .ir_coverage_at(binscout::disasm::Arch::X86_32, entry, 16)
             .expect("ir-coverage"),
         "ir-coverage",
     );
     check_value(
-        &serde_json::to_value(p.query_xrefs(None, None, None, 0, 100)).expect("json"),
+        &serde_json::to_value(p.query().xrefs(None, None, None, 0, 100)).expect("json"),
         "xrefs",
     );
     check_value(
         &serde_json::to_value(
-            p.query_strings(&binscout::analysis::StringsFilter {
-                include_code: true,
-                limit: 100,
-                ..Default::default()
-            })
-            .expect("strings"),
+            p.query()
+                .strings(&binscout::analysis::StringsFilter {
+                    include_code: true,
+                    limit: 100,
+                    ..Default::default()
+                })
+                .expect("strings"),
         )
         .expect("json"),
         "strings",
     );
-    check_value(&p.sections_json(), "sections");
-    check_value(&p.symbols_json(), "symbols");
-    check_value(&p.annotation_json(entry), "annotate");
+    check_value(&p.query().sections_json(), "sections");
+    check_value(&p.query().symbols_json(), "symbols");
+    check_value(&p.query().annotation_json(entry), "annotate");
     check_value(
-        &serde_json::to_value(p.project_info()).expect("json"),
+        &serde_json::to_value(p.query().project_info()).expect("json"),
         "project_info",
     );
     // Analysis-level summaries (same Serialize impls, direct API).
@@ -204,10 +209,10 @@ fn every_addr_has_matching_hex() {
     let g = open_test_project(&dir, builders::GARBAGE_NAME);
     let bytes = builders::build(builders::GARBAGE_NAME);
     check_value(
-        &serde_json::to_value(g.disasm_at(0, bytes.len()).expect("partial")).expect("json"),
+        &serde_json::to_value(g.query().disasm_at(0, bytes.len()).expect("partial")).expect("json"),
         "garbage-disasm",
     );
-    check_value(&g.ir_at(0, bytes.len()).expect("ir"), "garbage-ir");
+    check_value(&g.query().ir_at(0, bytes.len()).expect("ir"), "garbage-ir");
     cleanup(&dir);
 }
 
@@ -216,6 +221,7 @@ fn ops_have_no_masm_suffix() {
     let dir = tmpdir("masm-suffix");
     let p = open_test_project(&dir, builders::BASIC_NAME);
     let partial = p
+        .query()
         .disasm_at(builders::BASIC_ENTRY_VA, 8)
         .expect("entry prefix");
     // push ebp; mov ebp,esp; push 0x402100.
@@ -254,8 +260,12 @@ fn ops_have_no_masm_suffix() {
 fn golden_disasm_prefix() {
     let dir = tmpdir("golden-disasm");
     let p = open_test_project(&dir, builders::BASIC_NAME);
-    let v = serde_json::to_value(p.disasm_at(builders::BASIC_ENTRY_VA, 8).expect("prefix"))
-        .expect("json");
+    let v = serde_json::to_value(
+        p.query()
+            .disasm_at(builders::BASIC_ENTRY_VA, 8)
+            .expect("prefix"),
+    )
+    .expect("json");
     let want = json!({
         "error_at": null,
         "insns": [
@@ -430,7 +440,8 @@ fn ir_coverage_range_shape_and_mismatch() {
     );
 
     let v = serde_json::to_value(
-        p.ir_coverage_at(binscout::disasm::Arch::X86_32, entry, 16)
+        p.query()
+            .ir_coverage_at(binscout::disasm::Arch::X86_32, entry, 16)
             .expect("range"),
     )
     .expect("json");
@@ -447,6 +458,7 @@ fn ir_coverage_range_shape_and_mismatch() {
     );
 
     let err = p
+        .query()
         .ir_coverage_at(binscout::disasm::Arch::Aarch64, entry, 16)
         .unwrap_err();
     assert!(

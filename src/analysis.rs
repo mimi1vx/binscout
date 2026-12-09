@@ -1164,7 +1164,7 @@ impl Analysis {
     /// when a user seed mode overrode it. `None` for an unknown entry
     /// (callers snap addresses with
     /// [`Analysis::containing_function`] first, as
-    /// [`crate::Snapshot::structure_of`] does).
+    /// [`crate::query::Query::structure_of`] does).
     #[must_use]
     pub fn structure_of(&self, entry: u64) -> Option<FuncStructure> {
         self.functions

@@ -262,7 +262,7 @@ fn project_snaps_and_stays_read_only() {
     )
     .expect("loop opens");
 
-    let v = p.pseudo_of(BASE).expect("pseudo");
+    let v = p.query().pseudo_of(BASE).expect("pseudo");
     assert_eq!(v["entry"], BASE);
     assert_eq!(v["entry_hex"], format!("{BASE:#x}"));
     assert_eq!(v["pseudo"]["warning"], PSEUDO_WARNING);
@@ -276,7 +276,7 @@ fn project_snaps_and_stays_read_only() {
         "{v}"
     );
 
-    let snapped = p.pseudo_of(BASE + 1).expect("snap");
+    let snapped = p.query().pseudo_of(BASE + 1).expect("snap");
     assert_eq!(snapped["entry"], v["entry"]);
     assert_eq!(snapped["pseudo"], v["pseudo"], "snap keeps the entry view");
     assert_eq!(
@@ -292,7 +292,7 @@ fn project_snaps_and_stays_read_only() {
     assert_eq!(v["query_addr"], BASE, "entry view echoes the entry");
 
     assert!(
-        p.pseudo_of(0xdead).is_err(),
+        p.query().pseudo_of(0xdead).is_err(),
         "outside any function is NotFound"
     );
     assert!(!db.exists(), "reads never create the sidecar");

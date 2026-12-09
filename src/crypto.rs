@@ -146,7 +146,7 @@ pub static CRYPTO_CONSTS: &[CryptoConst] = &[
 
 /// One crypto-constant hit: the table name plus match provenance.
 ///
-/// `xrefs_count` is filled in by [`crate::Snapshot::crypto_scan`] (all xref
+/// `xrefs_count` is filled in by [`crate::query::Query::crypto_scan`] (all xref
 /// kinds to `addr`); `0` means nothing in the analysis references the
 /// constant, which downgrades short rows like `tea-delta`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
