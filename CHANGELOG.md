@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0](https://github.com/mimi1vx/binscout/compare/v0.9.2...v0.10.0) - 2026-12-09
+
+### Fixed
+
+- *(query)* verify re-read bytes on the cache-hit headers path
+- derive ANALYSIS_REVISION at build time with golden output guard
+- *(deps)* clear deny advisories and refresh stale skips
+- *(deps)* support redb 5.0 compact and guard lifetimes
+
+### Other
+
+- extend Query parity coverage (clone, dyn surface, loader byte helpers)
+- sweep facade-split references in rustdoc, book, and AGENTS.md
+- [**breaking**] drop Deref scaffold, route accessors via views
+- [**breaking**] add Annotate view over &mut Snapshot
+- [**breaking**] diff over Query, transfer_document becomes annotations free fn
+- [**breaking**] add Query view over Source, fold LoaderSnapshot reads
+- [**breaking**] move row types, byte helpers, and read caps to query
+- [**breaking**] rename LoaderProject to LoaderSnapshot, add sealed Source trait
+- extract Snapshot, keep Project as a thin Deref wrapper
+- [**breaking**] move Page and page_envelope into protocol
+- add protocol StringsRequest and root parse_seed_mode
+- *(book)* elide build-derived analysis revision in protocol samples
+- *(book)* de-quote internal versions in migration guidance
+- *(book)* drop stale schema and revision numbers from sidecar format
+- *(book)* list all ten ISAs and twelve discovery reasons in architecture
+- *(disasm)* own control-flow classification at the decode layer
+- cover every paged CLI command and MCP tool in one matrix
+- hoist big_blob fixture helper into tests/common
+- *(protocol)* unify page-size caps behind one wire-limits module
+- *(db)* pin enum wire codes with round-trip test
+- *(db)* dedup row codec via repr(u8) and TryFrom
+- *(db)* pin sidecar wire codes on domain enums
+- *(deps)* bump redb from 4.6.0 to 5.0.0
+- *(deps)* bump the cargo-minor-patch group with 3 updates
+- *(deps)* bump EmbarkStudios/cargo-deny-action
+- *(deps)* bump EmbarkStudios/cargo-deny-action
+- *(deps)* bump the cargo-minor-patch group with 5 updates
+
 ## [0.9.2](https://github.com/mimi1vx/binscout/compare/v0.9.1...v0.9.2) - 2026-11-23
 
 ### Fixed
