@@ -129,7 +129,7 @@ pub struct TypeField {
 ///
 /// There is no type system: this is documentation for agents, formatted by
 /// [`format_type_hint`] into the comment channel (`comment` accepts any
-/// address, [`Project::set_type_hint`](crate::Project::set_type_hint))
+/// address, [`Snapshot::set_type_hint`](crate::Snapshot::set_type_hint))
 /// and read back with [`parse_type_hint`]. Nothing validates the layout
 /// against the binary; a wrong hint misleads exactly like a wrong
 /// free-text comment.
@@ -310,8 +310,8 @@ pub fn type_hint_json(hint: &TypeHint) -> serde_json::Value {
 /// compact JSON (`{"kind":"struct","name":..,"size":..,"fields":[..]}`).
 ///
 /// The result stores via
-/// [`Project::set_comment`](crate::Project::set_comment) (or
-/// [`Project::set_type_hint`](crate::Project::set_type_hint)) under the
+/// [`Snapshot::set_comment`](crate::Snapshot::set_comment) (or
+/// [`Snapshot::set_type_hint`](crate::Snapshot::set_type_hint)) under the
 /// same any-address, 8 KiB-cap rules as any comment.
 ///
 /// # Errors
