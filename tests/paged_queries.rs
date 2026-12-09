@@ -6,15 +6,28 @@
 //! `strings_page_filtered` additionally preserves lazy pattern error
 //! semantics (bad/overlong patterns error only when a row survives earlier
 //! filters, even for zero-limit/beyond-end pages).
+//!
+//! The transport matrix below covers every paged CLI command and every paged
+//! MCP tool against one shared fixture: each surface must emit the same
+//! protocol-1 envelope with a `total` walked exactly once via `next_offset`.
+//! Zero-hit tools still validate the envelope shape; the big-block blob
+//! carries the non-vacuous cap/clip proof.
+
+mod common;
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 use binscout::analysis::{Analysis, StringsFilter, Xref, XrefKind};
 use binscout::disasm::{Arch, Insn};
 use binscout::loader::strings::{Encoding, MAX_PATTERN_LEN, StringHit};
 use binscout::protocol::MAX_ROWS;
+use serde_json::{Value, json};
+
+use common::{binscout_bin, cleanup, mcp_bin, temp_db, tmpdir, write_bin, write_fixture};
 
 thread_local! {
     static THREAD_ALLOC_BYTES: Cell<usize> = const { Cell::new(0) };
@@ -619,4 +632,435 @@ fn allocation_scales_with_page_not_matches_xrefs() {
         "large xref page must allocate ~page vec only, got {large_count} allocs"
     );
     assert_eq!(&large[..5], &small[..]);
+}
+
+// --- Transport matrix: every paged CLI command and MCP tool emits the
+// --- same protocol-1 envelope. Zero-hit tools validate the shape; the
+// --- big-block blob below carries the non-vacuous cap proof.
+
+/// Assert the protocol-1 page envelope invariants for one paged payload.
+fn assert_page(v: &Value, offset: usize, requested_limit: usize, what: &str) {
+    assert_eq!(v["protocol"], 1, "{what}: protocol revision: {v}");
+    let total = v["total"].as_u64().expect("{what}: total") as usize;
+    let limit = v["limit"].as_u64().expect("{what}: limit") as usize;
+    let items = v["items"].as_array().expect("{what}: items");
+    assert_eq!(v["offset"], offset, "{what}: offset echoed: {v}");
+    assert!(
+        limit <= MAX_ROWS,
+        "{what}: limit clipped to the row cap: {v}"
+    );
+    assert!(
+        limit <= requested_limit,
+        "{what}: limit never exceeds the request: {v}"
+    );
+    assert!(
+        items.len() <= limit,
+        "{what}: page holds at most the limit: {v}"
+    );
+    if !items.is_empty() {
+        assert!(
+            total >= offset + items.len(),
+            "{what}: total covers the page: {v}"
+        );
+    }
+    let next = v["next_offset"].as_u64();
+    if limit == 0 {
+        assert!(next.is_none(), "{what}: zero limit ends paging: {v}");
+    } else if offset + items.len() < total {
+        assert_eq!(
+            next,
+            Some((offset + items.len()) as u64),
+            "{what}: next page continues: {v}"
+        );
+    } else {
+        assert!(next.is_none(), "{what}: exhausted page ends: {v}");
+    }
+}
+
+/// Assert the three `diff` list envelopes share one offset/limit.
+fn assert_diff(v: &Value, offset: usize, requested_limit: usize, what: &str) {
+    for list in ["added", "removed", "changed"] {
+        assert_page(&v[list], offset, requested_limit, &format!("{what}/{list}"));
+    }
+}
+
+/// Run the CLI; stdout must be one JSON value and the exit must succeed.
+fn run_cli(args: &[&str]) -> Value {
+    let out = Command::new(binscout_bin())
+        .args(args)
+        .output()
+        .expect("spawn binscout");
+    let text = String::from_utf8(out.stdout).expect("stdout is utf-8");
+    let v: Value = serde_json::from_str(text.trim_end())
+        .unwrap_or_else(|_| panic!("stdout must be one JSON value, got: {text:?}"));
+    assert!(out.status.success(), "CLI failed: {v}");
+    v
+}
+
+#[test]
+fn cli_page_envelope_matrix_covers_every_paged_command() {
+    let dir = tmpdir("paged-matrix-cli");
+    let bin = write_fixture(&dir, "pe32-basic.exe").display().to_string();
+    let db = temp_db(&dir, "matrix").display().to_string();
+    // Two copies for `diff`: identical builds diff to three empty pages.
+    let pe = common::fixture_bytes("pe32-basic.exe");
+    let bin_a = write_bin(&dir, "a.exe", &pe).display().to_string();
+    let bin_b = write_bin(&dir, "b.exe", &pe).display().to_string();
+    let db_a = temp_db(&dir, "a").display().to_string();
+    let db_b = temp_db(&dir, "b").display().to_string();
+    #[cfg(feature = "yara")]
+    let yara_rules = {
+        let p = dir.join("save.yar");
+        std::fs::write(&p, r#"rule save { strings: $a = "SAVE" condition: $a }"#)
+            .expect("write rules");
+        p.display().to_string()
+    };
+
+    let over = (MAX_ROWS + 1).to_string();
+    let entry = "0x401000";
+    let rows: Vec<(&str, Vec<String>)> = [
+        ("functions", vec![bin.clone()]),
+        ("blocks", vec![bin.clone(), entry.to_string()]),
+        (
+            "block-insns",
+            vec![bin.clone(), entry.to_string(), entry.to_string()],
+        ),
+        ("diagnostics", vec![bin.clone()]),
+        ("callees", vec![bin.clone(), entry.to_string()]),
+        ("callers", vec![bin.clone(), entry.to_string()]),
+        ("slice", vec![bin.clone(), entry.to_string()]),
+        ("xrefs", vec![bin.clone()]),
+        ("strings", vec![bin.clone()]),
+        ("stack-strings", vec![bin.clone()]),
+        ("flirt-hints", vec![bin.clone()]),
+        ("go-funcs", vec![bin.clone()]),
+        ("search-bytes", vec![bin.clone(), "55 89 E5".to_string()]),
+        ("crypto-scan", vec![bin.clone()]),
+        #[cfg(feature = "yara")]
+        ("scan-yara", vec![bin.clone(), yara_rules.clone()]),
+    ]
+    .into_iter()
+    .collect();
+    for (name, tail) in &rows {
+        let mut args: Vec<String> = vec!["--db".to_string(), db.clone(), (*name).to_string()];
+        args.extend(tail.iter().cloned());
+        args.push("--limit".to_string());
+        args.push(over.clone());
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let v = run_cli(&refs);
+        assert_page(&v, 0, MAX_ROWS + 1, name);
+    }
+    // `diff` takes two binaries plus per-side DBs instead of `--db`.
+    let v = run_cli(&[
+        "diff", &bin_a, &bin_b, "--db-a", &db_a, "--db-b", &db_b, "--limit", &over,
+    ]);
+    assert_diff(&v, 0, MAX_ROWS + 1, "diff");
+
+    // Limit-1 walks rebuild the exact total for the row-bearing commands.
+    walk_cli(&["--db", &db, "xrefs", &bin], "--offset", "xrefs");
+    walk_cli(&["--db", &db, "strings", &bin], "--start", "strings");
+    walk_cli(
+        &["--db", &db, "search-bytes", &bin, "55 89 E5"],
+        "--offset",
+        "search-bytes",
+    );
+    walk_cli(
+        &["--db", &db, "block-insns", &bin, entry, entry],
+        "--offset",
+        "block-insns",
+    );
+
+    // Limit 0 and past-end offsets are normal empty pages, not errors.
+    let v = run_cli(&["--db", &db, "functions", &bin, "--limit", "0"]);
+    assert_page(&v, 0, 0, "functions/limit-0");
+    let v = run_cli(&["--db", &db, "functions", &bin, "--offset", "99999"]);
+    assert_page(&v, 99999, 50, "functions/past-end");
+    cleanup(&dir);
+}
+
+/// Walk one CLI command with `--limit 1` from offset 0 to exhaustion,
+/// following `next_offset`; the recovered rows must equal `total`.
+fn walk_cli(base: &[&str], offset_flag: &str, name: &str) {
+    let mut offset = 0usize;
+    let mut recovered = 0usize;
+    let total = loop {
+        let mut args: Vec<String> = base.iter().map(|s| s.to_string()).collect();
+        args.push(offset_flag.to_string());
+        args.push(offset.to_string());
+        args.push("--limit".to_string());
+        args.push("1".to_string());
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let v = run_cli(&refs);
+        assert_page(&v, offset, 1, name);
+        let t = v["total"].as_u64().expect("total") as usize;
+        recovered += v["items"].as_array().expect("items").len();
+        match v["next_offset"].as_u64() {
+            Some(next) => offset = next as usize,
+            None => break t,
+        }
+    };
+    assert_eq!(recovered, total, "{name}: walked rows must equal total");
+}
+
+#[test]
+fn cli_big_blob_pages_clip_at_max_rows() {
+    // Non-vacuous cap proof: 1201 blocks / 2701 instructions.
+    let dir = tmpdir("paged-big-blob");
+    let bin = write_bin(&dir, "big.bin", &common::big_blob())
+        .display()
+        .to_string();
+    let db = temp_db(&dir, "big").display().to_string();
+    let d = db.as_str();
+
+    let v = run_cli(&["--db", d, "blocks", &bin, "0x0", "--limit", "5000"]);
+    assert_eq!(v["total"], 1201);
+    assert_page(&v, 0, 5000, "blocks/big-blob");
+    assert_eq!(v["limit"], MAX_ROWS);
+    assert_eq!(v["items"].as_array().expect("items").len(), MAX_ROWS);
+    assert_eq!(v["next_offset"], MAX_ROWS);
+    // Second page holds the remaining 177 rows and ends paging.
+    let v = run_cli(&[
+        "--db", d, "blocks", &bin, "0x0", "--offset", "1024", "--limit", "5000",
+    ]);
+    assert_page(&v, 1024, 5000, "blocks/big-blob-tail");
+    assert_eq!(v["items"].as_array().expect("items").len(), 177);
+    assert!(v["next_offset"].is_null());
+
+    // The 1501-instruction opening block clips the same way.
+    let head = run_cli(&["--db", d, "blocks", &bin, "0x0", "--limit", "1"]);
+    let first = head["items"][0]["start"]
+        .as_u64()
+        .expect("start")
+        .to_string();
+    let v = run_cli(&[
+        "--db",
+        d,
+        "block-insns",
+        &bin,
+        "0x0",
+        &first,
+        "--limit",
+        "5000",
+    ]);
+    assert_eq!(v["total"], 1501);
+    assert_page(&v, 0, 5000, "block-insns/big-blob");
+    assert_eq!(v["limit"], MAX_ROWS);
+    assert_eq!(v["items"].as_array().expect("items").len(), MAX_ROWS);
+    assert_eq!(v["next_offset"], MAX_ROWS);
+
+    // Zero limit and past-end offsets stay normal empty pages.
+    let v = run_cli(&["--db", d, "blocks", &bin, "0x0", "--limit", "0"]);
+    assert_page(&v, 0, 0, "blocks/limit-0");
+    let v = run_cli(&["--db", d, "blocks", &bin, "0x0", "--offset", "99999"]);
+    assert_eq!(v["total"], 1201);
+    assert_page(&v, 99999, 50, "blocks/past-end");
+    cleanup(&dir);
+}
+
+// --- MCP transport matrix: the same 16 surfaces over one server session. ---
+
+fn mcp_req(id: u64, method: &str, params: Value) -> String {
+    serde_json::to_string(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
+        .expect("request serializes")
+}
+
+fn mcp_call(id: u64, name: &str, args: Value) -> String {
+    mcp_req(id, "tools/call", json!({"name": name, "arguments": args}))
+}
+
+/// One JSON-RPC request line plus notification; returns response lines.
+fn mcp_session(lines: &[String]) -> Vec<Value> {
+    let mut child = Command::new(mcp_bin())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn binscout-mcp");
+    {
+        let stdin = child.stdin.as_mut().expect("piped stdin");
+        for line in lines {
+            writeln!(stdin, "{line}").expect("write request");
+        }
+    }
+    let out = child.wait_with_output().expect("server exits on stdin EOF");
+    assert!(out.status.success(), "server exit: {}", out.status);
+    let text = String::from_utf8(out.stdout).expect("stdout utf-8");
+    text.lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| {
+            serde_json::from_str(l).unwrap_or_else(|_| panic!("response line must be JSON: {l:?}"))
+        })
+        .collect()
+}
+
+/// Tool result text payload (asserts `isError` is absent/false).
+fn mcp_tool_text(resp: &Value) -> &str {
+    let result = resp
+        .get("result")
+        .unwrap_or_else(|| panic!("tool must return result: {resp}"));
+    assert_ne!(
+        result.get("isError"),
+        Some(&Value::Bool(true)),
+        "tool error: {resp}"
+    );
+    result["content"][0]["text"].as_str().expect("text content")
+}
+
+#[test]
+fn mcp_page_envelope_matrix_covers_every_paged_tool() {
+    let dir = tmpdir("paged-matrix-mcp");
+    let bin = write_fixture(&dir, "pe32-basic.exe").display().to_string();
+    let db = temp_db(&dir, "matrix").display().to_string();
+    let b = || Value::String(bin.clone());
+    let d = || Value::String(db.clone());
+    // Two copies for `diff`, mirroring the CLI matrix.
+    let pe = common::fixture_bytes("pe32-basic.exe");
+    let bin_a = write_bin(&dir, "a.exe", &pe).display().to_string();
+    let bin_b = write_bin(&dir, "b.exe", &pe).display().to_string();
+    let db_a = temp_db(&dir, "a").display().to_string();
+    let db_b = temp_db(&dir, "b").display().to_string();
+    #[cfg(feature = "yara")]
+    let yara_rules = {
+        let p = dir.join("save.yar");
+        std::fs::write(&p, r#"rule save { strings: $a = "SAVE" condition: $a }"#)
+            .expect("write rules");
+        p.display().to_string()
+    };
+    let entry = "0x401000";
+    let over = MAX_ROWS + 1;
+
+    let lines = vec![
+        mcp_req(
+            1,
+            "initialize",
+            json!({"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}),
+        ),
+        serde_json::to_string(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+            .expect("n"),
+        mcp_call(
+            10,
+            "functions",
+            json!({"binary": b(), "db": d(), "limit": over}),
+        ),
+        mcp_call(
+            11,
+            "blocks",
+            json!({"binary": b(), "db": d(), "addr": entry, "limit": over}),
+        ),
+        mcp_call(
+            12,
+            "block_insns",
+            json!({"binary": b(), "db": d(), "addr": entry, "block": entry, "limit": over}),
+        ),
+        mcp_call(
+            13,
+            "diagnostics",
+            json!({"binary": b(), "db": d(), "limit": over}),
+        ),
+        mcp_call(
+            14,
+            "callees",
+            json!({"binary": b(), "db": d(), "addr": entry, "limit": over}),
+        ),
+        mcp_call(
+            15,
+            "callers",
+            json!({"binary": b(), "db": d(), "addr": entry, "limit": over}),
+        ),
+        mcp_call(
+            16,
+            "slice",
+            json!({"binary": b(), "db": d(), "addr": entry, "limit": over}),
+        ),
+        mcp_call(
+            17,
+            "xrefs",
+            json!({"binary": b(), "db": d(), "limit": over}),
+        ),
+        mcp_call(
+            18,
+            "strings",
+            json!({"binary": b(), "db": d(), "limit": over}),
+        ),
+        mcp_call(
+            19,
+            "stack_strings",
+            json!({"binary": b(), "db": d(), "limit": over}),
+        ),
+        mcp_call(
+            20,
+            "flirt_hints",
+            json!({"binary": b(), "db": d(), "limit": over}),
+        ),
+        mcp_call(
+            21,
+            "go_funcs",
+            json!({"binary": b(), "db": d(), "limit": over}),
+        ),
+        mcp_call(
+            22,
+            "search_bytes",
+            json!({"binary": b(), "db": d(), "pattern": "55 89 E5", "limit": over}),
+        ),
+        mcp_call(
+            23,
+            "crypto_scan",
+            json!({"binary": b(), "db": d(), "limit": over}),
+        ),
+        #[cfg(feature = "yara")]
+        mcp_call(
+            24,
+            "scan_yara",
+            json!({"binary": b(), "db": d(), "rules": yara_rules, "limit": over}),
+        ),
+        mcp_call(
+            25,
+            "diff",
+            json!({"binary_a": bin_a, "binary_b": bin_b, "db_a": db_a, "db_b": db_b, "limit": over}),
+        ),
+        // Limit 0 and past-end offsets are normal empty pages, not errors.
+        mcp_call(
+            26,
+            "blocks",
+            json!({"binary": b(), "db": d(), "addr": entry, "limit": 0}),
+        ),
+        mcp_call(
+            27,
+            "blocks",
+            json!({"binary": b(), "db": d(), "addr": entry, "offset": 99999}),
+        ),
+    ];
+    let resps = mcp_session(&lines);
+    // Every request but the notification gets exactly one response.
+    assert_eq!(resps.len() + 1, lines.len(), "{resps:?}");
+    let by_id: HashMap<u64, &Value> = resps
+        .iter()
+        .map(|r| (r["id"].as_u64().expect("numeric id"), r))
+        .collect();
+    let tool_page =
+        |id: u64| -> Value { serde_json::from_str(mcp_tool_text(by_id[&id])).expect("tool json") };
+    for (id, name) in [
+        (10u64, "functions"),
+        (11, "blocks"),
+        (12, "block_insns"),
+        (13, "diagnostics"),
+        (14, "callees"),
+        (15, "callers"),
+        (16, "slice"),
+        (17, "xrefs"),
+        (18, "strings"),
+        (19, "stack_strings"),
+        (20, "flirt_hints"),
+        (21, "go_funcs"),
+        (22, "search_bytes"),
+        (23, "crypto_scan"),
+    ] {
+        assert_page(&tool_page(id), 0, over, name);
+    }
+    #[cfg(feature = "yara")]
+    assert_page(&tool_page(24), 0, over, "scan_yara");
+    assert_diff(&tool_page(25), 0, over, "diff");
+    assert_page(&tool_page(26), 0, 0, "blocks/limit-0");
+    assert_page(&tool_page(27), 99999, 50, "blocks/past-end");
+    cleanup(&dir);
 }
