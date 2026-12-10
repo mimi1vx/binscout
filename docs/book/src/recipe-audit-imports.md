@@ -26,7 +26,7 @@ $ binscout symbols fw.exe
 $ binscout sections fw.exe
 ```
 
-`symbols` returns `{"imports": [...], "exports": [...]}`. Each
+`symbols` returns `{"imports": [...], "exports": [...], "symbols": [...]}`. Each
 import carries its `library` and `name` plus the call pointer in
 `address`/`address_hex` (the `__stubs`/`__auth_stubs` entry on Mach-O,
 the IAT slot on PE, the GOT slot on ELF; null when unmapped);
@@ -60,8 +60,8 @@ no direct target, so they appear there too. Each diagnostics row
 carries `kind`, `addr` / `addr_hex`, the containing function
 (`func` / `func_hex`, null when in no function), and kind-specific
 `detail`. `--kind` accepts only
-`unresolved-indirect-jump`, `unresolved-indirect-call`, and
-`decode-failure`; `--func` snaps to its containing function and keeps
+`unresolved-indirect-jump`, `unresolved-indirect-call`, `noreturn-cut`,
+and `decode-failure`; `--func` snaps to its containing function and keeps
 only that function's sites (`NotFound` when in no function). Rows
 order by (`kind`, `addr`) under the page envelope. Querying never
 writes a sidecar. Zero retained records is not proof of complete

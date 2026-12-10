@@ -12,21 +12,23 @@ the current binaries.
 
 ## Tool count and versions
 
-The MCP server exposes 41 tools: `project_info`, `load`, `functions`,
+The MCP server exposes 43 tools: `project_info`, `load`, `functions`,
 `func`, `blocks`, `block_insns`, `diagnostics`, `disasm`, `bytes`, `cfg`,
 `structure`, `pseudo`, `callees`, `callers`, `slice`,
 `xrefs`, `strings`, `symbols`, `stats`, `sections`, `headers`, `ir`,
 `ir_coverage`, `flirt_hints`, `sig_gen`, `go_funcs`, `rename`, `comment`, `annotation`,
 `set_type_hint`, `get_type_hint`,
 `define_func`, `undefine_func`, `search_bytes`, `crypto_scan`,
-`annotations_export`, `annotations_import`, `diff`, `diff_func`, `stack_strings`, `batch`. The CLI has the same
-capabilities as 36 subcommands (`load` covers `project_info`;
-`annotate` covers `rename`/`comment`/`annotation`); the MCP `load` tool is the
+`scan_yara`, `annotations_export`, `annotations_import`, `diff`,
+`diff_func`, `patch`, `stack_strings`, `batch`. The CLI has the same
+capabilities as 38 subcommands (`load` covers `project_info`;
+`annotate` covers `rename`/`comment`/`annotation`; `scan-yara` requires
+the `yara` cargo feature); the MCP `load` tool is the
 sidecar-warming counterpart of the CLI `load`.
 
 Three versions move independently:
 
-- Crate `version` (e.g. `"0.3.0"`): the shipped software.
+- Crate `version` (e.g. `"0.10.0"`): the shipped software.
 - Wire `protocol` (currently `1`): the JSON shape contract. It
   appears in `project_info`, `stats`, and every page envelope.
 - Sidecar schema and analysis revision: internal storage details; the analysis
@@ -64,7 +66,7 @@ binary-taking command (CLI flags or the MCP `raw` object):
 
 ```sh
 $ binscout --raw --arch x86_64 --base 0x400000 load tests/fixtures/raw-x64.bin --db /tmp/blob.redb
-{"analysis_revision":…,"annotations":0,"arch":"x86_64","base":4194304,"base_hex":"0x400000","binary":"tests/fixtures/raw-x64.bin","blocks":1,"content_hash":3978597713856454298,"content_hash_hex":"0x3736d18a8e985e9a","db_path":"/tmp/blob.redb","debug_funcs":0,"diagnostics":0,"diagnostics_omitted":0,"diagnostics_truncated":false,"entry":null,"entry_hex":null,"format":"raw","functions":1,"inferred_omitted":0,"inferred_truncated":false,"insns":3,"mode":"raw","protocol":1,"reason":null,"size":3,"strings":0,"supported":true,"version":"0.8.0","xrefs":0}
+{"analysis_revision":…,"annotations":0,"arch":"x86_64","base":4194304,"base_hex":"0x400000","binary":"tests/fixtures/raw-x64.bin","blocks":1,"content_hash":3978597713856454298,"content_hash_hex":"0x3736d18a8e985e9a","db_path":"/tmp/blob.redb","debug_funcs":0,"diagnostics":0,"diagnostics_omitted":0,"diagnostics_truncated":false,"entry":null,"entry_hex":null,"format":"raw","functions":1,"inferred_omitted":0,"inferred_truncated":false,"insns":3,"mode":"raw","protocol":1,"reason":null,"size":3,"strings":0,"supported":true,"version":"0.10.0","xrefs":0}
 ```
 
 `arch` is one of `x86_64`, `x86_32`, `aarch64`, `arm32`, `thumb`,
@@ -93,7 +95,7 @@ anything by hand — `load` rewrites it.
 ## Diagnostics: what absence does not mean
 
 `diagnostics` pages provenance records — `unresolved-indirect-jump`,
-`unresolved-indirect-call`, `decode-failure` — filtered by `--kind`
+`unresolved-indirect-call`, `noreturn-cut`, `decode-failure` — filtered by `--kind`
 and containing-function `--func`. Querying never writes a sidecar.
 Zero retained records is not proof of complete recovery: records
 cap at 100,000 per project (`diagnostics_truncated` plus

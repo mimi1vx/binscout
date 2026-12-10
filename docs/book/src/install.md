@@ -22,8 +22,12 @@ cd binscout
 cargo install --path .
 ```
 
-This installs two binaries: `binscout` (the JSON CLI) and `binscout-mcp`
-(the MCP server). Verify with:
+This installs both `binscout` (JSON CLI) and `binscout-mcp` (MCP server).
+The optional `yara` feature enables YARA rule scanning: add `--features
+yara` to an install command from crates.io or a checkout. Without it,
+`scan-yara` and `scan_yara` return `Unsupported`.
+
+Verify with:
 
 ```sh
 binscout --help
