@@ -25,7 +25,8 @@ $ binscout symbols fw.exe
 
 `load` reports `arch`, `format`, `entry` / `entry_hex`, `mode`, and
 diagnostic totals, and caches the snapshot. `symbols` returns
-`{"imports": [...], "exports": [...]}` — exports often name the
+`{"imports": [...], "exports": [...], "symbols": [...]}` — exports and
+symbol-table names often name the
 candidate mains directly (for example, `basic_entry` in the
 `pe32-basic.exe` fixture at entry `0x401000`).
 

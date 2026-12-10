@@ -74,9 +74,10 @@ IR, analysis, database — and both the CLI (`binscout`) and the MCP server
   cap, atomic all-or-nothing merge with fail-on-conflict default).
 - **Database** (`db`): caches the snapshot and the user annotations in a
   `redb` sidecar; see [Sidecar format](sidecar-format.md). Cache
-  identity covers content, loader mapping, and analysis revision —
-  a changed binary, a different raw mapping, or an older
-  sidecar schema re-analyzes instead of replaying layouts.
+  identity covers content, loader mapping, explicit debug inputs, user
+  function seeds, and analysis revision — a changed binary, a different
+  raw mapping, a changed debug input or seed set, or an older sidecar
+  schema re-analyzes instead of replaying layouts.
 
 ## Format support
 

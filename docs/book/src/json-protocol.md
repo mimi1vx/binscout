@@ -13,7 +13,7 @@ Real example — opening the repo's `tests/fixtures/raw-x64.bin`:
 
 ```sh
 $ binscout load tests/fixtures/raw-x64.bin --db /tmp/blob.redb
-{"analysis_revision":…,"annotations":0,"arch":"x86_64","base":null,"base_hex":null,"binary":"tests/fixtures/raw-x64.bin","blocks":1,"content_hash":3978597713856454298,"content_hash_hex":"0x3736d18a8e985e9a","db_path":"/tmp/blob.redb","debug_funcs":0,"diagnostics":0,"diagnostics_omitted":0,"diagnostics_truncated":false,"entry":null,"entry_hex":null,"format":"raw","functions":1,"inferred_omitted":0,"inferred_truncated":false,"insns":3,"mode":"auto","protocol":1,"reason":null,"size":3,"strings":0,"supported":true,"version":"0.8.0","xrefs":0}
+{"analysis_revision":…,"annotations":0,"arch":"x86_64","base":null,"base_hex":null,"binary":"tests/fixtures/raw-x64.bin","blocks":1,"content_hash":3978597713856454298,"content_hash_hex":"0x3736d18a8e985e9a","db_path":"/tmp/blob.redb","debug_funcs":0,"diagnostics":0,"diagnostics_omitted":0,"diagnostics_truncated":false,"entry":null,"entry_hex":null,"format":"raw","functions":1,"inferred_omitted":0,"inferred_truncated":false,"insns":3,"mode":"auto","protocol":1,"reason":null,"size":3,"strings":0,"supported":true,"version":"0.10.0","xrefs":0}
 ```
 
 `content_hash_hex` is the exact `0x`-hex twin of `content_hash`
@@ -39,17 +39,21 @@ These stability guarantees hold across wire revisions:
   values are frozen below; new variants only add rows). Clap usage
   errors (unknown flags/subcommands, unparsable numbers): stderr,
   exit 2.
-- The analyzed binary is never written. The only write target is the
+- The analyzed binary is never written. The only writes are the
   `redb` sidecar (default `<binary>.rsdbg.redb`, overridable with global
-  `--db PATH` on the CLI or the `db` parameter on MCP tools). `load`
+  `--db PATH` on the CLI or the `db` parameter on MCP tools) and an
+  explicit `patch --out` patch file. `load`
   opens and saves a snapshot; every other read command opens without
-  saving and never creates a sidecar; `rename`/`comment` persist
-  immediately, as do `define-func`/`undefine-func` (which re-analyze
-  first so derived rows match the stored seeds). Failed validations
+  saving and never creates a sidecar; `rename`/`comment`/`type-hint`
+  persist immediately, as do `define-func`/`undefine-func` (which
+  re-analyze first so derived rows match the stored seeds) and
+  `annotations-import`. Failed validations
   never write.
 - MCP tools return one JSON document as text per call; failures are
-  tool errors, never silent empty results. Calls serialize behind one
-  lock because `redb` allows a single open handle per file per process.
+  tool errors, never silent empty results. Calls on the same binary or
+  sidecar serialize behind a per-entry lock and a per-sidecar handle
+  mutex (`redb` allows a single open handle per file per process); calls
+  on different binaries proceed concurrently.
   The `batch` tool is the exception that proves the rule: it still
   returns one document, but per-op failures are `{"error"}` elements of
   its `results` array (same message text the single tool would report)
@@ -71,7 +75,7 @@ addresses stay null on both sides instead of inventing an address.
 
 ## Three versions
 
-- Crate `version` (e.g. `"0.3.0"`): the shipped software, also served
+- Crate `version` (e.g. `"0.10.0"`): the shipped software, also served
   via CLI `--version` and `project_info`.
 - Wire `protocol` (integer, currently `1`): the JSON shape contract
   defined on this page. It appears in `project_info`, `stats`, and
@@ -159,7 +163,8 @@ Intentional breaking changes, each with migration notes:
   full-graph export and can still be large.
 - Paged queries (`functions`, `strings`, `stack_strings`,
   `go_funcs`, `xrefs`, `blocks`, `block_insns`, `diagnostics`,
-  `search-bytes`, `callees`, `callers`, `slice`, `flirt_hints`)
+  `search-bytes`, `crypto-scan`, `scan-yara`, `callees`, `callers`,
+  `slice`, `flirt_hints`)
   use the envelope above.
 - `project_info` and `stats` gain additive fields only (`protocol`,
   mapping identity, diagnostic totals, `content_hash_hex` alongside
@@ -268,7 +273,7 @@ Explicit raw mode never falls back to another mode on failure.
 
 ```sh
 $ binscout --raw --arch x86_64 --base 0x400000 load tests/fixtures/raw-x64.bin --db /tmp/raw.redb
-{"analysis_revision":…,"annotations":0,"arch":"x86_64","base":4194304,"base_hex":"0x400000","binary":"tests/fixtures/raw-x64.bin","blocks":1,"content_hash":3978597713856454298,"content_hash_hex":"0x3736d18a8e985e9a","db_path":"/tmp/raw.redb","debug_funcs":0,"diagnostics":0,"diagnostics_omitted":0,"diagnostics_truncated":false,"entry":null,"entry_hex":null,"format":"raw","functions":1,"inferred_omitted":0,"inferred_truncated":false,"insns":3,"mode":"raw","protocol":1,"reason":null,"size":3,"strings":0,"supported":true,"version":"0.8.0","xrefs":0}
+{"analysis_revision":…,"annotations":0,"arch":"x86_64","base":4194304,"base_hex":"0x400000","binary":"tests/fixtures/raw-x64.bin","blocks":1,"content_hash":3978597713856454298,"content_hash_hex":"0x3736d18a8e985e9a","db_path":"/tmp/raw.redb","debug_funcs":0,"diagnostics":0,"diagnostics_omitted":0,"diagnostics_truncated":false,"entry":null,"entry_hex":null,"format":"raw","functions":1,"inferred_omitted":0,"inferred_truncated":false,"insns":3,"mode":"raw","protocol":1,"reason":null,"size":3,"strings":0,"supported":true,"version":"0.10.0","xrefs":0}
 ```
 
 Same bytes under a different mapping never reuse cached layouts: the
@@ -557,6 +562,46 @@ require a full bounded scan.
 $ binscout search-bytes fw.bin 90 --range 0x0 0x2
 {"items":[{"addr":0,"addr_hex":"0x0","file_off":0,"len":1,"section":null},{"addr":1,"addr_hex":"0x1","file_off":1,"len":1,"section":null}],"limit":50,"next_offset":null,"offset":0,"protocol":1,"total":2}
 ```
+
+### `crypto-scan`
+
+```sh
+binscout crypto-scan B [--name NAME] [--section S] [--offset N] [--limit N]
+```
+
+MCP tool `crypto_scan` (`binary`, `db`?, `raw`?, `name`?, `section`?,
+`offset`?, `limit`?). Scans mapped file bytes for the static table of
+crypto constants (AES S-box/T-table, SHA-1/256 round constants,
+MD5/CRC-32 tables, ChaCha `expand 32-byte k`, Blowfish P-array, TEA
+delta, and LE/BE word orders). `name` keeps one table entry
+(`NotFound` when it names none); `section` is an exact file-backed
+section-name match. Rows order by (`addr`, `name`) under the protocol-1
+page envelope, each carrying `addr`/`addr_hex`, `name`, `file_off`,
+`section`, `len` (the matching table prefix), and `xrefs_count` (all
+xref kinds to `addr`; unreferenced short rows such as `tea-delta` read
+as indicative only). Querying never writes a sidecar.
+
+### `scan-yara`
+
+```sh
+binscout scan-yara B RULES [--rule RULE] [--section S] [--offset N] [--limit N]
+```
+
+MCP tool `scan_yara` (`binary`, `db`?, `raw`?, `rules`, `rule`?,
+`section`?, `offset`?, `limit`?). Compiles a local YARA rules file
+(never fetched, capped at 1 MiB) and scans each mapped segment's
+file-backed bytes separately, so gaps, BSS, and overlapping views never
+bridge or double-report. `rule` keeps one rule identifier (`NotFound`
+when it matches none); `section` keeps matches whose start lies in that
+file-backed section. Hits deduplicate by (`addr`, `rule`, `pattern`)
+and page under the envelope ordered by the same tuple, each carrying
+`rule`, `pattern`, `addr`/`addr_hex`, `file_off`, `section`, `len`, and
+the containing function (`func`/`func_hex` plus its rename-resolved
+`func_name`). Total hits cap at 100,000 (`Limit`, not truncation).
+Missing or oversized rules files are `NotFound`/`Limit`; malformed
+rules are `Invalid`. The scanner requires the `yara` cargo feature:
+without it the command and tool return `Unsupported` and no `yara-x`
+code is linked.
 
 ### `bytes`
 

@@ -3,7 +3,8 @@
 `binscout-mcp` serves 43 tools over stdio (newline-delimited JSON-RPC).
 Each takes `binary` plus an optional `db` path, an optional `raw`
 mapping object or `fat_arch` slice selection, and optional `pdb` /
-`debug_file` debug inputs (`diff` takes
+`debug_file` debug inputs (`ir_coverage` takes `arch` and opens a
+binary only when a range is given; `diff` takes
 `binary_a`/`binary_b` plus optional `db_a`/`db_b` with one shared
 `raw`/`fat_arch` selection and default debug options; `batch` takes one
 envelope plus a list of read-only ops) and returns one JSON
@@ -33,7 +34,7 @@ document as text; failures are tool errors. Attach it to any MCP client:
 | `callees` | binary, addr, depth?/offset?/limit? | Transitive callees out to `depth` hops (direct are depth 1), ordered by entry with shortest distance, under the page envelope; `addr` snaps to its containing function |
 | `callers` | binary, addr, depth?/offset?/limit? | Transitive callers out to `depth` hops, ordered by entry with shortest distance, under the page envelope; `addr` snaps to its containing function |
 | `slice` | binary, addr, depth?/offset?/limit? | Backward slice of `addr`: every instruction that can reach it via xref edges (any kind) and intra-function CFG predecessors out to `depth` hops (direct are depth 1, default 8, zero yields an empty page, past the 64-hop cap is an `Invalid` error), ordered by address with shortest distance, under the page envelope; any mapped address is a valid root (unmapped roots are a `NotFound` error) |
-| `diagnostics` | binary, kind?, func?, offset/limit | Provenance records (unresolved indirect sites, decode failures) ordered by (`kind`, `addr`) under the page envelope, filtered by `kind` and containing-function `func`; queries never write a sidecar |
+| `diagnostics` | binary, kind?, func?, offset/limit | Provenance records (unresolved indirect sites, noreturn cuts, decode failures) ordered by (`kind`, `addr`) under the page envelope, filtered by `kind` and containing-function `func`; queries never write a sidecar |
 | `xrefs` | binary, to/from/kind, offset/limit | Cross-references filtered by endpoint and kind (`code`, `data`, `string`, `import`, `inferred-code`), paged under the protocol-1 page envelope (`items`) with an exact `total`; rows carry listing context (`from_func`/`from_func_name`, `to_name`, `to_string` for string-kind rows) |
 | `strings` | binary, pattern/min_len/section/include_code/decode/with_xrefs, start/limit | Extracted strings ordered by address, filtered and paged under the protocol-1 page envelope with an exact `total`; executable-memory hits hidden unless `pattern`, `section`, or `include_code` is given (`offset` is a deprecated alias of `start`, warning on stderr; the `envelope` parameter is accepted but ignored); `decode` (`xor:<byte>`, `xor:0x<HEXKEY>` rolling multi-byte key, `add:<byte>`, `rot:<0-7>`, or bare `base64`) re-extracts over a read-only in-memory transform with original offsets; `with_xrefs` adds the bounded per-row `xrefs` reference list |
 | `stack_strings` | binary, offset?/limit? | Recovered stack-constructed strings: runs of `mov [rsp/rbp+off], imm` within one block, reassembled with function and address, paged under the protocol-1 page envelope; read-only, never writes the binary or the sidecar |
@@ -55,6 +56,7 @@ document as text; failures are tool errors. Attach it to any MCP client:
 | `undefine_func` | binary, addr | Assert "this isn't a function": exclude the seed (kept as data) and re-analyze |
 | `search_bytes` | binary, pattern, section?/range_lo?/range_hi? or range_start?/range_end?, offset?/limit? | Paged `??`-wildcard byte-pattern matches ordered by virtual address (exactly one range pair: `range_lo` + `range_hi` bound the inclusive `[lo, hi]` range, `range_start` + `range_end` bound the half-open `[lo, hi)` range); scans cap at 256 MiB of mapped bytes with an explicit `Limit` error |
 | `crypto_scan` | binary, name?/section?, offset?/limit? | Paged crypto-constant matches (`addr`/`addr_hex`, `name`, `file_off`, `section`, `len`, `xrefs_count`) for the static table (AES/SHA/MD5/CRC-32 tables, ChaCha sigma, Blowfish P-array, TEA delta, LE/BE word orders) |
+| `scan_yara` | binary, rules, rule?/section?, offset?/limit? | Paged YARA matches (`addr`/`addr_hex`, `rule`, `pattern`, `file_off`, `section`, `len`, containing function) ordered by (`addr`, `rule`, `pattern`); `rule` keeps one rule, `section` keeps matches whose start lies in that section; rules come from a local path only; requires the `yara` cargo feature (otherwise `Unsupported`) |
 | `annotations_export` | binary | Emit the portable annotation interchange document; read-only, never creates a sidecar |
 | `annotations_import` | binary, document, overwrite? | Atomically merge a document; returns row/change counts, default fails on conflicts |
 | `diff` | binary_a, binary_b, db_a?/db_b?, raw?/fat_arch?, offset?/limit?, transfer_renames? | Function-level diff between two binaries (`matched`/`added`/`removed`/`changed` with match reason, plus BinDiff-style neighbour propagation); each list pages under the protocol-1 envelope; `transfer_renames` embeds the side-B rename document for `annotations_import`; both projects open read-only, never creating or modifying a sidecar; the shared `raw`/`fat_arch` selection (if any) applies to both |

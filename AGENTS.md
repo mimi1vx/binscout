@@ -1,6 +1,6 @@
 # binscout — agent instructions
 
-Rust crate `binscout` (edition 2024). Two binaries: `binscout` (JSON CLI, `src/main.rs` → `src/cli.rs`) and `binscout-mcp` (`src/bin/binscout-mcp.rs` → `src/mcp.rs`). Core API is `Project` in `src/lib.rs` (thin wrapper over one `Snapshot`); reads go through `Query` (`p.query()`), writes through `Annotate` (`p.annotate()`), diffs through `src/diff.rs` over `Query`; modules: `analysis`, `db` (redb sidecar), `disasm`, `ir`, `loader` (+ `loader/le`, `loader/strings`), `error`, `mcp`.
+Rust crate `binscout` (edition 2024). Two binaries: `binscout` (JSON CLI, `src/main.rs` → `src/cli.rs`) and `binscout-mcp` (`src/bin/binscout-mcp.rs` → `src/mcp.rs`). Core API is `Project` in `src/lib.rs` (thin wrapper over one `Snapshot`); reads go through `Query` (`p.query()`), writes through `Annotate` (`p.annotate()`), diffs through `src/diff.rs` over `Query`; modules: `analysis`, `db` (redb sidecar), `disasm`, `ir`, `loader` (+ `loader/le`, `loader/strings`), `snapshot`, `query`, `annotate`, `protocol`, `error`, `mcp`.
 
 ## Gate (in this order)
 
@@ -15,11 +15,11 @@ Same four run in `.github/workflows/ci.yml`. Releases via release-plz (`release-
 
 ## Contracts agents get wrong
 
-- CLI prints exactly one JSON value to stdout per command; runtime failure prints `{"error": "..."}` with exit 1 (clap usage errors go to stderr, exit 2). Keep it that way.
-- Never write the analyzed binary. Only write is the redb sidecar, default `<binary>.rsdbg.redb`, overridable with global `--db PATH`. `load` opens + saves snapshot; other read commands open without saving; `rename`/`comment` persist immediately.
+- CLI prints exactly one JSON value to stdout per command; runtime failure prints `{"error": "...", "kind": "..."}` with exit 1 (clap usage errors go to stderr, exit 2). Keep it that way.
+- Never write the analyzed binary. The only writes are the redb sidecar, default `<binary>.rsdbg.redb`, overridable with global `--db PATH`, and an explicit `patch --out` patch file. `load` opens + saves snapshot; other read commands open without saving; `rename`/`comment`/`type-hint`/`define-func`/`undefine-func` persist immediately.
 - `rename` only accepts known function entries (`Error::NotFound` otherwise); `comment` accepts any address. Empty string clears. Addresses parse as `0x`-hex or decimal (`parse_addr`).
 - Unrecognized bytes fall back to raw x86-64 at base 0 (`load_or_raw`); only `Error::Invalid` falls back — unsupported arch/format still errors. LE uses the custom `loader/le` reader (`object` crate has no LE support). Supported disasm arches: x86_64, x86_32, aarch64, arm32, thumb (ARM ELF containers default to arm32; Thumb regions decode via mapping symbols, Thumb-bit symbols, blx/bx switches, and explicit raw mapping). Fat Mach-O containers require `--fat-arch`/`fat_arch` slice selection (slices never share snapshots); Mach-O `__stubs` entries pair with imports in bind order and seed import-named functions.
-- Caps: `loader.rs` `MAX_SEGMENTS/SECTIONS/MAPPED_BYTES(256MiB)/IMPORTS/EXPORTS`; `query.rs` `MAX_RANGE_BYTES` (1 MiB per `bytes_at`); `protocol.rs` `MAX_ROWS` (1024 per paged query).
+- Caps: `loader.rs` `MAX_SEGMENTS/SECTIONS/MAPPED_BYTES(256MiB)/IMPORTS/EXPORTS`; `query.rs` `MAX_RANGE_BYTES` (1 MiB per decode/byte range); `protocol.rs` `MAX_ROWS` (1024 per paged query).
 - Tests: use `tests/common/mod.rs` helpers (`write_fixture` + `temp_db` / `open_test_project`) so fixture dirs stay clean of sidecars; binaries via `CARGO_BIN_EXE_binscout` and sibling `mcp_bin()`. New behavior needs a test in `tests/`; new public API needs rustdoc; new files carry no license headers; keep diffs scoped (CONTRIBUTING.md).
 
 <!-- br-agent-instructions-v1 -->

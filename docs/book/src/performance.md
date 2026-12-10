@@ -92,9 +92,9 @@ real-size spot check below, not this table.
 ## MCP server cache
 
 One `binscout-mcp` process keeps a 4-entry LRU of open projects keyed
-by binary, sidecar, and mapping and revalidated by file length plus
-mtime (see `docs/book/src/mcp-tools.md`). The first call for a binary
-pays the full open; repeat calls only stat plus query. The regression
+by binary, sidecar, mapping, and debug inputs and revalidated by file
+length plus mtime (see `docs/book/src/mcp-tools.md`). The first call for
+a binary pays the full open; repeat calls only stat plus query. The regression
 test `tests/mcp_cache.rs:second_functions_call_is_ten_times_faster`
 drives two `functions` calls in one server session over a ~2.9 MB raw
 x86-64 blob (900k `nop` into `ret`, one function, 900_001 decoded

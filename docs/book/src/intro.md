@@ -8,16 +8,18 @@ There are two interfaces over the same engine:
 
 - `binscout`, a JSON CLI: every command prints exactly one JSON value to
   stdout.
-- `binscout-mcp`, an MCP server over stdio with 30 tools, one per
+- `binscout-mcp`, an MCP server over stdio with 43 tools, one per
   capability (plus `blocks`/`block_insns` for bounded inspection,
   `diagnostics`, `callees`/`callers` for transitive reachability,
   `slice` for backward reachability, `structure`/`pseudo` for
   approximate views, `bytes` for the hexdump view with typed values,
-  `search_bytes`, `crypto_scan`, `ir_coverage`, `flirt_hints`,
-  `diff` for function-level binary diff, and annotation transfer).
+  `headers`, `go_funcs`, `search_bytes`, `crypto_scan`, `scan_yara`,
+  `ir_coverage`, `flirt_hints`/`sig_gen`, `diff`/`diff_func` for binary
+  diffing, `batch` for multi-op calls, and annotation transfer).
 
-Annotations (function renames, free-text comments) live in a `redb`
-sidecar next to the binary. The analyzed binary is never written.
+Annotations (function renames, free-text comments, type-hint comments)
+and user function seeds live in a `redb` sidecar next to the binary. The
+analyzed binary is never written.
 
 Start with [Installation](install.md), then the
 [CLI reference](cli-reference.md).
