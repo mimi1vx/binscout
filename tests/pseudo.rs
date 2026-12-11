@@ -370,6 +370,120 @@ fn hostile_target_names_render_escaped_plain_names_unchanged() {
     cleanup(&dir);
 }
 
+/// Bidi/format characters in an annotation comment must not survive raw
+/// into pseudo line text, while the structured `comment` data fields
+/// (pseudo line, listing row, annotation query) stay byte-identical raw
+/// and a plain comment renders unchanged.
+#[test]
+fn hostile_comment_escapes_in_pseudo_text_but_comment_data_stays_raw() {
+    let dir = tmpdir("pseudo-hostile-comment");
+    let bin = write_bin(&dir, "loop.bin", &loop_blob());
+    let db = temp_db(&dir, "loop-comment");
+    let mut p = binscout::Project::open_raw(
+        &bin,
+        &db,
+        RawOptions {
+            base: BASE,
+            arch: Arch::X86_64,
+            entry: Some(BASE),
+        },
+    )
+    .expect("loop opens");
+    let hostile = "evil\u{202e}note\u{2066}line1\nline2\ttab";
+    p.annotate()
+        .set_comment(BASE, hostile)
+        .expect("hostile comment");
+    p.annotate()
+        .set_comment(BASE + 2, "plain note")
+        .expect("plain comment");
+
+    let v = p.query().pseudo_of(BASE).expect("pseudo");
+    let lines = v["pseudo"]["lines"].as_array().expect("lines");
+    let first = lines
+        .iter()
+        .find(|l| l["addr"] == BASE)
+        .expect("first line");
+    // Newline flattens to a space (existing behavior); bidi override,
+    // isolate and tab become visible escapes in the text suffix only.
+    assert_eq!(
+        first["text"],
+        "eax = XOR(eax); // evil\\u{202e}note\\u{2066}line1 line2\\u{9}tab"
+    );
+    let text = first["text"].as_str().expect("text");
+    assert!(!text.contains('\u{202e}'), "raw bidi: {text:?}");
+    assert!(!text.contains('\u{2066}'), "raw isolate: {text:?}");
+    assert!(!text.contains('\n'), "embedded newline: {text:?}");
+    assert!(!text.contains('\t'), "raw tab: {text:?}");
+    assert_eq!(first["comment"], hostile, "comment data field stays raw");
+
+    let second = lines
+        .iter()
+        .find(|l| l["addr"] == BASE + 2)
+        .expect("second line");
+    assert_eq!(second["text"], "eax = ADD(eax); // plain note");
+    assert_eq!(second["comment"], "plain note");
+
+    // Listing and annotation-query comment fields are data: raw.
+    let partial = p.query().disasm_at(BASE, 10).expect("linear disasm");
+    assert_eq!(partial.insns[0].comment.as_deref(), Some(hostile));
+    assert_eq!(partial.insns[1].comment.as_deref(), Some("plain note"));
+    assert_eq!(p.query().annotation_json(BASE)["comment"], hostile);
+    cleanup(&dir);
+}
+
+/// A plain ASCII string preview (quote/backslash escapes from
+/// `string_preview`) must reach pseudo text exactly once-escaped, with
+/// the preview field matching byte-for-byte. Bidi/format previews are
+/// covered at the `string_preview` unit level: span-eligible recovered
+/// strings (ASCII / classic UTF-16) cannot contain them today.
+#[test]
+fn string_preview_reaches_pseudo_text_unmangled() {
+    let str_va = BASE + 0x20;
+    let content = b"hi \"quoted\" back\\slash end";
+    let mut blob = vec![0xBF]; // mov edi, str_va
+    blob.extend_from_slice(&(str_va as u32).to_le_bytes());
+    blob.push(0xC3); // ret
+    while blob.len() < 0x20 {
+        blob.push(0x90);
+    }
+    blob.extend_from_slice(content);
+    blob.push(0);
+    let dir = tmpdir("pseudo-string-preview");
+    let bin = write_bin(&dir, "str.bin", &blob);
+    let db = temp_db(&dir, "str-preview");
+    let p = binscout::Project::open_raw(
+        &bin,
+        &db,
+        RawOptions {
+            base: BASE,
+            arch: Arch::X86_64,
+            entry: Some(BASE),
+        },
+    )
+    .expect("string blob opens");
+
+    let expected = "hi \\\"quoted\\\" back\\\\slash end";
+    assert_eq!(
+        binscout::disasm::string_preview("hi \"quoted\" back\\slash end"),
+        expected
+    );
+    let v = p.query().pseudo_of(BASE).expect("pseudo");
+    let lines = v["pseudo"]["lines"].as_array().expect("lines");
+    let mov = lines.iter().find(|l| l["addr"] == BASE).expect("mov line");
+    assert_eq!(mov["string"], expected);
+    assert!(
+        mov["text"]
+            .as_str()
+            .expect("text")
+            .ends_with(&format!("// \"{expected}\"")),
+        "{}",
+        mov["text"]
+    );
+    let partial = p.query().disasm_at(BASE, 6).expect("linear disasm");
+    assert_eq!(partial.insns[0].string.as_deref(), Some(expected));
+    cleanup(&dir);
+}
+
 /// Run the CLI; assert stdout is one valid JSON value.
 fn run(args: &[&str]) -> (bool, Value) {
     let out = Command::new(binscout_bin())
