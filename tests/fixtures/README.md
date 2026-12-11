@@ -18,6 +18,9 @@ All PE32 fixtures: `I386`, `ImageBase 0x400000`, `.text` at `0x401000`,
   `?myfunc@@YAXH@Z` (C++ mangled). Ground truth for L3/A8.
 - `le-minimal.exe`: minimal MZ->LE image (one R-X object, entry bundle).
   Loader-level truth; L1/A1 makes `Project::open` reject it.
+- `coff-minimal.obj`: minimal AMD64 COFF relocatable object (one `.text`
+  section holding `nop; nop; ret`, no symbols). Ground truth for the COFF
+  relocatable loader path (`analyze` synthetic mapping).
 - `pdb-mini.exe` + `pdb-mini.pdb`: two-function Windows x86-64 PE
   (`__declspec(dllexport) int helper(int)`, `int main(void)`, image base
   `0x140000000`) plus its full PDB. Generated once with

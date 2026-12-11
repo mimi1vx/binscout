@@ -14,9 +14,7 @@ package license field stays `MIT OR Apache-2.0` for binscout as a whole.
 - License: Apache-2.0 only — full text in that commit's `LICENSE` file
 
 Ported files appear in this crate under Apache-2.0 terms with attribution
-to the pinned zword commit above. At the time this notice was added the
-ports below were planned but not yet landed; the steps that land them
-must update this list to reflect the files actually present.
+to the pinned zword commit above:
 
 | binscout file | zword source | Status / issue |
 |---|---|---|
