@@ -365,7 +365,7 @@ carries `entry`/`entry_hex` plus `structure`: syntactic `loops`
 `then_target`/`else_target` twins) with a top-level `warning`
 (`approximate ...; not a decompiler`). Loops are direct-CFG back edges
 found by one deterministic DFS; ifs need a `CBranch` lift plus exactly
-two direct successors; inferred single-slot edges never participate.
+two direct successors; inferred edges never participate.
 Read-only: querying never writes a sidecar.
 
 ### `pseudo`
@@ -789,17 +789,33 @@ the structured-IR work this rendering depends on lands.
 
 ### Inferred edges (indirect-jump resolver)
 
-Two conservative indirect-jump patterns resolve to real edges,
-both in explicit raw mappings with targets on executable mapped
-bytes in the same function: a single-slot absolute indirect jump
-(x86-32 `jmp m32` through an absolute slot, x86-64 `jmp m64`
-through a RIP-relative slot), and a guarded scaled-index table
-(`jmp [index*scale+base]`, x86-only: scale 4 on x86-32, scale 8
-on x86-64) behind a direct conditional bound-check guard within
-4 decoded predecessors. Everything else — unguarded indexes,
+Six conservative indirect-jump shapes resolve to real edges, all
+with targets on executable mapped bytes in the same function:
+
+- a single-slot absolute indirect jump (x86-32 `jmp m32` through an
+  absolute slot, x86-64 `jmp m64` through a RIP-relative slot) in
+  explicit raw mappings only — container slot values are not final
+  until relocations apply, which never happens to segment bytes;
+- guarded absolute scaled-index tables (`jmp [index*scale+base]`,
+  x86-only: scale 4 on x86-32, scale 8 on x86-64) in any format;
+- GCC/Clang PIE x86-64 relative tables (`cmp` guard, then
+  `lea`/`movsxd`/`add`/`jmp reg`; 32-bit signed offsets from the
+  table base);
+- MSVC x64 image-base-relative tables (`cmp` guard, then
+  `mov`/`add`/`jmp reg` over 32-bit RVAs from the image base);
+- ARM Thumb `tbb`/`tbh` tables (byte/halfword offsets from the
+  table immediately following the branch);
+- AArch64 `adrp`/`adr` relative tables (`ldrb`/`ldrh` byte or
+  halfword offsets scaled by 4).
+
+Table sites need a dominating `cmp idx, max` guard with a direct
+conditional branch within 10 decoded predecessors (an optional
+`mov` index copy is accepted where the shape allows it); the guard
+bound fixes the entry count. Everything else — unguarded indexes,
 cross-function targets, truncated or unmapped slots,
-non-executable targets, container (non-raw) binaries — keeps
-its `unresolved-indirect-jump` diagnostic and stays edgeless, e.g.:
+non-executable targets, and single-slot sites outside raw x86
+mappings — keeps its `unresolved-indirect-jump` diagnostic and
+stays edgeless, e.g.:
 
 ```json
 {"addr": 4194304, "addr_hex": "0x400000", "detail": "indirect jump without a direct target; the site stays edgeless", "func": 4194304, "func_hex": "0x400000", "kind": "unresolved-indirect-jump"}
@@ -808,7 +824,7 @@ its `unresolved-indirect-jump` diagnostic and stays edgeless, e.g.:
 Resolved edges carry their provenance separately from direct flow:
 `cfg` lists them in `inferred_edges` (never in `edges`), compact
 `func` counts them in `inferred_edges`, and `xrefs` tags them
-`inferred-code` alongside the `Data` xref into the slot:
+`inferred-code` alongside one `Data` xref per scanned slot:
 
 ```json
 {"containing_entry": 4194304, "containing_entry_hex": "0x400000", "edges": [], "entry": 4194304, "entry_hex": "0x400000", "inferred_edges": [[4194304, 4194322]], "nodes": [{"end": 4194310, "end_hex": "0x400006", "insns": 1, "start": 4194304, "start_hex": "0x400000", "succs": []}, {"end": 4194325, "end_hex": "0x400015", "insns": 3, "start": 4194322, "start_hex": "0x400012", "succs": []}]}
@@ -817,11 +833,12 @@ Resolved edges carry their provenance separately from direct flow:
   {"from": 4194304, "from_hex": "0x400000", "kind": "inferred-code", "to": 4194322, "to_hex": "0x400012"}]}
 ```
 
-Caps: one edge per single-slot site and 2–8 consecutive valid
-slots per table site (a singleton run is a stray pointer; a run
-still valid at 8 slots is open-ended, so the site stays
-unresolved rather than partially recovered); 100,000 recovered
-edges per project. When
+Caps: one edge per single-slot site; table sites take the guard
+bound (2–1024 entries — singleton and over-cap bounds stay
+unresolved rather than partially recovered) and must validate
+every slot, so one bad slot rejects the whole site; 100,000
+recovered edges per project, one per unique entry target at a
+table site. When
 the project budget exhausts, the site stays unresolved with its
 diagnostic retained and the excess counted in `inferred_omitted`
 with `inferred_truncated` set — never silently clipped from the

@@ -28,7 +28,7 @@ document as text; failures are tool errors. Attach it to any MCP client:
 | `block_insns` | binary, addr, block, offset?/limit? | That block's instructions in address order, under the page envelope; `block` must belong to the function |
 | `disasm` | binary, addr, len | Disassemble `len` bytes at `addr` with the binary architecture; the valid prefix plus `error_at` for the first bad opcode (ranges cap at 1 MiB) |
 | `bytes` | binary, addr, len, as?/endian?/as_type? | Raw bytes at `addr` (`len` caps at 1 MiB, BSS tails read as zeros) with VA/file provenance (`file_off` null for zero-fill, `section` null when section-less) plus `bytes_hex` and typed `values` (`u8`/`u16`/`u32`/`u64`/`ptr`/`cstr`/`utf16`, `le`/`be` byte order) with the exact `0x`-hex twin `values_hex` on integer views (absent on string views); `as_type` takes a stored type-hint address and renders its struct fields over the range start (`len` must cover the struct size) |
-| `cfg` | binary, addr | Control-flow graph of one function: block nodes plus block edges; `inferred_edges` holds provenance-marked indirect-jump resolutions (single-slot absolutes and guarded scaled-index tables; raw-only, same-function); `query_addr` echoes the address passed in `addr` |
+| `cfg` | binary, addr | Control-flow graph of one function: block nodes plus block edges; `inferred_edges` holds provenance-marked indirect-jump resolutions (single-slot absolutes in raw mappings and guard-bounded switch tables; same-function targets only); `query_addr` echoes the address passed in `addr` |
 | `structure` | binary, addr | Approximate control-flow structure of one function: syntactic loops (back-edge headers with latches) and ifs (two-successor branch sites with then/else targets) plus an approximation warning; `addr` snaps to its containing function, `query_addr` echoes it |
 | `pseudo` | binary, addr | Approximate pseudo-C of one function: one lossy C-like line per IR row plus assembled text, with an approximation warning; `addr` snaps to its containing function, `query_addr` echoes it |
 | `callees` | binary, addr, depth?/offset?/limit? | Transitive callees out to `depth` hops (direct are depth 1), ordered by entry with shortest distance, under the page envelope; `addr` snaps to its containing function |
@@ -141,10 +141,13 @@ it a fat input errors listing the available archs, and with it a thin
 input errors. `func` returns the compact metadata shape;
 `cfg` separates direct `edges` from provenance-marked
 `inferred_edges`. Inferred edges come from the indirect-jump
-resolver: single-slot absolute jumps plus guarded scaled-index
-tables (x86-only, 2–8 consecutive valid slots per table site),
-raw mappings only, same-function targets only. Anything the
-resolver cannot prove keeps its `unresolved-indirect-jump`
-diagnostic and stays edgeless. See
+resolver: single-slot absolute jumps (raw x86 mappings only) plus
+guard-bounded switch tables — absolute scaled-index tables on x86
+and relative tables for GCC/Clang PIE x86-64, MSVC x64, ARM Thumb
+(`tbb`/`tbh`), and AArch64 — with same-function targets only;
+table entry counts come from the dominating `cmp` guard bound
+(2–1024 entries), and every slot must validate or the site stays
+unresolved. Anything the resolver cannot prove keeps its
+`unresolved-indirect-jump` diagnostic and stays edgeless. See
 [JSON protocol](json-protocol.md) for the full request/response
 definitions.
