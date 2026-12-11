@@ -928,7 +928,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
     /// On-demand header metadata: triage staples plus file hashes.
     ///
     /// Re-reads the binary file and parses its container headers via
-    /// [`crate::headers::headers_of`] (PE mitigations/Rich/imphash/PDB,
+    /// [`crate::format::headers::headers_of`] (PE mitigations/Rich/imphash/PDB,
     /// ELF interpreter/needed/RELRO/NX/PIE, Mach-O load commands/codesign,
     /// plus `sha256` and `md5`). Computed on demand, never persisted:
     /// reads never save or create the sidecar, and unparseable inputs
@@ -941,7 +941,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
     pub fn headers_json(&self) -> Result<serde_json::Value> {
         let bytes = read_input_bytes(self.source.path())?;
         let sha256 = self.source.sha256_for(&bytes)?;
-        Ok(crate::headers::headers_of(
+        Ok(crate::format::headers::headers_of(
             &bytes,
             self.source.binary(),
             sha256,
@@ -2726,7 +2726,7 @@ impl Query<'_, Snapshot> {
         }
     }
     /// Recover Go functions from the `pclntab` table (see
-    /// [`crate::gopclntab::recover`]): linker names plus exact
+    /// [`crate::format::gopclntab::recover`]): linker names plus exact
     /// `[entry, end)` ranges, in functab order.
     ///
     /// Empty when no table is located (not a Go binary); only a
@@ -2736,8 +2736,8 @@ impl Query<'_, Snapshot> {
     /// # Errors
     /// [`Error::Invalid`] on a corrupt located table,
     /// [`Error::Unsupported`] on a big-endian table.
-    pub fn go_funcs(&self) -> Result<Vec<crate::gopclntab::GoFunc>> {
-        crate::gopclntab::recover(self.source.binary())
+    pub fn go_funcs(&self) -> Result<Vec<crate::format::gopclntab::GoFunc>> {
+        crate::format::gopclntab::recover(self.source.binary())
     }
     /// Recovered Go functions, paged under the protocol-1 envelope; read-only.
     ///
@@ -2752,10 +2752,10 @@ impl Query<'_, Snapshot> {
         &self,
         offset: usize,
         limit: usize,
-    ) -> Result<Page<crate::gopclntab::GoFunc>> {
-        let all = crate::gopclntab::recover(self.source.binary())?;
+    ) -> Result<Page<crate::format::gopclntab::GoFunc>> {
+        let all = crate::format::gopclntab::recover(self.source.binary())?;
         let total = all.len();
-        let items: Vec<crate::gopclntab::GoFunc> = all
+        let items: Vec<crate::format::gopclntab::GoFunc> = all
             .into_iter()
             .skip(offset)
             .take(clip_limit(limit))

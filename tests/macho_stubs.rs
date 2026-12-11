@@ -568,7 +568,7 @@ fn symbols_json_carries_stub_addresses() {
 /// C++/MSVC demanglers do not claim them; a garbage Swift-prefixed name
 /// stays raw. Vectors and expected texts are zword's
 /// `tests/swift_demangle.rs` at the pinned port commit (see
-/// `src/demangle_swift.rs`); the C++ row is the loader unit-test vector.
+/// `src/format/demangle_swift.rs`); the C++ row is the loader unit-test vector.
 #[test]
 fn swift_and_cpp_names_demangle_in_imports() {
     let syms = [
@@ -629,12 +629,12 @@ fn swift_and_cpp_names_demangle_in_imports() {
     // `hostile_names_are_bounded` vector), never panicking.
     let long = format!("$s{}", "A".repeat(10_000));
     assert!(matches!(
-        binscout::demangle_swift::demangle(&long),
-        binscout::demangle_swift::Demangled::Partial { .. }
+        binscout::format::demangle_swift::demangle(&long),
+        binscout::format::demangle_swift::Demangled::Partial { .. }
     ));
     assert!(matches!(
-        binscout::demangle_swift::demangle("$s!!!"),
-        binscout::demangle_swift::Demangled::Partial { .. }
+        binscout::format::demangle_swift::demangle("$s!!!"),
+        binscout::format::demangle_swift::Demangled::Partial { .. }
     ));
 }
 

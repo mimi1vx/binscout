@@ -42,7 +42,7 @@ pub(super) fn decode_owned_name(raw: &[u8], meta: &mut u64) -> Result<String> {
 ///
 /// Tries C++/MSVC first ([`demangle_cpp`]); when that does not claim the
 /// name and it carries a Swift prefix, falls back to
-/// [`crate::demangle_swift::demangle`], using only a `Full` decode — a
+/// [`crate::format::demangle_swift::demangle`], using only a `Full` decode — a
 /// `Partial` Swift name keeps its raw form, never partial text as fact.
 /// The cache only saves CPU on repeated names; every owned copy still
 /// counts toward the aggregate, so sharing a long name cannot dodge it.
@@ -58,9 +58,9 @@ pub(super) fn demangle_bounded(
         return Ok(hit.clone());
     }
     let demangled = demangle_cpp(raw).or_else(|| {
-        if crate::demangle_swift::is_swift_symbol(raw) {
-            match crate::demangle_swift::demangle(raw) {
-                crate::demangle_swift::Demangled::Full(text) => Some(text),
+        if crate::format::demangle_swift::is_swift_symbol(raw) {
+            match crate::format::demangle_swift::demangle(raw) {
+                crate::format::demangle_swift::Demangled::Full(text) => Some(text),
                 _ => None,
             }
         } else {

@@ -581,7 +581,10 @@ fn headers_container_members_capped_and_names_clipped() {
     let db = common::temp_db(&dir, "long");
     let v = open_raw_headers(&bin, &db);
     let member = v["container"]["members"][0].as_str().expect("member name");
-    assert_eq!(member.chars().count(), binscout::headers::MAX_HEADER_STR);
+    assert_eq!(
+        member.chars().count(),
+        binscout::format::headers::MAX_HEADER_STR
+    );
     cleanup(&dir);
 }
 
