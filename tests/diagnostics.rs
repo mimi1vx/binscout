@@ -305,7 +305,7 @@ fn revision_mismatch_reanalyzes_instead_of_synthesizing_clean() {
     // Simulate a pre-diagnostics snapshot: a stale analysis revision must
     // re-analyze from the bytes, never synthesize a clean record set.
     {
-        let handle = binscout::db::open_db(&db).expect("open db");
+        let handle = binscout::project::store::open_db(&db).expect("open db");
         let wtxn = handle.begin_write().expect("begin write");
         {
             let mut t = wtxn.open_table(BINARIES).expect("open binaries");
@@ -342,7 +342,7 @@ fn missing_diagnostics_table_errors_instead_of_clean_synthesis() {
     drop(p);
 
     {
-        let handle = binscout::db::open_db(&db).expect("open db");
+        let handle = binscout::project::store::open_db(&db).expect("open db");
         let wtxn = handle.begin_write().expect("begin write");
         wtxn.delete_table(DIAGNOSTICS).expect("drop diagnostics");
         wtxn.commit().expect("commit");

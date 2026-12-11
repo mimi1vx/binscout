@@ -78,7 +78,7 @@ struct CacheKey {
     /// Explicit `db` path (canonicalized when it exists, absolutized
     /// otherwise) or the default sidecar of the canonical binary.
     db: String,
-    /// Loader mapping ([`crate::db::StoredMapping::describe`]).
+    /// Loader mapping ([`crate::project::store::StoredMapping::describe`]).
     mapping: String,
     /// Debug inputs identity: canonical path, length, and mtime of each
     /// explicit debug file; empty when none.
@@ -1269,9 +1269,9 @@ impl BinscoutMcp {
                     "--raw and --fat-arch are exclusive (or MCP raw with fat_arch)",
                 ));
             }
-            (Some(opts), None) => crate::db::StoredMapping::for_request(Some(opts)),
-            (None, Some(arch)) => crate::db::StoredMapping::for_fat_slice(arch),
-            (None, None) => crate::db::StoredMapping::for_request(None),
+            (Some(opts), None) => crate::project::store::StoredMapping::for_request(Some(opts)),
+            (None, Some(arch)) => crate::project::store::StoredMapping::for_fat_slice(arch),
+            (None, None) => crate::project::store::StoredMapping::for_request(None),
         };
         let db_str = match db {
             Some(d) => resolve_db_str(d),

@@ -292,7 +292,7 @@ fn meta_without_support_fields_loads_as_supported() {
         "format": "elf",
         "entry": 0x400000u64,
     });
-    let meta: binscout::db::BinaryMeta =
+    let meta: binscout::project::store::BinaryMeta =
         serde_json::from_value(old).expect("old meta shape must decode");
     assert!(meta.supported);
     assert!(meta.reason.is_none());
@@ -410,7 +410,7 @@ fn compact_db_reclaims_and_keeps_snapshot_loadable() {
     let before = std::fs::metadata(&db).expect("sidecar").len();
     // Compact on a fresh snapshot is a no-op or a shrink, never a failure,
     // and the snapshot stays loadable afterwards.
-    let _ = binscout::db::compact_db(&db).expect("compact");
+    let _ = binscout::project::store::compact_db(&db).expect("compact");
     let after = std::fs::metadata(&db).expect("sidecar").len();
     assert!(after <= before, "compact must not grow the file");
     let q = Project::open_with_db(&bin, &db).expect("reopen after compact");

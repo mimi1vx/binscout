@@ -148,7 +148,7 @@ pub fn coverage(arch: Arch) -> Coverage {
         ),
     };
     Coverage {
-        arch: crate::db::arch_name(arch).to_string(),
+        arch: crate::project::store::arch_name(arch).to_string(),
         families,
         limitations: COVERAGE_LIMITATIONS
             .iter()

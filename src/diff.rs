@@ -581,8 +581,8 @@ fn fingerprints(query: &Query<'_>) -> Vec<Fingerprint> {
             Fingerprint {
                 entry: f.entry,
                 name: f.name.clone(),
-                bytes_hash: crate::annotations::sha256_hex(&bytes),
-                ir_hash: crate::annotations::sha256_hex(&ops),
+                bytes_hash: crate::protocol::sha256_hex(&bytes),
+                ir_hash: crate::protocol::sha256_hex(&ops),
                 histogram,
                 blocks: f.blocks.len(),
                 insns: insns.len(),
@@ -711,8 +711,8 @@ pub fn queries_page(a: &Query<'_>, b: &Query<'_>, offset: usize, limit: usize) -
     DiffReport {
         binary_a: a.path().display().to_string(),
         binary_b: b.path().display().to_string(),
-        arch_a: crate::db::arch_name(a.binary().arch).to_string(),
-        arch_b: crate::db::arch_name(b.binary().arch).to_string(),
+        arch_a: crate::project::store::arch_name(a.binary().arch).to_string(),
+        arch_b: crate::project::store::arch_name(b.binary().arch).to_string(),
         summary,
         added,
         removed,
@@ -1132,8 +1132,8 @@ pub fn diff_func(a: &Query<'_>, addr_a: u64, b: &Query<'_>, addr_b: u64) -> Resu
     Ok(FuncDiffReport {
         binary_a: a.path().display().to_string(),
         binary_b: b.path().display().to_string(),
-        arch_a: crate::db::arch_name(arch_a).to_string(),
-        arch_b: crate::db::arch_name(arch_b).to_string(),
+        arch_a: crate::project::store::arch_name(arch_a).to_string(),
+        arch_b: crate::project::store::arch_name(arch_b).to_string(),
         entry_a,
         entry_b,
         name_a: a.function_name(entry_a),
@@ -1164,7 +1164,7 @@ fn block_ir_hash(arch: Arch, block: &BasicBlock) -> String {
     for key in insn_ir_keys(arch, &block.insns) {
         joined.extend_from_slice(key.as_bytes());
     }
-    crate::annotations::sha256_hex(&joined)
+    crate::protocol::sha256_hex(&joined)
 }
 
 /// Per-instruction normalized-IR keys for one block, in address order.

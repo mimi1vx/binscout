@@ -9,6 +9,7 @@
 //! [`opt_addr_pair`]) and parser ([`parse_addr`]) every row type shares.
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Result};
 
@@ -292,9 +293,161 @@ pub struct StringsRequest {
     pub limit: Option<usize>,
 }
 
+/// Lowercase hex SHA-256 of `bytes` (64 chars, no extra dependency).
+#[must_use]
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut s = String::with_capacity(64);
+    for b in digest {
+        s.push(char::from_digit(u32::from(b >> 4), 16).expect("hex digit"));
+        s.push(char::from_digit(u32::from(b & 0xf), 16).expect("hex digit"));
+    }
+    s
+}
+
+/// Agent-facing project summary; always JSON-serializable (M6 CLI/MCP).
+///
+/// JSON pairs `entry` with `entry_hex` (`null` on both sides when the
+/// container names no entry), `base` with `base_hex` (`null` on both
+/// sides in auto mode), and `content_hash` with `content_hash_hex`
+/// (exact `0x`-hex; the number can lose precision in f64 JSON clients).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ProjectInfo {
+    /// Analyzed binary path.
+    pub binary: String,
+    /// Sidecar DB path.
+    pub db_path: String,
+    /// Crate version.
+    pub version: String,
+    /// Wire protocol revision (see `docs/book/src/json-protocol.md`).
+    #[serde(default = "default_protocol")]
+    pub protocol: u32,
+    /// Effective loader mode: `"auto"`, `"raw"`, or `"fat"`.
+    #[serde(default = "default_mode")]
+    pub mode: String,
+    /// Effective raw base address (`None` in auto mode).
+    #[serde(default)]
+    pub base: Option<u64>,
+    /// Architecture string.
+    pub arch: String,
+    /// Format string.
+    pub format: String,
+    /// Entry-point address, if known.
+    pub entry: Option<u64>,
+    /// Hash of the file contents.
+    pub content_hash: u64,
+    /// File size in bytes.
+    pub size: u64,
+    /// Whether the format is supported for analysis.
+    ///
+    /// Always true for successfully opened projects: unsupported formats
+    /// fail at open instead of returning a `supported:false` project.
+    ///
+    /// [`Error::Unsupported`]: crate::error::Error::Unsupported
+    #[serde(default = "default_supported")]
+    pub supported: bool,
+    /// Why `supported` is false, if so.
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// Discovered functions.
+    pub functions: usize,
+    /// Basic blocks across all functions.
+    pub blocks: usize,
+    /// Decoded instructions.
+    pub insns: usize,
+    /// Recorded cross-references.
+    pub xrefs: usize,
+    /// Extracted strings.
+    pub strings: usize,
+    /// Stored annotations.
+    pub annotations: usize,
+    /// Retained diagnostic records (see [`crate::engine::analysis::Diagnostics`]).
+    ///
+    /// Evidence about where analysis is incomplete, not a completeness
+    /// proof: zero retained diagnostics never means complete recovery.
+    #[serde(default)]
+    pub diagnostics: usize,
+    /// Whether discovery produced more diagnostics than the record cap.
+    #[serde(default)]
+    pub diagnostics_truncated: bool,
+    /// Diagnostics omitted by the record cap (zero unless truncated).
+    #[serde(default)]
+    pub diagnostics_omitted: usize,
+    /// Whether indirect-jump resolution produced more inferred edges than
+    /// the project cap (see [`crate::engine::analysis::Diagnostics`]).
+    #[serde(default)]
+    pub inferred_truncated: bool,
+    /// Inferred edges omitted by the project cap (zero unless truncated).
+    #[serde(default)]
+    pub inferred_omitted: usize,
+    /// Analysis revision the in-memory result was taken over (see
+    /// [`crate::engine::analysis::ANALYSIS_REVISION`]).
+    #[serde(default)]
+    pub analysis_revision: u64,
+    /// Debug-info function rows attached at open (DWARF subprograms and
+    /// PDB publics/procedures): zero without debug info.
+    #[serde(default)]
+    pub debug_funcs: usize,
+}
+
+fn default_protocol() -> u32 {
+    crate::protocol::WIRE_PROTOCOL
+}
+
+fn default_mode() -> String {
+    "auto".to_string()
+}
+
+impl Serialize for ProjectInfo {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut st = serializer.serialize_struct("ProjectInfo", 29)?;
+        st.serialize_field("binary", &self.binary)?;
+        st.serialize_field("db_path", &self.db_path)?;
+        st.serialize_field("version", &self.version)?;
+        st.serialize_field("protocol", &self.protocol)?;
+        st.serialize_field("mode", &self.mode)?;
+        st.serialize_field("base", &self.base)?;
+        st.serialize_field("base_hex", &self.base.map(crate::protocol::addr_hex))?;
+        st.serialize_field("arch", &self.arch)?;
+        st.serialize_field("format", &self.format)?;
+        st.serialize_field("entry", &self.entry)?;
+        st.serialize_field("entry_hex", &self.entry.map(crate::protocol::addr_hex))?;
+        st.serialize_field("content_hash", &self.content_hash)?;
+        st.serialize_field(
+            "content_hash_hex",
+            &crate::protocol::addr_hex(self.content_hash),
+        )?;
+        st.serialize_field("size", &self.size)?;
+        st.serialize_field("supported", &self.supported)?;
+        st.serialize_field("reason", &self.reason)?;
+        st.serialize_field("functions", &self.functions)?;
+        st.serialize_field("blocks", &self.blocks)?;
+        st.serialize_field("insns", &self.insns)?;
+        st.serialize_field("xrefs", &self.xrefs)?;
+        st.serialize_field("strings", &self.strings)?;
+        st.serialize_field("annotations", &self.annotations)?;
+        st.serialize_field("diagnostics", &self.diagnostics)?;
+        st.serialize_field("diagnostics_truncated", &self.diagnostics_truncated)?;
+        st.serialize_field("diagnostics_omitted", &self.diagnostics_omitted)?;
+        st.serialize_field("inferred_truncated", &self.inferred_truncated)?;
+        st.serialize_field("inferred_omitted", &self.inferred_omitted)?;
+        st.serialize_field("analysis_revision", &self.analysis_revision)?;
+        st.serialize_field("debug_funcs", &self.debug_funcs)?;
+        st.end()
+    }
+}
+
+fn default_supported() -> bool {
+    true
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{MAX_ROWS, clip_limit, parse_addr};
+    use super::{MAX_ROWS, clip_limit, parse_addr, sha256_hex};
 
     #[test]
     fn clip_limit_caps_at_max_rows() {
@@ -314,5 +467,13 @@ mod tests {
             parse_addr("0x402100").expect("hex")
         );
         assert!(parse_addr("zz").is_err());
+    }
+    #[test]
+    fn digest_is_stable_lowercase_hex() {
+        let a = sha256_hex(b"abc");
+        assert_eq!(a.len(), 64);
+        assert!(a.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_eq!(a, sha256_hex(b"abc"));
+        assert_ne!(a, sha256_hex(b"abd"));
     }
 }

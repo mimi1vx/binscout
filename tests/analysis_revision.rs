@@ -17,7 +17,7 @@ use binscout::decode::disasm::Arch;
 use binscout::engine::analysis::{Analysis, analyze_raw};
 
 fn arch_name(arch: Arch) -> &'static str {
-    binscout::db::arch_name(arch)
+    binscout::project::store::arch_name(arch)
 }
 
 fn reason_name(r: binscout::engine::analysis::DiscoveryReason) -> &'static str {
@@ -86,7 +86,7 @@ fn hex_bytes(bytes: &[u8]) -> String {
 /// field except the three render-only enrichments (`target_name`, `comment`,
 /// `string`), sorted direct and inferred edges, sorted [`Analysis::call_edges`],
 /// xrefs, strings, diagnostics (records plus truncation flags), and
-/// `import_stubs`. Hashed with [`binscout::db::content_hash`].
+/// `import_stubs`. Hashed with [`binscout::project::store::content_hash`].
 fn canonical(a: &Analysis) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "arch {}", arch_name(a.arch));
@@ -179,7 +179,7 @@ fn canonical(a: &Analysis) -> String {
 }
 
 fn fingerprint(a: &Analysis) -> u64 {
-    binscout::db::content_hash(canonical(a).as_bytes())
+    binscout::project::store::content_hash(canonical(a).as_bytes())
 }
 
 fn open_fixture(name: &str) -> Analysis {

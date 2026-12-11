@@ -123,7 +123,9 @@ pub fn layout(analysis: &Analysis) -> Vec<FunctionLayout> {
                 blocks,
                 reasons: f.reason_list(),
                 arch: match f.decode_arch {
-                    Some(a) if a != analysis.arch => Some(crate::db::arch_name(a).to_string()),
+                    Some(a) if a != analysis.arch => {
+                        Some(crate::project::store::arch_name(a).to_string())
+                    }
                     _ => None,
                 },
             }
@@ -180,7 +182,7 @@ pub fn rebuild(
         let func_arch = f
             .arch
             .as_deref()
-            .map(crate::db::parse_arch)
+            .map(crate::project::store::parse_arch)
             .transpose()?
             .unwrap_or(arch);
         for b in &f.blocks {

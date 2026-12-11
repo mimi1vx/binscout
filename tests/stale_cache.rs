@@ -1,4 +1,4 @@
-//! Stale-snapshot tests for `db::load_cached` and the metadata-first open.
+//! Stale-snapshot tests for `store::load_cached` and the metadata-first open.
 //!
 //! A sidecar written for one binary revision must not cost decoding
 //! proportional to its discarded rows when a smaller revision opens against
@@ -12,12 +12,12 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use binscout::Project;
-use binscout::db::{self, Annotation};
 use binscout::decode::disasm::Arch;
 use binscout::format::loader::RawOptions;
+use binscout::project::store::{self, Annotation};
 use redb::ReadableTable;
 
-// Table handles for hand-crafted sidecars (mirror `binscout::db` layouts).
+// Table handles for hand-crafted sidecars (mirror `binscout::project::store` layouts).
 const META: redb::TableDefinition<&str, String> = redb::TableDefinition::new("meta");
 const BINARIES: redb::TableDefinition<u64, String> = redb::TableDefinition::new("binaries");
 const FUNCTIONS: redb::TableDefinition<u64, Vec<u8>> = redb::TableDefinition::new("functions");
@@ -45,8 +45,8 @@ fn patched(mut bytes: Vec<u8>) -> Vec<u8> {
 /// Cache identity for `bytes`: FNV-1a plus SHA-256 and size.
 fn ident(bytes: &[u8]) -> (u64, String, u64) {
     (
-        db::content_hash(bytes),
-        binscout::annotations::sha256_hex(bytes),
+        store::content_hash(bytes),
+        binscout::protocol::sha256_hex(bytes),
         bytes.len() as u64,
     )
 }
@@ -67,7 +67,7 @@ fn bootstrap_with_annotations(bin: &Path, db: &Path) -> Vec<u8> {
 
 /// Overwrite the first strings chunk with garbage.
 fn poison_strings_chunk(db_path: &Path) {
-    let db = db::open_db(db_path).expect("open db");
+    let db = store::open_db(db_path).expect("open db");
     let wtxn = db.begin_write().expect("begin write");
     {
         let mut t = wtxn.open_table(STRINGS).expect("open table");
@@ -79,7 +79,7 @@ fn poison_strings_chunk(db_path: &Path) {
 
 /// Insert one undecodable annotation row under a fresh key.
 fn poison_annotation_row(db_path: &Path, key: u64) {
-    let db = db::open_db(db_path).expect("open db");
+    let db = store::open_db(db_path).expect("open db");
     let wtxn = db.begin_write().expect("begin write");
     {
         let mut t = wtxn.open_table(ANNOTATIONS).expect("open table");
@@ -91,7 +91,7 @@ fn poison_annotation_row(db_path: &Path, key: u64) {
 
 /// Overwrite one function row with garbage.
 fn poison_function_row(db_path: &Path, key: u64) {
-    let db = db::open_db(db_path).expect("open db");
+    let db = store::open_db(db_path).expect("open db");
     let wtxn = db.begin_write().expect("begin write");
     {
         let mut t = wtxn.open_table(FUNCTIONS).expect("open table");
@@ -103,7 +103,7 @@ fn poison_function_row(db_path: &Path, key: u64) {
 
 /// Overwrite the first xref chunk with garbage.
 fn poison_xref_chunk(db_path: &Path) {
-    let db = db::open_db(db_path).expect("open db");
+    let db = store::open_db(db_path).expect("open db");
     let wtxn = db.begin_write().expect("begin write");
     {
         let mut t = wtxn.open_table(XREFS).expect("open table");
@@ -115,7 +115,7 @@ fn poison_xref_chunk(db_path: &Path) {
 
 /// Insert one key-only diagnostics row with a bad kind discriminant.
 fn poison_diag_row(db_path: &Path, key: (u64, u8)) {
-    let db = db::open_db(db_path).expect("open db");
+    let db = store::open_db(db_path).expect("open db");
     let wtxn = db.begin_write().expect("begin write");
     {
         const DIAGNOSTICS: redb::TableDefinition<(u64, u8), ()> =
@@ -128,7 +128,7 @@ fn poison_diag_row(db_path: &Path, key: (u64, u8)) {
 
 /// Rewrite the stored `binaries` row 0 with `version`.
 fn set_stored_version(db_path: &Path, version: u32) {
-    let db = db::open_db(db_path).expect("open db");
+    let db = store::open_db(db_path).expect("open db");
     let wtxn = db.begin_write().expect("begin write");
     {
         let mut t = wtxn.open_table(BINARIES).expect("open binaries");
@@ -142,7 +142,7 @@ fn set_stored_version(db_path: &Path, version: u32) {
 
 /// Rewrite the stored `binaries` row 0 with `rev`.
 fn set_stored_analysis_rev(db_path: &Path, rev: u64) {
-    let db = db::open_db(db_path).expect("open db");
+    let db = store::open_db(db_path).expect("open db");
     let wtxn = db.begin_write().expect("begin write");
     {
         let mut t = wtxn.open_table(BINARIES).expect("open binaries");
@@ -205,18 +205,18 @@ fn hit_loads_cached_snapshot() {
     let raw_for_hit = std::fs::read(&bin).expect("read");
     let (hash, sha256, size) = ident(&raw_for_hit);
     {
-        let handle = db::open_db(&db).expect("open db");
-        match db::load_cached(
+        let handle = store::open_db(&db).expect("open db");
+        match store::load_cached(
             &handle,
             hash,
             &sha256,
             size,
-            &db::StoredMapping::Auto,
-            &db::DebugId::default(),
+            &store::StoredMapping::Auto,
+            &store::DebugId::default(),
         )
         .expect("load_cached")
         {
-            db::Snapshot::Hit(hit) => {
+            store::Snapshot::Hit(hit) => {
                 assert_eq!(hit.meta.content_hash, hash);
                 assert_eq!(hit.meta.content_sha256, sha256);
                 assert_eq!(hit.meta.size, size);
@@ -264,24 +264,24 @@ fn hit_loads_cached_snapshot() {
 fn miss_on_fresh_db() {
     let dir = common::tmpdir("stale-miss");
     let db = common::temp_db(&dir, "fresh");
-    let handle = db::open_db(&db).expect("create db");
+    let handle = store::open_db(&db).expect("create db");
     assert!(
         matches!(
-            db::load_cached(
+            store::load_cached(
                 &handle,
                 1234,
                 "deadbeef",
                 0,
-                &db::StoredMapping::Auto,
-                &db::DebugId::default()
+                &store::StoredMapping::Auto,
+                &store::DebugId::default()
             )
             .expect("load_cached"),
-            db::Snapshot::Miss
+            store::Snapshot::Miss
         ),
         "fresh sidecar has no snapshot"
     );
     assert!(
-        db::load(&handle).expect("load").is_none(),
+        store::load(&handle).expect("load").is_none(),
         "load agrees: no snapshot"
     );
     common::cleanup(&dir);
@@ -294,7 +294,7 @@ fn meta_without_binaries_row_errors() {
     let dir = common::tmpdir("stale-nobin");
     let db = common::temp_db(&dir, "nobin");
     {
-        let handle = db::open_db(&db).expect("create db");
+        let handle = store::open_db(&db).expect("create db");
         let wtxn = handle.begin_write().expect("begin write");
         {
             let mut t = wtxn.open_table(META).expect("open meta");
@@ -303,20 +303,20 @@ fn meta_without_binaries_row_errors() {
             let _ = wtxn.open_table(BINARIES).expect("create binaries");
         }
         wtxn.commit().expect("commit");
-        let err = db::load_cached(
+        let err = store::load_cached(
             &handle,
             0,
             "",
             0,
-            &db::StoredMapping::Auto,
-            &db::DebugId::default(),
+            &store::StoredMapping::Auto,
+            &store::DebugId::default(),
         )
         .unwrap_err();
         assert!(
             err.to_string().contains("no binary row"),
             "unexpected: {err:?}"
         );
-        let err = db::load(&handle).unwrap_err();
+        let err = store::load(&handle).unwrap_err();
         assert!(
             err.to_string().contains("no binary row"),
             "load must agree: {err:?}"
@@ -338,7 +338,7 @@ fn missing_derived_tables_error_on_hit_but_stale_skips() {
     let (old_hash, old_sha256, old_size) = ident(&bytes);
 
     {
-        let handle = db::open_db(&db).expect("open db");
+        let handle = store::open_db(&db).expect("open db");
         let wtxn = handle.begin_write().expect("begin write");
         wtxn.delete_table(FUNCTIONS).expect("drop functions");
         wtxn.commit().expect("commit");
@@ -346,14 +346,14 @@ fn missing_derived_tables_error_on_hit_but_stale_skips() {
 
     // Matching hash: the snapshot is corrupt, still an error.
     {
-        let handle = db::open_db(&db).expect("open db");
-        let err = db::load_cached(
+        let handle = store::open_db(&db).expect("open db");
+        let err = store::load_cached(
             &handle,
             old_hash,
             &old_sha256,
             old_size,
-            &db::StoredMapping::Auto,
-            &db::DebugId::default(),
+            &store::StoredMapping::Auto,
+            &store::DebugId::default(),
         )
         .unwrap_err();
         assert!(
@@ -366,20 +366,20 @@ fn missing_derived_tables_error_on_hit_but_stale_skips() {
     let new_bytes = patched(bytes);
     std::fs::write(&bin, &new_bytes).expect("patch fixture");
     {
-        let handle = db::open_db(&db).expect("open db");
+        let handle = store::open_db(&db).expect("open db");
         let (new_hash, new_sha256, new_size) = ident(&new_bytes);
         assert!(
             matches!(
-                db::load_cached(
+                store::load_cached(
                     &handle,
                     new_hash,
                     &new_sha256,
                     new_size,
-                    &db::StoredMapping::Auto,
-                    &db::DebugId::default(),
+                    &store::StoredMapping::Auto,
+                    &store::DebugId::default(),
                 )
                 .expect("load_cached"),
-                db::Snapshot::Stale { .. }
+                store::Snapshot::Stale { .. }
             ),
             "missing derived tables must not fail the stale path"
         );
@@ -403,18 +403,18 @@ fn version_mismatch_is_stale_but_carries_annotations() {
     // Matching hash with an unknown schema version: stale, not an error —
     // annotations carry over and the binary re-analyzes on open.
     {
-        let handle = db::open_db(&db).expect("open db");
-        match db::load_cached(
+        let handle = store::open_db(&db).expect("open db");
+        match store::load_cached(
             &handle,
             old_hash,
             &old_sha256,
             old_size,
-            &db::StoredMapping::Auto,
-            &db::DebugId::default(),
+            &store::StoredMapping::Auto,
+            &store::DebugId::default(),
         )
         .expect("load_cached")
         {
-            db::Snapshot::Stale {
+            store::Snapshot::Stale {
                 meta,
                 annotations,
                 seeds,
@@ -441,19 +441,19 @@ fn version_mismatch_is_stale_but_carries_annotations() {
     let new_bytes = patched(bytes);
     std::fs::write(&bin, &new_bytes).expect("patch fixture");
     {
-        let handle = db::open_db(&db).expect("open db");
+        let handle = store::open_db(&db).expect("open db");
         let (new_hash, new_sha256, new_size) = ident(&new_bytes);
-        match db::load_cached(
+        match store::load_cached(
             &handle,
             new_hash,
             &new_sha256,
             new_size,
-            &db::StoredMapping::Auto,
-            &db::DebugId::default(),
+            &store::StoredMapping::Auto,
+            &store::DebugId::default(),
         )
         .expect("load_cached")
         {
-            db::Snapshot::Stale {
+            store::Snapshot::Stale {
                 meta,
                 annotations,
                 seeds,
@@ -486,29 +486,29 @@ fn analysis_rev_mismatch_is_stale_but_carries_annotations() {
 
     bootstrap_with_annotations(&bin, &db);
     let (old_hash, old_sha256, old_size) = ident(&bytes);
-    set_stored_analysis_rev(&db, db::ANALYSIS_REVISION ^ u64::MAX);
+    set_stored_analysis_rev(&db, store::ANALYSIS_REVISION ^ u64::MAX);
 
     // Matching hash with a forged revision: stale, not an error —
     // annotations carry over and the binary re-analyzes on open.
     {
-        let handle = db::open_db(&db).expect("open db");
-        match db::load_cached(
+        let handle = store::open_db(&db).expect("open db");
+        match store::load_cached(
             &handle,
             old_hash,
             &old_sha256,
             old_size,
-            &db::StoredMapping::Auto,
-            &db::DebugId::default(),
+            &store::StoredMapping::Auto,
+            &store::DebugId::default(),
         )
         .expect("load_cached")
         {
-            db::Snapshot::Stale {
+            store::Snapshot::Stale {
                 meta,
                 annotations,
                 seeds,
             } => {
                 assert!(seeds.is_empty(), "no seeds stored");
-                assert_eq!(meta.analysis_rev, Some(db::ANALYSIS_REVISION ^ u64::MAX));
+                assert_eq!(meta.analysis_rev, Some(store::ANALYSIS_REVISION ^ u64::MAX));
                 assert_eq!(
                     annotations.get(&0x400000).and_then(|a| a.name.as_deref()),
                     Some("main")
@@ -549,8 +549,10 @@ fn healthy_stale_carries_annotations_matches_fresh_and_never_saves() {
     let (old_hash, _old_sha256, _old_size) = ident(&bytes);
     // Stored snapshot before the stale read (meta, analysis, annotations).
     let (stored_meta, stored_summary, stored_edges, stored_xrefs, stored_strings, stored_ann) = {
-        let handle = db::open_db(&db).expect("open db");
-        let stored = db::load(&handle).expect("load").expect("snapshot exists");
+        let handle = store::open_db(&db).expect("open db");
+        let stored = store::load(&handle)
+            .expect("load")
+            .expect("snapshot exists");
         let loaded = binscout::format::loader::load(&bytes).expect("reload");
         let analysis = binscout::engine::analysis::rebuild(
             stored.arch,
@@ -610,8 +612,8 @@ fn healthy_stale_carries_annotations_matches_fresh_and_never_saves() {
     // bytes may shift under `redb` open housekeeping; the stored snapshot
     // is what reads must leave alone.)
     {
-        let handle = db::open_db(&db).expect("open db");
-        let stored = db::load(&handle)
+        let handle = store::open_db(&db).expect("open db");
+        let stored = store::load(&handle)
             .expect("load")
             .expect("old snapshot intact");
         assert_eq!(stored.meta, stored_meta);
@@ -642,19 +644,19 @@ fn stale_corrupt_derived_rows_are_discarded() {
     poison_strings_chunk(&db);
     poison_diag_row(&db, (u64::MAX, 255));
     {
-        let handle = db::open_db(&db).expect("open db");
-        let err = db::load(&handle).unwrap_err();
+        let handle = store::open_db(&db).expect("open db");
+        let err = store::load(&handle).unwrap_err();
         assert!(
             err.to_string().contains("decode row"),
             "full load must still validate: {err:?}"
         );
-        let err = db::load_cached(
+        let err = store::load_cached(
             &handle,
             old_hash,
             &old_sha256,
             old_size,
-            &db::StoredMapping::Auto,
-            &db::DebugId::default(),
+            &store::StoredMapping::Auto,
+            &store::DebugId::default(),
         )
         .unwrap_err();
         assert!(
@@ -667,20 +669,20 @@ fn stale_corrupt_derived_rows_are_discarded() {
     let new_bytes = patched(bytes);
     std::fs::write(&bin, &new_bytes).expect("patch fixture");
     {
-        let handle = db::open_db(&db).expect("open db");
+        let handle = store::open_db(&db).expect("open db");
         let (new_hash, new_sha256, new_size) = ident(&new_bytes);
         assert!(
             matches!(
-                db::load_cached(
+                store::load_cached(
                     &handle,
                     new_hash,
                     &new_sha256,
                     new_size,
-                    &db::StoredMapping::Auto,
-                    &db::DebugId::default(),
+                    &store::StoredMapping::Auto,
+                    &store::DebugId::default(),
                 )
                 .expect("load_cached"),
-                db::Snapshot::Stale { .. }
+                store::Snapshot::Stale { .. }
             ),
             "stale path must skip corrupt derived rows"
         );
@@ -716,15 +718,15 @@ fn stale_corrupt_annotations_still_error() {
     let new_bytes = patched(bytes);
     std::fs::write(&bin, &new_bytes).expect("patch fixture");
     {
-        let handle = db::open_db(&db).expect("open db");
+        let handle = store::open_db(&db).expect("open db");
         let (new_hash, new_sha256, new_size) = ident(&new_bytes);
-        let err = db::load_cached(
+        let err = store::load_cached(
             &handle,
             new_hash,
             &new_sha256,
             new_size,
-            &db::StoredMapping::Auto,
-            &db::DebugId::default(),
+            &store::StoredMapping::Auto,
+            &store::DebugId::default(),
         )
         .unwrap_err();
         assert!(
@@ -751,7 +753,7 @@ fn stale_missing_annotations_table_reads_empty() {
     p.snapshot().save().expect("save full snapshot");
     drop(p);
     {
-        let handle = db::open_db(&db).expect("open db");
+        let handle = store::open_db(&db).expect("open db");
         let wtxn = handle.begin_write().expect("begin write");
         wtxn.delete_table(ANNOTATIONS).expect("drop annotations");
         wtxn.commit().expect("commit");
@@ -802,24 +804,24 @@ fn stale_snapshot_reads_one_coherent_sidecar_generation() {
     let (hash_a, sha_a, size_a) = ident(&bytes_a);
     let (hash_b, sha_b, size_b) = ident(&bytes_b);
     assert_ne!((hash_a, &sha_a), (hash_b, &sha_b));
-    let handle = db::open_db(&db).expect("open db");
-    let expected = db::load(&handle)
+    let handle = store::open_db(&db).expect("open db");
+    let expected = store::load(&handle)
         .expect("load")
         .expect("generation b snapshot");
     assert_eq!(expected.meta.content_hash, hash_b);
     assert_eq!(expected.meta.content_sha256, sha_b);
     assert_eq!(expected.meta.size, size_b);
-    match db::load_cached(
+    match store::load_cached(
         &handle,
         hash_a,
         &sha_a,
         size_a,
-        &db::StoredMapping::Auto,
-        &db::DebugId::default(),
+        &store::StoredMapping::Auto,
+        &store::DebugId::default(),
     )
     .expect("load_cached")
     {
-        db::Snapshot::Stale {
+        store::Snapshot::Stale {
             meta,
             annotations,
             seeds,
@@ -852,7 +854,7 @@ fn stale_open_ignores_large_derived_tables() {
 
     bootstrap_with_annotations(&bin, &db);
     {
-        let handle = db::open_db(&db).expect("open db");
+        let handle = store::open_db(&db).expect("open db");
         let wtxn = handle.begin_write().expect("begin write");
         {
             let mut t = wtxn.open_table(FUNCTIONS).expect("open functions");
@@ -886,7 +888,7 @@ fn corrupt_unknown_arch_still_errors_on_hit_but_stale_skips() {
     bootstrap_with_annotations(&bin, &db);
     let (old_hash, old_sha256, old_size) = ident(&bytes);
     {
-        let handle = db::open_db(&db).expect("open db");
+        let handle = store::open_db(&db).expect("open db");
         let wtxn = handle.begin_write().expect("begin write");
         {
             let mut t = wtxn.open_table(BINARIES).expect("open binaries");
@@ -896,13 +898,13 @@ fn corrupt_unknown_arch_still_errors_on_hit_but_stale_skips() {
             t.insert(0u64, v.to_string()).expect("rewrite meta");
         }
         wtxn.commit().expect("commit");
-        let err = db::load_cached(
+        let err = store::load_cached(
             &handle,
             old_hash,
             &old_sha256,
             old_size,
-            &db::StoredMapping::Auto,
-            &db::DebugId::default(),
+            &store::StoredMapping::Auto,
+            &store::DebugId::default(),
         )
         .unwrap_err();
         assert!(
@@ -932,7 +934,7 @@ fn empty_annotations_are_skipped_but_kept_absent() {
 
     bootstrap_with_annotations(&bin, &db);
     {
-        let handle = db::open_db(&db).expect("open db");
+        let handle = store::open_db(&db).expect("open db");
         let wtxn = handle.begin_write().expect("begin write");
         {
             let mut t = wtxn.open_table(ANNOTATIONS).expect("open annotations");
@@ -1020,21 +1022,21 @@ fn auto_snapshot_explicit_open_rebuilds_when_empty() {
     drop(p);
 
     let (hash, sha256, size) = ident(&bytes);
-    let explicit = db::StoredMapping::for_request(Some(elf_as_raw()));
+    let explicit = store::StoredMapping::for_request(Some(elf_as_raw()));
     {
-        let handle = db::open_db_read_only(&db).expect("open db");
+        let handle = store::open_db_read_only(&db).expect("open db");
         assert!(
             matches!(
-                db::load_cached(
+                store::load_cached(
                     &handle,
                     hash,
                     &sha256,
                     size,
                     &explicit,
-                    &db::DebugId::default()
+                    &store::DebugId::default()
                 )
                 .expect("load_cached"),
-                db::Snapshot::Stale { .. }
+                store::Snapshot::Stale { .. }
             ),
             "explicit open must not hit an auto snapshot"
         );
@@ -1057,23 +1059,25 @@ fn auto_snapshot_explicit_open_conflicts_when_annotated() {
 
     bootstrap_with_annotations(&bin, &db);
     let (old_meta, old_ann) = {
-        let handle = db::open_db(&db).expect("open db");
-        let stored = db::load(&handle).expect("load").expect("snapshot exists");
+        let handle = store::open_db(&db).expect("open db");
+        let stored = store::load(&handle)
+            .expect("load")
+            .expect("snapshot exists");
         (stored.meta, stored.annotations)
     };
-    assert_eq!(old_meta.mapping, Some(db::StoredMapping::Auto));
+    assert_eq!(old_meta.mapping, Some(store::StoredMapping::Auto));
 
-    let explicit = db::StoredMapping::for_request(Some(elf_as_raw()));
+    let explicit = store::StoredMapping::for_request(Some(elf_as_raw()));
     {
-        let handle = db::open_db_read_only(&db).expect("open db");
+        let handle = store::open_db_read_only(&db).expect("open db");
         let (b_hash, b_sha256, b_size) = ident(&bytes);
-        let err = db::load_cached(
+        let err = store::load_cached(
             &handle,
             b_hash,
             &b_sha256,
             b_size,
             &explicit,
-            &db::DebugId::default(),
+            &store::DebugId::default(),
         )
         .unwrap_err();
         assert!(
@@ -1089,8 +1093,8 @@ fn auto_snapshot_explicit_open_conflicts_when_annotated() {
 
     // No read-side save or remap: the stored snapshot is intact.
     {
-        let handle = db::open_db(&db).expect("open db");
-        let stored = db::load(&handle)
+        let handle = store::open_db(&db).expect("open db");
+        let stored = store::load(&handle)
             .expect("load")
             .expect("old snapshot intact");
         assert_eq!(stored.meta, old_meta);
@@ -1111,8 +1115,10 @@ fn same_mapping_stale_patch_never_saves() {
     bootstrap_with_annotations(&bin, &db);
     let (old_hash, old_sha256, old_size) = ident(&bytes);
     let (old_meta, old_ann) = {
-        let handle = db::open_db(&db).expect("open db");
-        let stored = db::load(&handle).expect("load").expect("snapshot exists");
+        let handle = store::open_db(&db).expect("open db");
+        let stored = store::load(&handle)
+            .expect("load")
+            .expect("snapshot exists");
         (stored.meta, stored.annotations)
     };
 
@@ -1126,8 +1132,8 @@ fn same_mapping_stale_patch_never_saves() {
     assert_same_analysis(q.snapshot().analysis(), &fresh_analysis(&new_bytes));
 
     {
-        let handle = db::open_db(&db).expect("open db");
-        let stored = db::load(&handle)
+        let handle = store::open_db(&db).expect("open db");
+        let stored = store::load(&handle)
             .expect("load")
             .expect("old snapshot intact");
         assert_eq!(stored.meta, old_meta);
@@ -1154,34 +1160,34 @@ fn sha256_mismatch_is_stale_not_hit() {
     drop(p);
 
     let (hash, _, size) = ident(&bytes);
-    let handle = db::open_db(&db).expect("open db");
+    let handle = store::open_db(&db).expect("open db");
     let wrong_sha = "00".repeat(32);
-    match db::load_cached(
+    match store::load_cached(
         &handle,
         hash,
         &wrong_sha,
         size,
-        &db::StoredMapping::Auto,
-        &db::DebugId::default(),
+        &store::StoredMapping::Auto,
+        &store::DebugId::default(),
     )
     .expect("load_cached")
     {
-        db::Snapshot::Stale { .. } => {}
+        store::Snapshot::Stale { .. } => {}
         other => panic!("SHA-256 mismatch must be stale, got {other:?}"),
     }
     // Wrong size is likewise stale even with matching hashes.
     let (hash, sha256, _) = ident(&bytes);
-    match db::load_cached(
+    match store::load_cached(
         &handle,
         hash,
         &sha256,
         size.wrapping_add(1),
-        &db::StoredMapping::Auto,
-        &db::DebugId::default(),
+        &store::StoredMapping::Auto,
+        &store::DebugId::default(),
     )
     .expect("load_cached")
     {
-        db::Snapshot::Stale { .. } => {}
+        store::Snapshot::Stale { .. } => {}
         other => panic!("size mismatch must be stale, got {other:?}"),
     }
     common::cleanup(&dir);
@@ -1275,8 +1281,10 @@ fn relative_vs_absolute_path_takes_fast_path() {
         .rename_function(0x400000, "via-dot")
         .expect("rename");
 
-    let handle = db::open_db(&db).expect("open db");
-    let stored = db::load(&handle).expect("load").expect("snapshot exists");
+    let handle = store::open_db(&db).expect("open db");
+    let stored = store::load(&handle)
+        .expect("load")
+        .expect("snapshot exists");
     assert_eq!(
         stored.meta.binary_path,
         abs_bin.display().to_string(),

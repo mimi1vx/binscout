@@ -12,10 +12,10 @@ use std::path::{Path, PathBuf};
 
 use binscout::Project;
 use binscout::annotations::MAX_TRANSFER_BYTES;
-use binscout::db::{self, Annotation};
 use binscout::decode::disasm::Arch;
 use binscout::error::Error;
 use binscout::format::loader::RawOptions;
+use binscout::project::store::{self, Annotation};
 
 fn basic_pair(dir: &Path, db_name: &str) -> (PathBuf, PathBuf) {
     let bin = common::write_fixture(dir, common::builders::BASIC_NAME);
@@ -311,7 +311,7 @@ fn oversized_fields_rejected() {
     let (bin, db) = basic_pair(&dir, "a");
     let mut p = bootstrap_annotated(&bin, &db);
     let before = state_of(&p, &db);
-    let big = "y".repeat(db::MAX_ANNOTATION_BYTES + 1);
+    let big = "y".repeat(store::MAX_ANNOTATION_BYTES + 1);
 
     let mut v = doc_value(&p.query().export_annotations().expect("export"));
     v["annotations"]
@@ -617,7 +617,7 @@ fn row_cap_enforced_before_any_write() {
 
     let mut v = doc_value(&p.query().export_annotations().expect("export"));
     let rows = v["annotations"].as_array_mut().expect("rows");
-    for i in 0..(db::MAX_SNAPSHOT_ANNOTATIONS + 1) {
+    for i in 0..(store::MAX_SNAPSHOT_ANNOTATIONS + 1) {
         rows.push(serde_json::json!({"addr": 0x10000u64 + i as u64, "comment": "c"}));
     }
     let err = p
@@ -636,7 +636,7 @@ fn oversized_export_fails_explicitly() {
     let p = Project::open_with_db(&bin, &db).expect("open");
     // Bulk-load annotations past the 16 MiB interchange cap in one snapshot
     // write: per-row setters cost hundreds of seconds here in debug builds.
-    let filler = "x".repeat(db::MAX_ANNOTATION_BYTES);
+    let filler = "x".repeat(store::MAX_ANNOTATION_BYTES);
     let mut annotations = BTreeMap::new();
     for i in 0..2150u64 {
         annotations.insert(
@@ -648,8 +648,8 @@ fn oversized_export_fails_explicitly() {
         );
     }
     let info = p.query().project_info();
-    let meta = db::BinaryMeta {
-        version: db::SCHEMA_VERSION,
+    let meta = store::BinaryMeta {
+        version: store::SCHEMA_VERSION,
         binary_path: p.snapshot().path().display().to_string(),
         content_hash: p.snapshot().content_hash(),
         content_sha256: p.snapshot().content_sha256().to_string(),
@@ -660,16 +660,16 @@ fn oversized_export_fails_explicitly() {
         supported: true,
         reason: None,
         mapping: Some(p.snapshot().mapping().clone()),
-        analysis_rev: Some(db::ANALYSIS_REVISION),
+        analysis_rev: Some(store::ANALYSIS_REVISION),
         diagnostics_truncated: p.snapshot().analysis().diagnostics.truncated,
         diagnostics_omitted: p.snapshot().analysis().diagnostics.omitted,
         inferred_truncated: p.snapshot().analysis().diagnostics.inferred_truncated,
         inferred_omitted: p.snapshot().analysis().diagnostics.inferred_omitted,
-        debug: db::DebugId::default(),
+        debug: store::DebugId::default(),
         seeds_hash: 0,
     };
-    let handle = db::open_db(&db).expect("create db");
-    db::save(
+    let handle = store::open_db(&db).expect("create db");
+    store::save(
         &handle,
         &meta,
         p.snapshot().analysis(),

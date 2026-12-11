@@ -748,7 +748,7 @@ pub fn generate_for_function(
     }
     Some(FileSignature {
         name: name.to_string(),
-        arch: Some(crate::db::arch_name(arch).to_string()),
+        arch: Some(crate::project::store::arch_name(arch).to_string()),
         bytes: pattern_hex(&bytes, &mask),
         len: bytes.len(),
         crc: crc32_ieee(&concrete),

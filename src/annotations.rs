@@ -2,7 +2,7 @@
 //!
 //! [`AnnotationDocument`] is the portable form of a project's renames and
 //! comments: a format [`ANNOTATION_FORMAT_REVISION`], the binary's SHA-256
-//! plus size, the effective loader [`mapping`](crate::db::StoredMapping),
+//! plus size, the effective loader [`mapping`](crate::project::store::StoredMapping),
 //! and the sorted non-empty annotation rows. Host paths and analysis
 //! snapshots are never included, so a document moves analyst work without
 //! leaking machine layout or disposable derived rows.
@@ -18,10 +18,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
-use crate::db::{self, Annotation, StoredMapping};
 use crate::error::{Error, Result};
+use crate::project::store::{self, Annotation, StoredMapping};
 
 /// Format revision of [`AnnotationDocument`]; imports reject anything else.
 pub const ANNOTATION_FORMAT_REVISION: u32 = 1;
@@ -30,18 +29,6 @@ pub const ANNOTATION_FORMAT_REVISION: u32 = 1;
 /// Export fails explicitly past this instead of emitting a document the
 /// importer cannot accept; import rejects larger inputs before parsing.
 pub const MAX_TRANSFER_BYTES: usize = 16 * 1024 * 1024;
-
-/// Lowercase hex SHA-256 of `bytes` (64 chars, no extra dependency).
-#[must_use]
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut s = String::with_capacity(64);
-    for b in digest {
-        s.push(char::from_digit(u32::from(b >> 4), 16).expect("hex digit"));
-        s.push(char::from_digit(u32::from(b & 0xf), 16).expect("hex digit"));
-    }
-    s
-}
 
 /// One portable annotation row: rename and/or comment at `addr`.
 ///
@@ -63,7 +50,7 @@ pub struct AnnotationRow {
 /// One portable function-seed row: an agent-asserted code address plus an
 /// optional 32-bit ARM decode mode.
 ///
-/// Exported for every stored [`crate::db::FuncSeed`], including excluded
+/// Exported for every stored [`crate::project::store::FuncSeed`], including excluded
 /// rows: exclusion is analyst data ("this isn't a function") and must
 /// survive transfers. Rows sort by address.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,9 +126,10 @@ pub struct TypeField {
 /// ```
 /// use binscout::annotations::{
 ///     TypeField, TypeHint, build_document, format_type_hint, parse_document,
-///     parse_type_hint, sha256_hex, validate_document,
+///     parse_type_hint, validate_document,
 /// };
-/// use binscout::db::{Annotation, StoredMapping};
+/// use binscout::protocol::sha256_hex;
+/// use binscout::project::store::{Annotation, StoredMapping};
 /// use std::collections::BTreeMap;
 ///
 /// let hint = TypeHint {
@@ -317,7 +305,7 @@ pub fn type_hint_json(hint: &TypeHint) -> serde_json::Value {
 /// # Errors
 /// [`Error::Invalid`] on shape violations (see [`TypeHint`]);
 /// [`Error::Limit`] when the formatted hint exceeds
-/// [`MAX_ANNOTATION_BYTES`](crate::db::MAX_ANNOTATION_BYTES);
+/// [`MAX_ANNOTATION_BYTES`](crate::project::store::MAX_ANNOTATION_BYTES);
 /// [`Error::Storage`] on encoding failure.
 pub fn format_type_hint(hint: &TypeHint) -> Result<String> {
     check_hint_shape(hint)?;
@@ -325,11 +313,11 @@ pub fn format_type_hint(hint: &TypeHint) -> Result<String> {
     let json = serde_json::to_string(&wire)
         .map_err(|e| Error::Storage(format!("encode type hint: {e}")))?;
     let text = format!("{TYPE_HINT_PREFIX}{json}");
-    if text.len() > db::MAX_ANNOTATION_BYTES {
+    if text.len() > store::MAX_ANNOTATION_BYTES {
         return Err(Error::Limit(format!(
             "type hint of {} bytes exceeds {}",
             text.len(),
-            db::MAX_ANNOTATION_BYTES
+            store::MAX_ANNOTATION_BYTES
         )));
     }
     Ok(text)
@@ -371,10 +359,10 @@ pub struct ImportSummary {
 ///
 /// # Errors
 /// [`Error::Limit`] when a field exceeds
-/// [`MAX_ANNOTATION_BYTES`](crate::db::MAX_ANNOTATION_BYTES), when live rows
-/// exceed [`MAX_SNAPSHOT_ANNOTATIONS`](crate::db::MAX_SNAPSHOT_ANNOTATIONS)
+/// [`MAX_ANNOTATION_BYTES`](crate::project::store::MAX_ANNOTATION_BYTES), when live rows
+/// exceed [`MAX_SNAPSHOT_ANNOTATIONS`](crate::project::store::MAX_SNAPSHOT_ANNOTATIONS)
 /// or stored seeds exceed
-/// [`MAX_SNAPSHOT_SEEDS`](crate::db::MAX_SNAPSHOT_SEEDS), or when the
+/// [`MAX_SNAPSHOT_SEEDS`](crate::project::store::MAX_SNAPSHOT_SEEDS), or when the
 /// serialized document exceeds [`MAX_TRANSFER_BYTES`]
 /// (explicit failure, never truncation); [`Error::Storage`] on encoding
 /// failure.
@@ -383,7 +371,7 @@ pub fn build_document(
     size: u64,
     mapping: &StoredMapping,
     annotations: &BTreeMap<u64, Annotation>,
-    seeds: &BTreeMap<u64, crate::db::FuncSeed>,
+    seeds: &BTreeMap<u64, crate::project::store::FuncSeed>,
 ) -> Result<String> {
     let mut rows = Vec::new();
     for (&addr, ann) in annotations {
@@ -395,17 +383,17 @@ pub fn build_document(
         if rename.is_none() && comment.is_none() {
             continue;
         }
-        if rows.len() >= db::MAX_SNAPSHOT_ANNOTATIONS {
+        if rows.len() >= store::MAX_SNAPSHOT_ANNOTATIONS {
             return Err(Error::Limit("annotation export exceeds cap".to_string()));
         }
         for (label, s) in [("rename", &rename), ("comment", &comment)] {
             if let Some(t) = s
-                && t.len() > db::MAX_ANNOTATION_BYTES
+                && t.len() > store::MAX_ANNOTATION_BYTES
             {
                 return Err(Error::Limit(format!(
                     "annotation {label} of {} bytes exceeds {}",
                     t.len(),
-                    db::MAX_ANNOTATION_BYTES
+                    store::MAX_ANNOTATION_BYTES
                 )));
             }
         }
@@ -532,12 +520,12 @@ pub fn validate_document(
         }
         for (label, s) in [("rename", &row.rename), ("comment", &row.comment)] {
             if let Some(t) = s
-                && t.len() > db::MAX_ANNOTATION_BYTES
+                && t.len() > store::MAX_ANNOTATION_BYTES
             {
                 return Err(Error::Limit(format!(
                     "annotation {label} of {} bytes exceeds {}",
                     t.len(),
-                    db::MAX_ANNOTATION_BYTES
+                    store::MAX_ANNOTATION_BYTES
                 )));
             }
         }
@@ -584,7 +572,7 @@ pub fn validate_document(
                 (Some(_), None) => live_after -= 1,
                 _ => {}
             }
-            if live_after > db::MAX_SNAPSHOT_ANNOTATIONS {
+            if live_after > store::MAX_SNAPSHOT_ANNOTATIONS {
                 return Err(Error::Limit("annotation import exceeds cap".to_string()));
             }
             changes.insert(row.addr, next);
@@ -628,9 +616,9 @@ pub fn apply_changes(
 pub fn validate_seed_rows(
     rows: &[FuncSeedRow],
     project_arch: crate::arch::Arch,
-    current: &BTreeMap<u64, crate::db::FuncSeed>,
+    current: &BTreeMap<u64, crate::project::store::FuncSeed>,
     overwrite: bool,
-) -> Result<BTreeMap<u64, Option<crate::db::FuncSeed>>> {
+) -> Result<BTreeMap<u64, Option<crate::project::store::FuncSeed>>> {
     use crate::arch::Arch;
     let arm = matches!(project_arch, Arch::Arm32 | Arch::Thumb);
     let mut seen = BTreeSet::new();
@@ -645,14 +633,14 @@ pub fn validate_seed_rows(
             return Err(Error::Invalid(format!(
                 "func seed mode at {:#x} needs a 32-bit ARM project (arch {})",
                 row.addr,
-                crate::db::arch_name(project_arch),
+                crate::project::store::arch_name(project_arch),
             )));
         }
     }
-    let mut changes: BTreeMap<u64, Option<crate::db::FuncSeed>> = BTreeMap::new();
+    let mut changes: BTreeMap<u64, Option<crate::project::store::FuncSeed>> = BTreeMap::new();
     let mut total = current.len();
     for row in rows {
-        let next = crate::db::FuncSeed {
+        let next = crate::project::store::FuncSeed {
             mode: row.mode,
             excluded: row.excluded,
         };
@@ -666,7 +654,7 @@ pub fn validate_seed_rows(
             }
             None => {
                 total += 1;
-                if total > db::MAX_SNAPSHOT_SEEDS {
+                if total > store::MAX_SNAPSHOT_SEEDS {
                     return Err(Error::Limit("func seed import exceeds cap".to_string()));
                 }
                 changes.insert(row.addr, Some(next));
@@ -683,8 +671,8 @@ pub fn validate_seed_rows(
 ///
 /// Call only after the backing transaction commits, so memory tracks the DB.
 pub fn apply_seed_changes(
-    seeds: &mut BTreeMap<u64, crate::db::FuncSeed>,
-    changes: &BTreeMap<u64, Option<crate::db::FuncSeed>>,
+    seeds: &mut BTreeMap<u64, crate::project::store::FuncSeed>,
+    changes: &BTreeMap<u64, Option<crate::project::store::FuncSeed>>,
 ) {
     for (&addr, next) in changes {
         match next {
@@ -748,12 +736,12 @@ pub fn transfer_document(
         }
         for (label, s) in [("rename", &row.rename), ("comment", &row.comment)] {
             if let Some(t) = s
-                && t.len() > crate::db::MAX_ANNOTATION_BYTES
+                && t.len() > crate::project::store::MAX_ANNOTATION_BYTES
             {
                 return Err(Error::Limit(format!(
                     "transfer {label} of {} bytes exceeds {}",
                     t.len(),
-                    crate::db::MAX_ANNOTATION_BYTES
+                    crate::project::store::MAX_ANNOTATION_BYTES
                 )));
             }
         }
@@ -767,7 +755,7 @@ pub fn transfer_document(
             )));
         }
     }
-    if sorted.len() > crate::db::MAX_SNAPSHOT_ANNOTATIONS {
+    if sorted.len() > crate::project::store::MAX_SNAPSHOT_ANNOTATIONS {
         return Err(Error::Limit("transfer exceeds cap".to_string()));
     }
     let doc = AnnotationDocument {
@@ -787,17 +775,4 @@ pub fn transfer_document(
         )));
     }
     Ok(doc)
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn digest_is_stable_lowercase_hex() {
-        let a = sha256_hex(b"abc");
-        assert_eq!(a.len(), 64);
-        assert!(a.bytes().all(|b| b.is_ascii_hexdigit()));
-        assert_eq!(a, sha256_hex(b"abc"));
-        assert_ne!(a, sha256_hex(b"abd"));
-    }
 }

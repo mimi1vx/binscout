@@ -197,7 +197,7 @@ impl SeedMode {
 ///
 /// `mode` is `None` for the default decode (project arch with the usual
 /// ARM Thumb-bit normalization); `excluded` rows never reach analysis
-/// (see [`crate::db::FuncSeed`]).
+/// (see [`crate::project::store::FuncSeed`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UserSeed {
     /// Seed address (canonical: Thumb bit cleared on 32-bit ARM).
@@ -415,6 +415,92 @@ impl Diagnostics {
                 inferred_truncated: false,
                 inferred_omitted: 0,
             }
+        }
+    }
+}
+
+/// Parse an xref kind filter: `code`, `data`, `string`, `import`
+/// (call sites through an import slot or stub), or `inferred-code`
+/// (provenance-marked single-slot resolutions).
+///
+/// # Errors
+/// [`Error::Invalid`] for anything else.
+pub fn parse_xref_kind(s: &str) -> Result<XrefKind> {
+    match s.to_lowercase().as_str() {
+        "code" => Ok(XrefKind::Code),
+        "data" => Ok(XrefKind::Data),
+        "string" => Ok(XrefKind::String),
+        "import" => Ok(XrefKind::Import),
+        "inferred-code" => Ok(XrefKind::InferredCode),
+        _ => Err(Error::Invalid(format!("bad xref kind: {s:?}"))),
+    }
+}
+
+/// Parse a function seed decode mode: `arm` or `thumb`
+/// (case-insensitive, trimmed; see [`SeedMode`]).
+///
+/// # Errors
+/// [`Error::Invalid`] for anything else.
+pub fn parse_seed_mode(s: &str) -> Result<SeedMode> {
+    SeedMode::parse(s)
+}
+
+/// Parse a diagnostics kind filter: `unresolved-indirect-jump`,
+/// `unresolved-indirect-call`, `noreturn-cut`, or `decode-failure`
+/// (case-insensitive).
+///
+/// # Errors
+/// [`Error::Invalid`] for anything else.
+pub fn parse_diagnostic_kind(s: &str) -> Result<DiagnosticKind> {
+    match s.to_lowercase().as_str() {
+        "unresolved-indirect-jump" => Ok(DiagnosticKind::UnresolvedIndirectJump),
+        "unresolved-indirect-call" => Ok(DiagnosticKind::UnresolvedIndirectCall),
+        "noreturn-cut" => Ok(DiagnosticKind::NoreturnCut),
+        "decode-failure" => Ok(DiagnosticKind::DecodeFailure),
+        _ => Err(Error::Invalid(format!("bad diagnostic kind: {s:?}"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_diagnostic_kind, parse_xref_kind};
+    use crate::engine::analysis::XrefKind;
+
+    #[test]
+    fn parse_xref_kind_is_case_insensitive() {
+        for (s, want) in [
+            ("code", XrefKind::Code),
+            ("Data", XrefKind::Data),
+            ("STRING", XrefKind::String),
+            ("import", XrefKind::Import),
+            ("Import", XrefKind::Import),
+            ("inferred-code", XrefKind::InferredCode),
+            ("Inferred-Code", XrefKind::InferredCode),
+        ] {
+            assert_eq!(parse_xref_kind(s).expect("known kind"), want);
+        }
+        assert!(parse_xref_kind("nope").is_err());
+    }
+
+    #[test]
+    fn parse_diagnostic_kind_takes_kebab_case_only() {
+        use crate::engine::analysis::DiagnosticKind;
+        for (s, want) in [
+            (
+                "unresolved-indirect-jump",
+                DiagnosticKind::UnresolvedIndirectJump,
+            ),
+            (
+                "Unresolved-Indirect-Call",
+                DiagnosticKind::UnresolvedIndirectCall,
+            ),
+            ("DECODE-FAILURE", DiagnosticKind::DecodeFailure),
+            ("noreturn-cut", DiagnosticKind::NoreturnCut),
+        ] {
+            assert_eq!(parse_diagnostic_kind(s).expect("known kind"), want);
+        }
+        for s in ["code", "", "UnresolvedIndirectCall", "decode_failure"] {
+            assert!(parse_diagnostic_kind(s).is_err(), "{s:?} must error");
         }
     }
 }

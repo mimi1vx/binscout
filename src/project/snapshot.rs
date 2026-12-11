@@ -9,15 +9,16 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::db::{Annotation, BinaryMeta};
 use crate::engine::analysis::{Analysis, AnalysisSummary, analyze_with_seeds};
 use crate::error::{Error, Result};
 use crate::format::loader::{LoadedBinary, RawOptions, load_raw_vec};
-use crate::scan::strings::StringHit;
-use crate::{
-    DebugOptions, OpenDebug, OpenInputs, active_user_seeds, cache_sha256, db, load_or_raw,
-    mapping_for, read_input_bytes, read_open_inputs, reload_binary,
+use crate::project::open::{
+    DebugOptions, OpenDebug, OpenInputs, active_user_seeds, cache_sha256, load_or_raw, mapping_for,
+    read_input_bytes, read_open_inputs, reload_binary,
 };
+use crate::project::store;
+use crate::project::store::{Annotation, BinaryMeta};
+use crate::scan::strings::StringHit;
 
 /// Opened analysis project: binary plus its cached analysis and annotations.
 ///
@@ -35,16 +36,16 @@ pub struct Snapshot {
     binary: LoadedBinary,
     pub(crate) analysis: Analysis,
     /// Seed identity the in-memory analysis was taken over (see
-    /// [`db::seeds_hash`]): the fallback writers re-analyze when merged
+    /// [`store::seeds_hash`]): the fallback writers re-analyze when merged
     /// seeds diverge from this instead of saving stale layouts.
     pub(crate) analysis_seeds_hash: u64,
     pub(crate) annotations: BTreeMap<u64, Annotation>,
-    pub(crate) func_seeds: BTreeMap<u64, crate::db::FuncSeed>,
-    mapping: db::StoredMapping,
+    pub(crate) func_seeds: BTreeMap<u64, crate::project::store::FuncSeed>,
+    mapping: store::StoredMapping,
     /// Debug inputs the in-memory analysis was taken over (see
-    /// [`crate::db::DebugId`]): persisted with the snapshot so a later open
+    /// [`crate::project::store::DebugId`]): persisted with the snapshot so a later open
     /// with different inputs re-analyzes instead of replaying stale layouts.
-    debug_id: db::DebugId,
+    debug_id: store::DebugId,
     stale_annotations_dropped: usize,
     stale_warning: Option<String>,
     /// Whether the sidecar already holds this exact snapshot: set when the
@@ -77,7 +78,7 @@ impl Snapshot {
     /// loader mapping, explicit debug inputs, and analysis revision loads
     /// the cached snapshot, a mismatch re-analyzes
     /// while keeping stored annotations only when
-    /// [`db::stale_carry_plausible`] holds
+    /// [`store::stale_carry_plausible`] holds
     /// (same path or same arch/format/entry). An unrelated sidecar's rows
     /// are dropped and reported via [`Snapshot::stale_warning`]. A populated
     /// sidecar
@@ -100,12 +101,12 @@ impl Snapshot {
     /// [`Error::Limit`] on input/name/metadata/snapshot budget overrun,
     /// [`Error::Storage`] on DB failure, [`Error::Io`] on I/O failure.
     pub fn open(path: &Path) -> Result<Self> {
-        Self::open_with_db(path, &db::default_db_path(path))
+        Self::open_with_db(path, &store::default_db_path(path))
     }
 
     /// [`Snapshot::open`] with an explicit DB path (keeps fixture dirs clean).
     ///
-    /// Opens without explicit debug files; use [`crate::open_mapped`] for `--pdb`
+    /// Opens without explicit debug files; use [`crate::project::open::open_mapped`] for `--pdb`
     /// / `--debug-file` inputs.
     ///
     /// # Errors
@@ -116,7 +117,7 @@ impl Snapshot {
 
     /// [`Snapshot::open_with_db`] with explicit debug inputs.
     ///
-    /// [`crate::open_mapped`] is the caller-facing entry; this is its
+    /// [`crate::project::open::open_mapped`] is the caller-facing entry; this is its
     /// auto-detection arm, split out so tests and embedders can pass
     /// [`DebugOptions`] without CLI flags.
     ///
@@ -138,7 +139,7 @@ impl Snapshot {
     /// different arch/base/entry (or auto vs explicit) never share cached
     /// layouts, and populated annotation sidecars under another mapping
     /// require a separate DB path. Opens without explicit debug files; use
-    /// [`crate::open_mapped`] for `--pdb` / `--debug-file` inputs.
+    /// [`crate::project::open::open_mapped`] for `--pdb` / `--debug-file` inputs.
     ///
     /// # Errors
     /// Same as [`Snapshot::open`].
@@ -156,7 +157,7 @@ impl Snapshot {
     /// part of the cache identity: each slice keeps its own snapshot, and
     /// populated annotation sidecars under another mapping require a
     /// separate DB path. Opens without explicit debug files; use
-    /// [`crate::open_mapped`] for `--pdb` / `--debug-file` inputs.
+    /// [`crate::project::open::open_mapped`] for `--pdb` / `--debug-file` inputs.
     ///
     /// # Errors
     /// Same as [`Snapshot::open`], plus [`Error::Invalid`] when fat input
@@ -200,9 +201,9 @@ impl Snapshot {
         let debug = inputs.debug;
 
         match cached {
-            Some(db::Snapshot::Hit(hit)) => {
+            Some(store::Snapshot::Hit(hit)) => {
                 let loaded = reload_binary(bytes, raw, fat_arch, &debug.inputs)?;
-                let db::Loaded {
+                let store::Loaded {
                     arch,
                     functions,
                     call_edges,
@@ -246,7 +247,7 @@ impl Snapshot {
                     snapshot_fresh: AtomicBool::new(true),
                 })
             }
-            Some(db::Snapshot::Stale {
+            Some(store::Snapshot::Stale {
                 meta: stale_meta,
                 annotations,
                 seeds,
@@ -264,7 +265,7 @@ impl Snapshot {
                 annotations,
                 seeds,
             ),
-            Some(db::Snapshot::Miss) | None => Self::reanalyze(
+            Some(store::Snapshot::Miss) | None => Self::reanalyze(
                 binary,
                 db_path,
                 bytes,
@@ -284,12 +285,12 @@ impl Snapshot {
     /// Re-analyze `bytes` from scratch, carrying user rows forward when plausible.
     ///
     /// Stale sidecars keep user renames, comments, and seeds by address only
-    /// when [`db::stale_carry_plausible`] holds (same path or same
+    /// when [`store::stale_carry_plausible`] holds (same path or same
     /// arch/format/entry); otherwise the rows belong to an unrelated binary
     /// and are dropped with a stale warning. The derived analysis always
     /// comes from the current bytes, never from storage. A mapping mismatch
     /// over populated user rows never reaches this path:
-    /// [`db::load_cached`] errors first.
+    /// [`store::load_cached`] errors first.
     #[allow(
         clippy::too_many_arguments,
         reason = "open plumbing: paths plus raw/fat mapping, content, and user rows"
@@ -304,9 +305,9 @@ impl Snapshot {
         hash: u64,
         sha256: String,
         size: u64,
-        stale_meta: Option<db::BinaryMeta>,
+        stale_meta: Option<store::BinaryMeta>,
         annotations: BTreeMap<u64, Annotation>,
-        seeds: BTreeMap<u64, crate::db::FuncSeed>,
+        seeds: BTreeMap<u64, crate::project::store::FuncSeed>,
     ) -> Result<Self> {
         let mapping = mapping_for(raw, fat_arch)?;
         let loaded = if let Some(opts) = raw {
@@ -344,12 +345,12 @@ impl Snapshot {
         let user = active_user_seeds(&seeds);
         let analysis = analyze_with_seeds(&loaded, &user)?;
         let current_path = binary.display().to_string();
-        let current_arch = db::arch_name(loaded.arch).to_string();
-        let current_format = db::format_name(loaded.format).to_string();
+        let current_arch = store::arch_name(loaded.arch).to_string();
+        let current_format = store::format_name(loaded.format).to_string();
         let current_entry = loaded.entry;
         let (annotations, seeds, stale_annotations_dropped, stale_warning) = match stale_meta {
             Some(stored)
-                if !db::stale_carry_plausible(
+                if !store::stale_carry_plausible(
                     &stored,
                     &current_path,
                     &current_arch,
@@ -377,7 +378,7 @@ impl Snapshot {
             size,
             binary: loaded,
             analysis,
-            analysis_seeds_hash: db::seeds_hash(&seeds),
+            analysis_seeds_hash: store::seeds_hash(&seeds),
             annotations,
             func_seeds: seeds,
             mapping,
@@ -400,7 +401,7 @@ impl Snapshot {
     /// # Errors
     /// [`Error::Storage`] on any `redb`, encoding, or compaction failure.
     pub fn save(&self) -> Result<()> {
-        let mut db = db::open_db(&self.db_path)?;
+        let mut db = store::open_db(&self.db_path)?;
         self.persist_full(&mut db, &self.annotations, &self.func_seeds)
     }
 
@@ -415,9 +416,9 @@ impl Snapshot {
         &self,
         db: &mut redb::Database,
         annotations: &BTreeMap<u64, Annotation>,
-        seeds: &BTreeMap<u64, crate::db::FuncSeed>,
+        seeds: &BTreeMap<u64, crate::project::store::FuncSeed>,
     ) -> Result<()> {
-        db::save(db, &self.meta()?, &self.analysis, annotations, seeds)?;
+        store::save(db, &self.meta()?, &self.analysis, annotations, seeds)?;
         db.compact(redb::CompactionMode::Balanced)
             .map_err(|e| Error::Storage(format!("compact {}: {e}", self.db_path.display())))?;
         self.snapshot_fresh.store(true, Ordering::Relaxed);
@@ -431,22 +432,22 @@ impl Snapshot {
     pub(crate) fn meta_for(
         &self,
         analysis: &Analysis,
-        seeds: &BTreeMap<u64, crate::db::FuncSeed>,
+        seeds: &BTreeMap<u64, crate::project::store::FuncSeed>,
     ) -> Result<BinaryMeta> {
         Ok(BinaryMeta {
-            version: db::SCHEMA_VERSION,
+            version: store::SCHEMA_VERSION,
             binary_path: self.path.display().to_string(),
             content_hash: self.content_hash,
             content_sha256: self.ensure_sha256()?.to_owned(),
             size: self.size,
-            arch: db::arch_name(self.binary.arch).to_string(),
-            format: db::format_name(self.binary.format).to_string(),
+            arch: store::arch_name(self.binary.arch).to_string(),
+            format: store::format_name(self.binary.format).to_string(),
             entry: self.binary.entry,
             supported: true,
             reason: None,
             mapping: Some(self.mapping.clone()),
-            analysis_rev: Some(db::ANALYSIS_REVISION),
-            seeds_hash: db::seeds_hash(seeds),
+            analysis_rev: Some(store::ANALYSIS_REVISION),
+            seeds_hash: store::seeds_hash(seeds),
             diagnostics_truncated: analysis.diagnostics.truncated,
             diagnostics_omitted: analysis.diagnostics.omitted,
             inferred_truncated: analysis.diagnostics.inferred_truncated,
@@ -468,13 +469,13 @@ impl Snapshot {
     /// Part of the cache identity: snapshots replay layouts only when the
     /// stored mapping agrees with this value.
     #[must_use]
-    pub fn mapping(&self) -> &db::StoredMapping {
+    pub fn mapping(&self) -> &store::StoredMapping {
         &self.mapping
     }
 
     /// Whether the sidecar already holds this exact snapshot.
     ///
-    /// True when the open replayed a cache hit — [`db::load_cached`]
+    /// True when the open replayed a cache hit — [`store::load_cached`]
     /// matched content hash plus SHA-256 and size, loader mapping, and
     /// analysis revision before any layout replay, so the persisted rows
     /// equal the in-memory state — or after [`Snapshot::save`] rewrote and
@@ -508,10 +509,10 @@ impl Snapshot {
     /// Hex SHA-256 of the binary bytes the analysis was taken over.
     ///
     /// Cryptographic identity for portable annotation interchange (see
-    /// [`super::query::Query::export_annotations`]); the 64-bit
+    /// [`crate::query::Query::export_annotations`]); the 64-bit
     /// [`Snapshot::content_hash`] only detects "binary changed, re-analyze".
     /// Together with [`Snapshot::size`] it gates the snapshot cache in
-    /// [`db::load_cached`], so a hash collision cannot replay another
+    /// [`store::load_cached`], so a hash collision cannot replay another
     /// binary's layouts.
     ///
     /// Empty when the open skipped the wide hash (no tentative snapshot
@@ -541,7 +542,7 @@ impl Snapshot {
 
     /// Stale annotations dropped for an unrelated sidecar on open.
     ///
-    /// Counts rows discarded because [`db::stale_carry_plausible`] failed
+    /// Counts rows discarded because [`store::stale_carry_plausible`] failed
     /// (different path and different arch/format/entry): reusing one `--db`
     /// path for an unrelated binary no longer imports its renames. Zero on
     /// cache hits and on plausible stale opens.
@@ -610,7 +611,7 @@ impl Snapshot {
 
     /// All user-defined function seeds keyed by address.
     #[must_use]
-    pub fn func_seeds(&self) -> &BTreeMap<u64, crate::db::FuncSeed> {
+    pub fn func_seeds(&self) -> &BTreeMap<u64, crate::project::store::FuncSeed> {
         &self.func_seeds
     }
 }
@@ -637,7 +638,7 @@ pub trait Source: sealed::Sealed {
     /// Rename/comment rows keyed by address.
     fn annotations(&self) -> &BTreeMap<u64, Annotation>;
     /// Function seed rows keyed by address.
-    fn func_seeds(&self) -> &BTreeMap<u64, crate::db::FuncSeed>;
+    fn func_seeds(&self) -> &BTreeMap<u64, crate::project::store::FuncSeed>;
     /// Analyzed binary path (context only).
     fn path(&self) -> &Path;
     /// Sidecar DB path (context only).
@@ -647,7 +648,7 @@ pub trait Source: sealed::Sealed {
     /// Binary size in bytes, gating the snapshot cache.
     fn size(&self) -> u64;
     /// Loader mapping this source was opened with.
-    fn mapping(&self) -> &db::StoredMapping;
+    fn mapping(&self) -> &store::StoredMapping;
     /// Wide content digest, computed on first use.
     ///
     /// # Errors
@@ -695,7 +696,7 @@ impl Source for Snapshot {
     fn annotations(&self) -> &BTreeMap<u64, Annotation> {
         &self.annotations
     }
-    fn func_seeds(&self) -> &BTreeMap<u64, crate::db::FuncSeed> {
+    fn func_seeds(&self) -> &BTreeMap<u64, crate::project::store::FuncSeed> {
         &self.func_seeds
     }
     fn path(&self) -> &Path {
@@ -710,14 +711,14 @@ impl Source for Snapshot {
     fn size(&self) -> u64 {
         self.size
     }
-    fn mapping(&self) -> &db::StoredMapping {
+    fn mapping(&self) -> &store::StoredMapping {
         &self.mapping
     }
     fn ensure_sha256(&self) -> Result<&str> {
         self.ensure_sha256()
     }
     fn sha256_for(&self, bytes: &[u8]) -> Result<&str> {
-        if db::content_hash(bytes) != self.content_hash || bytes.len() as u64 != self.size {
+        if store::content_hash(bytes) != self.content_hash || bytes.len() as u64 != self.size {
             return Err(Error::Storage(format!(
                 "binary changed since open: {}",
                 self.path.display()
@@ -725,7 +726,7 @@ impl Source for Snapshot {
         }
         let digest = self
             .content_sha256
-            .get_or_init(|| crate::annotations::sha256_hex(bytes));
+            .get_or_init(|| crate::protocol::sha256_hex(bytes));
         Ok(digest.as_str())
     }
     fn summary(&self) -> AnalysisSummary {
@@ -764,7 +765,7 @@ impl Source for LoaderSnapshot {
     fn annotations(&self) -> &BTreeMap<u64, Annotation> {
         &self.annotations
     }
-    fn func_seeds(&self) -> &BTreeMap<u64, crate::db::FuncSeed> {
+    fn func_seeds(&self) -> &BTreeMap<u64, crate::project::store::FuncSeed> {
         &self.func_seeds
     }
     fn path(&self) -> &Path {
@@ -779,7 +780,7 @@ impl Source for LoaderSnapshot {
     fn size(&self) -> u64 {
         self.size
     }
-    fn mapping(&self) -> &db::StoredMapping {
+    fn mapping(&self) -> &store::StoredMapping {
         &self.mapping
     }
     fn ensure_sha256(&self) -> Result<&str> {
@@ -791,7 +792,7 @@ impl Source for LoaderSnapshot {
         // The opener-confirmed digest is only reused for bytes that still
         // match the opened identity: a file replaced since open errors
         // instead of serving headers under a stale digest.
-        if db::content_hash(bytes) != self.content_hash || bytes.len() as u64 != self.size {
+        if store::content_hash(bytes) != self.content_hash || bytes.len() as u64 != self.size {
             return Err(Error::Storage(format!(
                 "binary changed since open: {}",
                 self.path.display()
@@ -855,8 +856,8 @@ pub struct LoaderSnapshot {
     pub(crate) inferred_omitted: usize,
     pub(crate) strings: Vec<StringHit>,
     pub(crate) annotations: BTreeMap<u64, Annotation>,
-    pub(crate) func_seeds: BTreeMap<u64, crate::db::FuncSeed>,
-    pub(crate) mapping: db::StoredMapping,
+    pub(crate) func_seeds: BTreeMap<u64, crate::project::store::FuncSeed>,
+    pub(crate) mapping: store::StoredMapping,
 }
 
 impl LoaderSnapshot {

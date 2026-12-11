@@ -18,8 +18,8 @@ use binscout::annotations::{
     TYPE_HINT_PREFIX, TypeField, TypeHint, format_type_hint, parse_type_hint, parse_type_hint_json,
     type_hint_json,
 };
-use binscout::db::MAX_ANNOTATION_BYTES;
 use binscout::error::Error;
+use binscout::project::store::MAX_ANNOTATION_BYTES;
 
 fn sample_hint() -> TypeHint {
     TypeHint {

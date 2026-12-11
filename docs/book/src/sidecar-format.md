@@ -59,7 +59,7 @@ bloat.
 
 `save` rewrites every table, so repeated re-analysis can leave free pages
 behind. There is no separate vacuum step: `redb` has no `VACUUM` command.
-Call `binscout::db::compact_db` (wrapping `redb::Database::compact`) to
+Call `binscout::project::store::compact_db` (wrapping `redb::Database::compact`) to
 reclaim the space when a sidecar grows unexpectedly.
 
 Never commit sidecars. Keep them out of version control:

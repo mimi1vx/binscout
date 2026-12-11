@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use binscout::Project;
-use binscout::db::{self, Annotation, AnnotationSave};
 use binscout::error::Error;
+use binscout::project::store::{self, Annotation, AnnotationSave};
 
 fn bootstrap(bin: &Path, db: &Path) -> Project {
     let p = Project::open_with_db(bin, db).expect("open");
@@ -27,10 +27,10 @@ fn full_save_reference(
     ref_db: &Path,
     analysis: &binscout::engine::analysis::Analysis,
     annotations: &BTreeMap<u64, Annotation>,
-    meta_template: &db::BinaryMeta,
-) -> db::Loaded {
-    let db_handle = db::open_db(ref_db).expect("open ref db");
-    db::save(
+    meta_template: &store::BinaryMeta,
+) -> store::Loaded {
+    let db_handle = store::open_db(ref_db).expect("open ref db");
+    store::save(
         &db_handle,
         meta_template,
         analysis,
@@ -39,18 +39,20 @@ fn full_save_reference(
     )
     .expect("ref full save");
     drop(db_handle);
-    let db_handle = db::open_db(ref_db).expect("reopen ref db");
-    db::load(&db_handle)
+    let db_handle = store::open_db(ref_db).expect("reopen ref db");
+    store::load(&db_handle)
         .expect("load ref")
         .expect("ref has snapshot")
 }
 
-fn persisted_meta(bin: &Path, db: &Path) -> db::BinaryMeta {
-    let handle = db::open_db(db).expect("open db");
-    let loaded = db::load(&handle).expect("load").expect("snapshot exists");
+fn persisted_meta(bin: &Path, db: &Path) -> store::BinaryMeta {
+    let handle = store::open_db(db).expect("open db");
+    let loaded = store::load(&handle)
+        .expect("load")
+        .expect("snapshot exists");
     assert_eq!(
         std::fs::read(bin)
-            .map(|b| db::content_hash(&b))
+            .map(|b| store::content_hash(&b))
             .expect("hash"),
         loaded.meta.content_hash
     );
@@ -65,12 +67,12 @@ fn load_rebuilt(
 ) -> (
     binscout::engine::analysis::Analysis,
     BTreeMap<u64, Annotation>,
-    db::BinaryMeta,
+    store::BinaryMeta,
 ) {
     let raw = std::fs::read(bin).expect("read bin");
     let loaded_bin = binscout::format::loader::load(&raw).expect("reload bin");
-    let handle = db::open_db(db_path).expect("open db");
-    let loaded = db::load(&handle).expect("load").expect("snapshot");
+    let handle = store::open_db(db_path).expect("open db");
+    let loaded = store::load(&handle).expect("load").expect("snapshot");
     let annotations = loaded.annotations.clone();
     let meta = loaded.meta.clone();
     let analysis = loaded.rebuild(&loaded_bin).expect("rebuild");
@@ -269,8 +271,8 @@ fn fresh_db_bootstraps_full_snapshot() {
     {
         let probe = Project::open_with_db(&bin, &db).expect("open fresh");
         let info = probe.query().project_info();
-        let meta = db::BinaryMeta {
-            version: db::SCHEMA_VERSION,
+        let meta = store::BinaryMeta {
+            version: store::SCHEMA_VERSION,
             binary_path: probe.snapshot().path().display().to_string(),
             content_hash: probe.snapshot().content_hash(),
             content_sha256: probe.snapshot().content_sha256().to_string(),
@@ -281,12 +283,12 @@ fn fresh_db_bootstraps_full_snapshot() {
             supported: true,
             reason: None,
             mapping: Some(probe.snapshot().mapping().clone()),
-            analysis_rev: Some(db::ANALYSIS_REVISION),
+            analysis_rev: Some(store::ANALYSIS_REVISION),
             diagnostics_truncated: false,
             diagnostics_omitted: 0,
             inferred_truncated: false,
             inferred_omitted: 0,
-            debug: db::DebugId::default(),
+            debug: store::DebugId::default(),
             seeds_hash: 0,
         };
         let ann = Annotation {
@@ -294,8 +296,9 @@ fn fresh_db_bootstraps_full_snapshot() {
             comment: None,
         };
         // Probe holds no DB handle, so opening one here is exclusive-safe.
-        let handle = db::open_db(&db).expect("create fresh db");
-        let outcome = db::save_annotation(&handle, &meta, entry, Some(&ann)).expect("probe fresh");
+        let handle = store::open_db(&db).expect("create fresh db");
+        let outcome =
+            store::save_annotation(&handle, &meta, entry, Some(&ann)).expect("probe fresh");
         assert_eq!(outcome, AnnotationSave::NeedsFull);
     }
     let _ = std::fs::remove_file(&db);
@@ -338,7 +341,7 @@ fn changed_binary_forces_full_save_and_keeps_annotations() {
         .expect("push of string va");
     bytes[patched_off] = 0x90;
     std::fs::write(&bin, &bytes).expect("patch");
-    let new_hash = db::content_hash(&bytes);
+    let new_hash = store::content_hash(&bytes);
     assert_ne!(old_hash, new_hash);
 
     let mut q = Project::open_with_db(&bin, &db).expect("reopen re-analyzes");
@@ -372,8 +375,8 @@ fn changed_binary_forces_full_save_and_keeps_annotations() {
             .and_then(|a| a.comment.as_deref()),
         Some("after patch")
     );
-    let handle = db::open_db(&db).expect("open");
-    let loaded = db::load(&handle).expect("load").expect("snapshot");
+    let handle = store::open_db(&db).expect("open");
+    let loaded = store::load(&handle).expect("load").expect("snapshot");
     assert_eq!(loaded.meta.content_hash, new_hash);
     common::cleanup(&dir);
 }
@@ -601,10 +604,10 @@ fn analysis_tables_untouched_by_fast_path() {
     );
 
     {
-        let handle = db::open_db(&db).expect("open");
-        let loaded = db::load(&handle).expect("load").expect("snapshot");
+        let handle = store::open_db(&db).expect("open");
+        let loaded = store::load(&handle).expect("load").expect("snapshot");
         let outcome =
-            db::save_annotation(&handle, &loaded.meta, entry, loaded.annotations.get(&entry))
+            store::save_annotation(&handle, &loaded.meta, entry, loaded.annotations.get(&entry))
                 .expect("probe fast");
         assert_eq!(outcome, AnnotationSave::Fast);
     }
@@ -632,9 +635,9 @@ fn concurrent_sidecar_change_falls_back_to_full() {
         proj_b.snapshot().save().expect("overwrite with b");
     }
     {
-        let hash_b = db::content_hash(&std::fs::read(&bin_b).expect("read b"));
-        let h = db::open_db(&db).expect("open");
-        let loaded = db::load(&h).expect("load").expect("snapshot");
+        let hash_b = store::content_hash(&std::fs::read(&bin_b).expect("read b"));
+        let h = store::open_db(&db).expect("open");
+        let loaded = store::load(&h).expect("load").expect("snapshot");
         assert_eq!(loaded.meta.content_hash, hash_b);
     }
 
@@ -648,11 +651,11 @@ fn concurrent_sidecar_change_falls_back_to_full() {
         reopened_a.snapshot().function_name(entry_a).as_deref(),
         Some("after-race")
     );
-    let hash_a = db::content_hash(&std::fs::read(&bin_a).expect("read a"));
+    let hash_a = store::content_hash(&std::fs::read(&bin_a).expect("read a"));
     assert_eq!(reopened_a.snapshot().content_hash(), hash_a);
     {
-        let h = db::open_db(&db).expect("open");
-        let loaded = db::load(&h).expect("load").expect("snapshot");
+        let h = store::open_db(&db).expect("open");
+        let loaded = store::load(&h).expect("load").expect("snapshot");
         assert_eq!(loaded.meta.content_hash, hash_a);
     }
     assert_eq!(

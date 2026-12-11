@@ -394,7 +394,7 @@ fn legacy_rows_without_twins_still_decode() {
         "0x401000"
     );
 
-    let info: binscout::db::ProjectInfo = serde_json::from_value(json!({
+    let info: binscout::protocol::ProjectInfo = serde_json::from_value(json!({
         "binary": "b", "db_path": "d", "version": "0.1.0", "arch": "x86_32",
         "format": "pe", "entry": 4198400, "content_hash": 1, "size": 2,
         "supported": true, "reason": null, "functions": 1, "blocks": 1,

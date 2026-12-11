@@ -5,10 +5,10 @@
 
 mod common;
 
-use binscout::db::{self, StoredMapping};
 use binscout::decode::disasm::Arch;
 use binscout::error::Error;
 use binscout::format::loader::{BinaryFormat, load, load_with_slice};
+use binscout::project::store::{self, StoredMapping};
 
 const CPU_TYPE_X86_64: u32 = 0x0100_0007;
 const CPU_SUBTYPE_X86_64_ALL: u32 = 3;
@@ -397,35 +397,35 @@ fn bootstrap_slice(
     name: &str,
     fat: &[u8],
     selector: &str,
-    annotations: std::collections::BTreeMap<u64, db::Annotation>,
+    annotations: std::collections::BTreeMap<u64, store::Annotation>,
 ) -> (std::path::PathBuf, u64, String) {
     let loaded = load_with_slice(fat, Some(selector)).expect("slice must load");
     let analysis = binscout::engine::analysis::analyze(&loaded).expect("slice must analyze");
-    let hash = db::content_hash(fat);
-    let sha256 = binscout::annotations::sha256_hex(fat);
+    let hash = store::content_hash(fat);
+    let sha256 = binscout::protocol::sha256_hex(fat);
     let db_path = common::temp_db(dir, name);
-    let handle = db::open_db(&db_path).expect("open db");
-    let meta = db::BinaryMeta {
-        version: db::SCHEMA_VERSION,
+    let handle = store::open_db(&db_path).expect("open db");
+    let meta = store::BinaryMeta {
+        version: store::SCHEMA_VERSION,
         binary_path: name.to_string(),
         content_hash: hash,
         content_sha256: sha256.clone(),
         size: fat.len() as u64,
-        arch: db::arch_name(loaded.arch).to_string(),
-        format: db::format_name(loaded.format).to_string(),
+        arch: store::arch_name(loaded.arch).to_string(),
+        format: store::format_name(loaded.format).to_string(),
         entry: loaded.entry,
         supported: true,
         reason: None,
         mapping: Some(StoredMapping::for_fat_slice(selector)),
-        analysis_rev: Some(db::ANALYSIS_REVISION),
+        analysis_rev: Some(store::ANALYSIS_REVISION),
         diagnostics_truncated: analysis.diagnostics.truncated,
         diagnostics_omitted: analysis.diagnostics.omitted,
         inferred_truncated: analysis.diagnostics.inferred_truncated,
         inferred_omitted: analysis.diagnostics.inferred_omitted,
-        debug: db::DebugId::default(),
+        debug: store::DebugId::default(),
         seeds_hash: 0,
     };
-    db::save(
+    store::save(
         &handle,
         &meta,
         &analysis,
@@ -714,20 +714,20 @@ fn fat_slices_do_not_share_snapshots() {
     let fat = two_slice_fat32();
 
     let (db_path, hash, sha256) = bootstrap_slice(&dir, "x86", &fat, "x86_64", Default::default());
-    let handle = db::open_db(&db_path).expect("open db");
+    let handle = store::open_db(&db_path).expect("open db");
 
     // Same slice replays; the other slice and auto rebuild instead.
-    match db::load_cached(
+    match store::load_cached(
         &handle,
         hash,
         &sha256,
         fat.len() as u64,
         &StoredMapping::for_fat_slice("x86_64"),
-        &db::DebugId::default(),
+        &store::DebugId::default(),
     )
     .expect("load_cached")
     {
-        db::Snapshot::Hit(hit) => {
+        store::Snapshot::Hit(hit) => {
             assert_eq!(
                 hit.meta.mapping,
                 Some(StoredMapping::for_fat_slice("x86_64"))
@@ -737,31 +737,31 @@ fn fat_slices_do_not_share_snapshots() {
     }
     assert!(
         matches!(
-            db::load_cached(
+            store::load_cached(
                 &handle,
                 hash,
                 &sha256,
                 fat.len() as u64,
                 &StoredMapping::for_fat_slice("aarch64"),
-                &db::DebugId::default(),
+                &store::DebugId::default(),
             )
             .expect("load_cached"),
-            db::Snapshot::Stale { .. }
+            store::Snapshot::Stale { .. }
         ),
         "other slice must not hit"
     );
     assert!(
         matches!(
-            db::load_cached(
+            store::load_cached(
                 &handle,
                 hash,
                 &sha256,
                 fat.len() as u64,
                 &StoredMapping::Auto,
-                &db::DebugId::default(),
+                &store::DebugId::default(),
             )
             .expect("load_cached"),
-            db::Snapshot::Stale { .. }
+            store::Snapshot::Stale { .. }
         ),
         "auto must not hit a slice snapshot"
     );
@@ -775,7 +775,7 @@ fn fat_slices_do_not_share_snapshots() {
         "x86_64",
         [(
             0x1000,
-            db::Annotation {
+            store::Annotation {
                 name: None,
                 comment: Some("slice note".to_string()),
             },
@@ -783,14 +783,14 @@ fn fat_slices_do_not_share_snapshots() {
         .into_iter()
         .collect(),
     );
-    let hog = db::open_db(&db_ann).expect("open db");
-    let err = db::load_cached(
+    let hog = store::open_db(&db_ann).expect("open db");
+    let err = store::load_cached(
         &hog,
         hash_ann,
         &sha256_ann,
         fat.len() as u64,
         &StoredMapping::for_fat_slice("aarch64"),
-        &db::DebugId::default(),
+        &store::DebugId::default(),
     )
     .unwrap_err();
     assert!(

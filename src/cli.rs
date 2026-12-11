@@ -1597,7 +1597,7 @@ fn strings(
 }
 
 fn strings_from_loader(
-    p: &binscout::snapshot::LoaderSnapshot,
+    p: &binscout::project::snapshot::LoaderSnapshot,
     filter: &binscout::protocol::StringsRequest,
     decode: Option<binscout::scan::strings::DecodeSpec>,
     page_token: Option<&str>,

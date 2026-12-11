@@ -186,7 +186,7 @@ pub fn assemble_x86(arch: Arch, va: u64, text: &str) -> Result<Vec<u8>> {
         _ => {
             return Err(Error::Unsupported(format!(
                 "patch --asm is x86-only (binary arch is {})",
-                crate::db::arch_name(arch)
+                crate::project::store::arch_name(arch)
             )));
         }
     };
@@ -1494,7 +1494,7 @@ pub fn ips_bytes(file_off: u64, new_bytes: &[u8]) -> Result<Vec<u8>> {
 /// # Errors
 /// [`Error::Invalid`] when `out` names the same file as `binary`.
 pub fn reject_output_is_binary(binary: &std::path::Path, out: &std::path::Path) -> Result<()> {
-    if crate::same_file(binary, out) {
+    if crate::project::open::same_file(binary, out) {
         return Err(Error::Invalid(
             "--out must not be the analyzed binary".to_string(),
         ));

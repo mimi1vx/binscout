@@ -9,11 +9,12 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 
-use crate::db::Annotation;
 use crate::engine::analysis::analyze_with_seeds;
 use crate::error::{Error, Result};
-use crate::snapshot::Snapshot;
-use crate::{active_user_seeds, db};
+use crate::project::open::active_user_seeds;
+use crate::project::snapshot::Snapshot;
+use crate::project::store;
+use crate::project::store::Annotation;
 
 /// Mutable borrow behind every persisting operation.
 ///
@@ -41,11 +42,11 @@ impl<'a> Annotate<'a> {
         if !self.0.analysis.functions.contains_key(&entry) {
             return Err(Error::NotFound(format!("function {entry:#x}")));
         }
-        if name.len() > crate::db::MAX_ANNOTATION_BYTES {
+        if name.len() > crate::project::store::MAX_ANNOTATION_BYTES {
             return Err(Error::Limit(format!(
                 "rename of {} bytes exceeds {}",
                 name.len(),
-                crate::db::MAX_ANNOTATION_BYTES
+                crate::project::store::MAX_ANNOTATION_BYTES
             )));
         }
         let ann = self.0.annotations.entry(entry).or_default();
@@ -71,11 +72,11 @@ impl<'a> Annotate<'a> {
     /// [`Error::Limit`] when the comment exceeds 8 KiB, [`Error::Storage`]
     /// when the annotation cannot be persisted.
     pub fn set_comment(&mut self, addr: u64, comment: &str) -> Result<()> {
-        if comment.len() > crate::db::MAX_ANNOTATION_BYTES {
+        if comment.len() > crate::project::store::MAX_ANNOTATION_BYTES {
             return Err(Error::Limit(format!(
                 "comment of {} bytes exceeds {}",
                 comment.len(),
-                crate::db::MAX_ANNOTATION_BYTES
+                crate::project::store::MAX_ANNOTATION_BYTES
             )));
         }
         let ann = self.0.annotations.entry(addr).or_default();
@@ -107,21 +108,21 @@ impl<'a> Annotate<'a> {
             return Err(Error::NotFound(format!("function {addr:#x}")));
         }
         if let Some(name) = rename
-            && name.len() > crate::db::MAX_ANNOTATION_BYTES
+            && name.len() > crate::project::store::MAX_ANNOTATION_BYTES
         {
             return Err(Error::Limit(format!(
                 "rename of {} bytes exceeds {}",
                 name.len(),
-                crate::db::MAX_ANNOTATION_BYTES
+                crate::project::store::MAX_ANNOTATION_BYTES
             )));
         }
         if let Some(text) = comment
-            && text.len() > crate::db::MAX_ANNOTATION_BYTES
+            && text.len() > crate::project::store::MAX_ANNOTATION_BYTES
         {
             return Err(Error::Limit(format!(
                 "comment of {} bytes exceeds {}",
                 text.len(),
-                crate::db::MAX_ANNOTATION_BYTES
+                crate::project::store::MAX_ANNOTATION_BYTES
             )));
         }
         if rename.is_none() && comment.is_none() {
@@ -142,14 +143,14 @@ impl<'a> Annotate<'a> {
         let mut changes = BTreeMap::new();
         changes.insert(addr, next);
         let fast = {
-            let db = db::open_db(self.0.db_path())?;
-            db::save_annotation_batch(&db, &self.0.meta()?, &changes)?
+            let db = store::open_db(self.0.db_path())?;
+            store::save_annotation_batch(&db, &self.0.meta()?, &changes)?
         };
         match fast {
-            db::AnnotationSave::Fast => {
+            store::AnnotationSave::Fast => {
                 crate::annotations::apply_changes(&mut self.0.annotations, &changes);
             }
-            db::AnnotationSave::NeedsFull => {
+            store::AnnotationSave::NeedsFull => {
                 self.persist_merged(changes, BTreeMap::new())?;
             }
         }
@@ -180,12 +181,12 @@ impl<'a> Annotate<'a> {
     ) -> Result<()> {
         self.check_seed_mode(mode)?;
         let mut seeds = self.0.func_seeds.clone();
-        if !seeds.contains_key(&addr) && seeds.len() >= crate::db::MAX_SNAPSHOT_SEEDS {
+        if !seeds.contains_key(&addr) && seeds.len() >= crate::project::store::MAX_SNAPSHOT_SEEDS {
             return Err(Error::Limit("func seeds exceed cap".to_string()));
         }
         seeds.insert(
             addr,
-            crate::db::FuncSeed {
+            crate::project::store::FuncSeed {
                 mode,
                 excluded: false,
             },
@@ -211,7 +212,7 @@ impl<'a> Annotate<'a> {
         let mut changes = BTreeMap::new();
         changes.insert(
             addr,
-            Some(crate::db::FuncSeed {
+            Some(crate::project::store::FuncSeed {
                 mode,
                 excluded: true,
             }),
@@ -320,14 +321,14 @@ impl<'a> Annotate<'a> {
         }
         if seed_changes.is_empty() {
             let fast = {
-                let db = db::open_db(self.0.db_path())?;
-                db::save_annotation_batch(&db, &self.0.meta()?, &changes)?
+                let db = store::open_db(self.0.db_path())?;
+                store::save_annotation_batch(&db, &self.0.meta()?, &changes)?
             };
             match fast {
-                db::AnnotationSave::Fast => {
+                store::AnnotationSave::Fast => {
                     crate::annotations::apply_changes(&mut self.0.annotations, &changes);
                 }
-                db::AnnotationSave::NeedsFull => {
+                store::AnnotationSave::NeedsFull => {
                     self.persist_merged(changes, BTreeMap::new())?;
                 }
             }
@@ -338,13 +339,13 @@ impl<'a> Annotate<'a> {
     }
     /// Persist one changed annotation row, falling back to a full snapshot.
     ///
-    /// Tries [`db::save_annotation`](crate::db::save_annotation) first: when
+    /// Tries [`store::save_annotation`](crate::project::store::save_annotation) first: when
     /// the sidecar holds a snapshot for this binary and mapping, only the
     /// `annotations` row changes. Otherwise (fresh DB or same-mapping
     /// content mismatch) rewrites the full snapshot, re-analyzing first
     /// when the seeds diverged. The fallback merges
     /// the single changed row onto the sidecar's current user rows when
-    /// the stored lineage is plausible (see [`db::stale_carry_plausible`),
+    /// the stored lineage is plausible (see [`store::stale_carry_plausible`),
     /// so rows another process wrote in between are kept; an unrelated
     /// sidecar is replaced with the in-memory state instead. A populated
     /// sidecar under an incompatible mapping errors instead of
@@ -352,12 +353,12 @@ impl<'a> Annotate<'a> {
     fn persist_annotation(&mut self, addr: u64) -> Result<()> {
         let ann = self.0.annotations.get(&addr).filter(|a| !a.is_empty());
         let fast = {
-            let db = db::open_db(self.0.db_path())?;
-            db::save_annotation(&db, &self.0.meta()?, addr, ann)?
+            let db = store::open_db(self.0.db_path())?;
+            store::save_annotation(&db, &self.0.meta()?, addr, ann)?
         };
         match fast {
-            db::AnnotationSave::Fast => Ok(()),
-            db::AnnotationSave::NeedsFull => {
+            store::AnnotationSave::Fast => Ok(()),
+            store::AnnotationSave::NeedsFull => {
                 let changes = BTreeMap::from([(addr, ann.cloned())]);
                 self.persist_merged(changes, BTreeMap::new())
             }
@@ -381,19 +382,19 @@ impl<'a> Annotate<'a> {
     fn persist_merged(
         &mut self,
         ann_changes: BTreeMap<u64, Option<Annotation>>,
-        seed_changes: BTreeMap<u64, Option<crate::db::FuncSeed>>,
+        seed_changes: BTreeMap<u64, Option<crate::project::store::FuncSeed>>,
     ) -> Result<()> {
-        let mut db = db::open_db(self.0.db_path())?;
+        let mut db = store::open_db(self.0.db_path())?;
         let (merged_ann, merged_seeds) =
             self.merged_fallback_state(&db, &ann_changes, &seed_changes)?;
-        let merged_hash = db::seeds_hash(&merged_seeds);
+        let merged_hash = store::seeds_hash(&merged_seeds);
         let analysis = if merged_hash != self.0.analysis_seeds_hash {
             let user = active_user_seeds(&merged_seeds);
             analyze_with_seeds(self.0.binary(), &user)?
         } else {
             self.0.analysis.clone()
         };
-        db::save(
+        store::save(
             &db,
             &self.0.meta_for(&analysis, &merged_seeds)?,
             &analysis,
@@ -425,19 +426,19 @@ impl<'a> Annotate<'a> {
         &self,
         db: &redb::Database,
         ann_changes: &BTreeMap<u64, Option<Annotation>>,
-        seed_changes: &BTreeMap<u64, Option<crate::db::FuncSeed>>,
+        seed_changes: &BTreeMap<u64, Option<crate::project::store::FuncSeed>>,
     ) -> Result<(
         BTreeMap<u64, Annotation>,
-        BTreeMap<u64, crate::db::FuncSeed>,
+        BTreeMap<u64, crate::project::store::FuncSeed>,
     )> {
         let ours = self.0.meta()?;
-        let base = match db::load_meta_and_annotations(db)? {
+        let base = match store::load_meta_and_annotations(db)? {
             Some((persisted_meta, annotations, seeds)) => {
                 if persisted_meta.mapping != ours.mapping {
                     None
                 } else {
                     let plausible = persisted_meta.fast_write_eq(&ours)
-                        || db::stale_carry_plausible(
+                        || store::stale_carry_plausible(
                             &persisted_meta,
                             &ours.binary_path,
                             &ours.arch,
@@ -474,7 +475,7 @@ impl<'a> Annotate<'a> {
         {
             return Err(Error::Invalid(format!(
                 "func seed mode needs a 32-bit ARM project (arch {})",
-                crate::db::arch_name(self.0.binary().arch),
+                crate::project::store::arch_name(self.0.binary().arch),
             )));
         }
         Ok(())

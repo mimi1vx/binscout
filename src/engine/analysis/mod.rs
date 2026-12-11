@@ -26,7 +26,7 @@
 mod graph;
 mod imports;
 mod indirect;
-mod model;
+pub(crate) mod model;
 mod noreturn;
 mod paging;
 mod persist;
@@ -64,7 +64,7 @@ pub const MAX_POINTER_SEEDS: usize = 10_000;
 /// `Cargo.lock`, and the build script itself. It intentionally
 /// over-invalidates (a comment-only edit also re-analyzes); the frozen
 /// golden test in `tests/analysis_revision.rs` records whether output
-/// actually changed. [`crate::db`] treats a stored revision mismatch as
+/// actually changed. [`crate::project::store`] treats a stored revision mismatch as
 /// stale and re-analyzes while carrying same-mapping annotations forward.
 pub const ANALYSIS_REVISION: u64 = include!(concat!(env!("OUT_DIR"), "/analysis_revision.rs"));
 /// Cap on retained diagnostic records per [`analyze`] call.
@@ -191,9 +191,9 @@ pub fn analyze(bin: &LoadedBinary) -> Result<Analysis> {
 /// [`AnalyzeOptions::pointer_scan`] to opt in.
 ///
 /// Two phases share this entry: [`analyze`] is phase 1 (loader-derived
-/// seeds alone, `user` empty); phase 2 is the [`crate::snapshot`] open
+/// seeds alone, `user` empty); phase 2 is the [`crate::project::snapshot`] open
 /// path merging stored sidecar seeds into `user` here, persisting the
-/// result under its [`crate::db::seeds_hash`].
+/// result under its [`crate::project::store::seeds_hash`].
 ///
 /// # Errors
 /// [`Error::Limit`] when instruction, function, or seed caps are exceeded.

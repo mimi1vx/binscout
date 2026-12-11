@@ -10,8 +10,6 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::db::Annotation;
-use crate::db::ProjectInfo;
 use crate::decode::disasm::{Disassembler, Insn, PartialDisasm, resolve_const_pair};
 use crate::engine::analysis::{
     Analysis, BlockSummary, DiagnosticKind, DiagnosticRow, StringsFilter, Xref, XrefKind,
@@ -20,14 +18,18 @@ use crate::engine::analysis::{
 use crate::engine::flirt::FlirtHint;
 use crate::error::{Error, Result};
 use crate::format::loader::LoadedBinary;
+use crate::project::open::read_input_bytes;
+use crate::project::snapshot::{LoaderSnapshot, Snapshot, Source};
+use crate::project::store;
+use crate::project::store::Annotation;
+use crate::protocol::ProjectInfo;
 use crate::protocol::addr_pair;
 use crate::protocol::{
     Page, WIRE_PROTOCOL, clip_limit, mint_page_token, page_envelope, resolve_page_offset,
 };
 use crate::scan::strings::{Encoding, StringHit};
 use crate::search::{ByteMatch, BytePattern};
-use crate::snapshot::{LoaderSnapshot, Snapshot, Source};
-use crate::{EnrichCtx, FunctionFilter, db, read_input_bytes, version};
+use crate::{EnrichCtx, FunctionFilter, version};
 
 /// Compact function metadata: entry, rename-resolved name, and counts.
 ///
@@ -659,7 +661,7 @@ pub const MAX_COVERAGE_MNEMONICS: usize = 32;
 
 /// Read-only view over one data source: every list/render query lives here.
 ///
-/// Borrowed from [`Snapshot`], [`crate::snapshot::LoaderSnapshot`], or
+/// Borrowed from [`Snapshot`], [`crate::project::snapshot::LoaderSnapshot`], or
 /// [`crate::LoaderOpened`] via their `query()` constructors; the generic impl serves both backends
 /// from the sealed [`Source`] trait, while the [`Snapshot`] impl holds the
 /// analysis-level reads a cache hit cannot serve.
@@ -828,9 +830,9 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
     pub fn project_info(&self) -> ProjectInfo {
         let s = self.source.summary();
         let (mode, base) = match self.source.mapping() {
-            db::StoredMapping::Auto => ("auto".to_string(), None),
-            db::StoredMapping::Explicit { base, .. } => ("raw".to_string(), Some(*base)),
-            db::StoredMapping::Fat { .. } => ("fat".to_string(), None),
+            store::StoredMapping::Auto => ("auto".to_string(), None),
+            store::StoredMapping::Explicit { base, .. } => ("raw".to_string(), Some(*base)),
+            store::StoredMapping::Fat { .. } => ("fat".to_string(), None),
         };
         ProjectInfo {
             binary: self.source.path().display().to_string(),
@@ -839,8 +841,8 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
             protocol: WIRE_PROTOCOL,
             mode,
             base,
-            arch: db::arch_name(self.source.binary().arch).to_string(),
-            format: db::format_name(self.source.binary().format).to_string(),
+            arch: store::arch_name(self.source.binary().arch).to_string(),
+            format: store::format_name(self.source.binary().format).to_string(),
             entry: self.source.binary().entry,
             content_hash: self.source.content_hash(),
             size: self.source.size(),
@@ -879,14 +881,16 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
     /// [`Error::Storage`] when the sidecar exists but cannot be statted.
     pub fn stats_json(&self) -> Result<serde_json::Value> {
         let s = self.source.summary();
-        let db_size = db::db_file_size(self.source.db_path())?;
+        let db_size = store::db_file_size(self.source.db_path())?;
         let (mode, (base, base_hex)) = match self.source.mapping() {
-            db::StoredMapping::Auto => ("auto".to_string(), crate::protocol::opt_addr_pair(None)),
-            db::StoredMapping::Explicit { base, .. } => (
+            store::StoredMapping::Auto => {
+                ("auto".to_string(), crate::protocol::opt_addr_pair(None))
+            }
+            store::StoredMapping::Explicit { base, .. } => (
                 "raw".to_string(),
                 crate::protocol::opt_addr_pair(Some(*base)),
             ),
-            db::StoredMapping::Fat { .. } => {
+            store::StoredMapping::Fat { .. } => {
                 ("fat".to_string(), crate::protocol::opt_addr_pair(None))
             }
         };
@@ -899,8 +903,8 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
             "mode": mode,
             "base": base,
             "base_hex": base_hex,
-            "arch": db::arch_name(self.source.binary().arch),
-            "format": db::format_name(self.source.binary().format),
+            "arch": store::arch_name(self.source.binary().arch),
+            "format": store::format_name(self.source.binary().format),
             "entry": entry,
             "entry_hex": entry_hex,
             "content_hash": self.source.content_hash(),
@@ -1247,7 +1251,7 @@ impl Query<'_, Snapshot> {
 
     /// Loader mapping this source was opened with.
     #[must_use]
-    pub fn mapping(&self) -> &db::StoredMapping {
+    pub fn mapping(&self) -> &store::StoredMapping {
         self.source.mapping()
     }
 
@@ -1394,7 +1398,7 @@ impl Query<'_, Snapshot> {
         }
         Err(Error::Unsupported(format!(
             "patch supports x86 and aarch64 (binary arch is {})",
-            crate::db::arch_name(arch)
+            crate::project::store::arch_name(arch)
         )))
     }
     /// Write a [`crate::patch::PatchPreview`] to `out` as JSON or IPS.
@@ -1434,7 +1438,7 @@ impl Query<'_, Snapshot> {
         let (bytes, name) = match format {
             crate::patch::PatchFileFormat::Json => {
                 let mut doc = serde_json::to_value(preview).expect("PatchPreview serializes");
-                doc["arch"] = crate::db::arch_name(self.source.binary().arch).into();
+                doc["arch"] = crate::project::store::arch_name(self.source.binary().arch).into();
                 let mut bytes = serde_json::to_vec(&doc).expect("patch document serializes");
                 bytes.push(b'\n');
                 (bytes, "json")
@@ -2138,8 +2142,8 @@ impl Query<'_, Snapshot> {
         if arch != self.source.binary().arch {
             return Err(Error::Invalid(format!(
                 "ir-coverage arch {} does not match binary arch {}",
-                crate::db::arch_name(arch),
-                crate::db::arch_name(self.source.binary().arch),
+                crate::project::store::arch_name(arch),
+                crate::project::store::arch_name(self.source.binary().arch),
             )));
         }
         let partial = self.disasm_at(addr, len)?;

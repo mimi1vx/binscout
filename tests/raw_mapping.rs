@@ -7,9 +7,9 @@ mod common;
 use std::path::Path;
 
 use binscout::Project;
-use binscout::db::{self, StoredMapping};
 use binscout::decode::disasm::Arch;
 use binscout::format::loader::RawOptions;
+use binscout::project::store::{self, StoredMapping};
 use redb::ReadableTable;
 
 const META: redb::TableDefinition<&str, String> = redb::TableDefinition::new("meta");
@@ -43,14 +43,21 @@ fn bootstrap_raw(bin: &Path, db: &Path, o: RawOptions) -> (u64, String, u64) {
     )
 }
 
-fn cached_with(db: &Path, hash: u64, sha256: &str, size: u64, m: &StoredMapping) -> db::Snapshot {
-    let handle = db::open_db(db).expect("open db");
-    db::load_cached(&handle, hash, sha256, size, m, &db::DebugId::default()).expect("load_cached")
+fn cached_with(
+    db: &Path,
+    hash: u64,
+    sha256: &str,
+    size: u64,
+    m: &StoredMapping,
+) -> store::Snapshot {
+    let handle = store::open_db(db).expect("open db");
+    store::load_cached(&handle, hash, sha256, size, m, &store::DebugId::default())
+        .expect("load_cached")
 }
 
-fn assert_stale(snap: db::Snapshot) {
+fn assert_stale(snap: store::Snapshot) {
     assert!(
-        matches!(snap, db::Snapshot::Stale { .. }),
+        matches!(snap, store::Snapshot::Stale { .. }),
         "expected Stale, got {snap:?}"
     );
 }
@@ -65,7 +72,7 @@ fn same_explicit_mapping_hits() {
 
     let (hash, sha256, size) = bootstrap_raw(&bin, &db, o);
     match cached_with(&db, hash, &sha256, size, &mapping_of(o)) {
-        db::Snapshot::Hit(hit) => {
+        store::Snapshot::Hit(hit) => {
             assert_eq!(hit.meta.content_hash, hash);
             assert_eq!(hit.meta.mapping, Some(mapping_of(o)));
         }
@@ -152,19 +159,19 @@ fn auto_and_explicit_never_alias() {
     // And the reverse: an explicit snapshot never serves an auto open.
     let db2 = common::temp_db(&dir, "r2");
     bootstrap_raw(&bin, &db2, explicit);
-    let handle = db::open_db(&db2).expect("open db");
+    let handle = store::open_db(&db2).expect("open db");
     assert!(
         matches!(
-            db::load_cached(
+            store::load_cached(
                 &handle,
                 hash,
                 &sha256,
                 size,
                 &StoredMapping::Auto,
-                &db::DebugId::default()
+                &store::DebugId::default()
             )
             .expect("load_cached"),
-            db::Snapshot::Stale { .. }
+            store::Snapshot::Stale { .. }
         ),
         "auto open must not hit an explicit snapshot"
     );
@@ -192,7 +199,7 @@ fn same_mapping_stale_content_carries_annotations() {
     let mut patched_bytes = bytes.clone();
     patched_bytes[2] = 0x90;
     std::fs::write(&bin, &patched_bytes).expect("patch fixture");
-    let new_hash = db::content_hash(&patched_bytes);
+    let new_hash = store::content_hash(&patched_bytes);
     assert_ne!(old_hash, new_hash);
 
     let q = Project::open_raw(&bin, &db, o).expect("stale same-mapping open");
@@ -204,8 +211,8 @@ fn same_mapping_stale_content_carries_annotations() {
         Some("second nop")
     );
     // No read-side save: the sidecar still holds the old snapshot.
-    let handle = db::open_db(&db).expect("open db");
-    let stored = db::load(&handle)
+    let handle = store::open_db(&db).expect("open db");
+    let stored = store::load(&handle)
         .expect("load")
         .expect("old snapshot intact");
     assert_eq!(stored.meta.content_hash, old_hash);
@@ -246,8 +253,8 @@ fn mapping_conflict_with_annotations_errors_without_writes() {
     );
     // The stored snapshot is untouched: old mapping plus annotations.
     {
-        let handle = db::open_db(&db).expect("open db");
-        let stored = db::load(&handle)
+        let handle = store::open_db(&db).expect("open db");
+        let stored = store::load(&handle)
             .expect("load")
             .expect("old snapshot intact");
         assert_eq!(stored.meta.mapping, Some(mapping_of(a)));
@@ -264,28 +271,28 @@ fn mapping_conflict_with_annotations_errors_without_writes() {
     let q = Project::open_raw(&bin, &common::temp_db(&dir, "other"), b)
         .expect("conflicting mapping opens against a fresh DB");
     // Point it at the populated sidecar by saving: the overwrite guard fires.
-    let hog = db::open_db(&db).expect("open db");
-    let meta = db::BinaryMeta {
-        version: db::SCHEMA_VERSION,
+    let hog = store::open_db(&db).expect("open db");
+    let meta = store::BinaryMeta {
+        version: store::SCHEMA_VERSION,
         binary_path: bin.display().to_string(),
         content_hash: q.snapshot().content_hash(),
         content_sha256: q.snapshot().content_sha256().to_string(),
         size: bytes.len() as u64,
-        arch: db::arch_name(q.snapshot().binary().arch).to_string(),
-        format: db::format_name(q.snapshot().binary().format).to_string(),
+        arch: store::arch_name(q.snapshot().binary().arch).to_string(),
+        format: store::format_name(q.snapshot().binary().format).to_string(),
         entry: q.snapshot().binary().entry,
         supported: true,
         reason: None,
         mapping: Some(q.snapshot().mapping().clone()),
-        analysis_rev: Some(db::ANALYSIS_REVISION),
+        analysis_rev: Some(store::ANALYSIS_REVISION),
         diagnostics_truncated: q.snapshot().analysis().diagnostics.truncated,
         diagnostics_omitted: q.snapshot().analysis().diagnostics.omitted,
         inferred_truncated: q.snapshot().analysis().diagnostics.inferred_truncated,
         inferred_omitted: q.snapshot().analysis().diagnostics.inferred_omitted,
-        debug: db::DebugId::default(),
+        debug: store::DebugId::default(),
         seeds_hash: 0,
     };
-    let err = db::save(
+    let err = store::save(
         &hog,
         &meta,
         q.snapshot().analysis(),
@@ -319,7 +326,7 @@ fn mapping_conflict_without_annotations_rebuilds() {
 /// Rewrite the sidecar as a pre-mapping (v2) snapshot: version 2 with no
 /// mapping or revision fields.
 fn downgrade_to_legacy_v2(db_path: &Path) {
-    let db = db::open_db(db_path).expect("open db");
+    let db = store::open_db(db_path).expect("open db");
     let wtxn = db.begin_write().expect("begin write");
     {
         let mut meta = wtxn.open_table(META).expect("open meta");
@@ -352,8 +359,8 @@ fn legacy_empty_rebuilds_not_trusted() {
     downgrade_to_legacy_v2(&db);
 
     // Same bytes, same mapping, empty annotations: rebuilt, never a hit.
-    let hash = db::content_hash(&bytes);
-    let sha256 = binscout::annotations::sha256_hex(&bytes);
+    let hash = store::content_hash(&bytes);
+    let sha256 = binscout::protocol::sha256_hex(&bytes);
     let size = bytes.len() as u64;
     assert_stale(cached_with(&db, hash, &sha256, size, &mapping_of(o)));
     let q = Project::open_raw(&bin, &db, o).expect("legacy rebuilds");
@@ -379,18 +386,18 @@ fn legacy_annotated_requires_separate_db() {
 
     // The mapping can no longer be established, so populated legacy
     // annotations are never trusted under any mapping.
-    let hash = db::content_hash(&bytes);
-    let sha256 = binscout::annotations::sha256_hex(&bytes);
+    let hash = store::content_hash(&bytes);
+    let sha256 = binscout::protocol::sha256_hex(&bytes);
     let size = bytes.len() as u64;
     {
-        let handle = db::open_db_read_only(&db).expect("open db");
-        let err = db::load_cached(
+        let handle = store::open_db_read_only(&db).expect("open db");
+        let err = store::load_cached(
             &handle,
             hash,
             &sha256,
             size,
             &mapping_of(o),
-            &db::DebugId::default(),
+            &store::DebugId::default(),
         )
         .unwrap_err();
         let msg = err.to_string();
@@ -426,12 +433,12 @@ fn analysis_rev_mismatch_reanalyzes_same_mapping() {
         .rename_function(0x1000, "entry")
         .expect("rename");
     drop(p);
-    let hash = db::content_hash(&bytes);
-    let sha256 = binscout::annotations::sha256_hex(&bytes);
+    let hash = store::content_hash(&bytes);
+    let sha256 = binscout::protocol::sha256_hex(&bytes);
     let size = bytes.len() as u64;
 
     {
-        let dbh = db::open_db(&db).expect("open db");
+        let dbh = store::open_db(&db).expect("open db");
         let wtxn = dbh.begin_write().expect("begin write");
         {
             let mut t = wtxn.open_table(BINARIES).expect("open binaries");
@@ -471,13 +478,13 @@ fn reads_never_create_sidecars() {
     let q = Project::open_raw(&bin, &db, o).expect("stale open");
     assert_eq!(
         q.snapshot().content_hash(),
-        db::content_hash(&patched_bytes)
+        store::content_hash(&patched_bytes)
     );
-    let handle = db::open_db(&db).expect("open db");
-    let stored = db::load(&handle)
+    let handle = store::open_db(&db).expect("open db");
+    let stored = store::load(&handle)
         .expect("load")
         .expect("old snapshot intact");
-    assert_eq!(stored.meta.content_hash, db::content_hash(&bytes));
+    assert_eq!(stored.meta.content_hash, store::content_hash(&bytes));
     common::cleanup(&dir);
 }
 
@@ -546,7 +553,7 @@ fn explicit_raw_parity_across_arches() {
         assert_eq!(info.protocol, binscout::WIRE_PROTOCOL, "{arch:?}");
         assert_eq!(info.mode, "raw", "{arch:?}");
         assert_eq!(info.base, Some(base), "{arch:?}");
-        assert_eq!(info.arch, db::arch_name(arch), "{arch:?}");
+        assert_eq!(info.arch, store::arch_name(arch), "{arch:?}");
         assert_eq!(info.format, "raw", "{arch:?}");
         let stats = p.query().stats_json().expect("stats");
         assert_eq!(stats["mode"], "raw", "{arch:?}");

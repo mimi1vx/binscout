@@ -9,7 +9,7 @@
 //! [`binscout::format::loader::MAX_DEMANGLED_BYTES`] (8 KiB) bounds one C++
 //! demangled output. Aggregate [`binscout::format::loader::MAX_METADATA_BYTES`]
 //! (16 MiB) bounds the sum of owned names plus demangled copies; sharing a
-//! long name across rows does not dodge it. Snapshot [`binscout::db`] row
+//! long name across rows does not dodge it. Snapshot [`binscout::project::store`] row
 //! counts plus the 64 MiB aggregate and 8 KiB per annotation field bound
 //! the sidecar.
 //!
@@ -22,11 +22,11 @@ mod common;
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use binscout::db;
 use binscout::error::Error;
 use binscout::format::loader::{
     MAX_DEMANGLED_BYTES, MAX_INPUT_BYTES, MAX_METADATA_BYTES, MAX_NAME_BYTES, load,
 };
+use binscout::project::store;
 
 use common::{binscout_bin, cleanup, mcp_bin, temp_db, tmpdir, write_bin, write_fixture};
 
@@ -40,9 +40,9 @@ fn budget_constants_are_independently_justified() {
     assert_eq!(MAX_NAME_BYTES, 4096, "covers mangled templates");
     assert_eq!(MAX_DEMANGLED_BYTES, 8192, "2x name for expansion");
     assert_eq!(MAX_METADATA_BYTES, 16 * 1024 * 1024, "16 MiB aggregate");
-    assert_eq!(db::MAX_SNAPSHOT_FUNCTIONS, 100_000);
-    assert_eq!(db::MAX_SNAPSHOT_ANNOTATIONS, 10_000);
-    assert_eq!(db::MAX_ANNOTATION_BYTES, 8192);
+    assert_eq!(store::MAX_SNAPSHOT_FUNCTIONS, 100_000);
+    assert_eq!(store::MAX_SNAPSHOT_ANNOTATIONS, 10_000);
+    assert_eq!(store::MAX_ANNOTATION_BYTES, 8192);
 }
 
 // ---------------------------------------------------------------------------
@@ -585,11 +585,11 @@ fn annotation_text_exact_passes_over_fails_at_api() {
     let dir = tmpdir("budget-ann");
     let mut p = common::open_test_project(&dir, common::builders::BASIC_NAME);
     let entry = common::builders::BASIC_ENTRY_VA;
-    let exact = "c".repeat(db::MAX_ANNOTATION_BYTES);
+    let exact = "c".repeat(store::MAX_ANNOTATION_BYTES);
     p.annotate()
         .set_comment(entry, &exact)
         .expect("8192-byte comment passes");
-    let over = "c".repeat(db::MAX_ANNOTATION_BYTES + 1);
+    let over = "c".repeat(store::MAX_ANNOTATION_BYTES + 1);
     let err = p.annotate().set_comment(entry, &over).unwrap_err();
     assert!(
         is_limit(&err),
@@ -613,7 +613,7 @@ fn snapshot_annotation_row_cap_exact_and_over() {
     // Seed a valid snapshot first.
     let proj = binscout::Project::open_with_db(&bin, &db_path).expect("opens");
     proj.snapshot().save().expect("saves");
-    assert_eq!(db::MAX_SNAPSHOT_ANNOTATIONS, 10_000);
+    assert_eq!(store::MAX_SNAPSHOT_ANNOTATIONS, 10_000);
 
     // Forge exactly 10k annotation rows in one transaction: Hit-path decode
     // must still succeed (exact boundary passes).
@@ -673,8 +673,8 @@ fn save_rejects_oversize_annotations_before_writing() {
     let bin = write_fixture(&dir, common::builders::BASIC_NAME);
     let db_path = temp_db(&dir, "save");
     let proj = binscout::Project::open_with_db(&bin, &db_path).expect("opens");
-    let meta = binscout::db::BinaryMeta {
-        version: binscout::db::SCHEMA_VERSION,
+    let meta = binscout::project::store::BinaryMeta {
+        version: binscout::project::store::SCHEMA_VERSION,
         binary_path: bin.display().to_string(),
         content_hash: proj.snapshot().content_hash(),
         content_sha256: proj.snapshot().content_sha256().to_string(),
@@ -685,24 +685,24 @@ fn save_rejects_oversize_annotations_before_writing() {
         supported: true,
         reason: None,
         mapping: Some(proj.snapshot().mapping().clone()),
-        analysis_rev: Some(binscout::db::ANALYSIS_REVISION),
+        analysis_rev: Some(binscout::project::store::ANALYSIS_REVISION),
         diagnostics_truncated: false,
         diagnostics_omitted: 0,
         inferred_truncated: false,
         inferred_omitted: 0,
-        debug: binscout::db::DebugId::default(),
+        debug: binscout::project::store::DebugId::default(),
         seeds_hash: 0,
     };
     let mut annotations = BTreeMap::new();
     annotations.insert(
         0x1000,
-        binscout::db::Annotation {
+        binscout::project::store::Annotation {
             name: None,
-            comment: Some("x".repeat(db::MAX_ANNOTATION_BYTES + 1)),
+            comment: Some("x".repeat(store::MAX_ANNOTATION_BYTES + 1)),
         },
     );
-    let database = db::open_db(&db_path).expect("open db");
-    let err = db::save(
+    let database = store::open_db(&db_path).expect("open db");
+    let err = store::save(
         &database,
         &meta,
         proj.snapshot().analysis(),
