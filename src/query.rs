@@ -1887,29 +1887,29 @@ impl Query<'_, Snapshot> {
             let resolved_mem = prev
                 .and_then(|p| resolve_const_pair(p, insn))
                 .or(insn.mem_target);
-            let ctrl = crate::ir::lift(self.source.binary().arch, insn)
+            let ctrl = crate::decode::ir::lift(self.source.binary().arch, insn)
                 .into_iter()
                 .find(|r| r.op.is_control())
                 .map(|r| (r.op, r.target));
             match ctrl {
-                Some((crate::ir::IrOp::Call, Some(t))) => {
+                Some((crate::decode::ir::IrOp::Call, Some(t))) => {
                     if let Some(name) = self.target_name_in(&ctx, t, true) {
                         line.text = format!("call {name}();");
                         line.target_name = Some(name);
                     }
                 }
-                Some((crate::ir::IrOp::Call, None)) => {
+                Some((crate::decode::ir::IrOp::Call, None)) => {
                     if let Some(name) = line.import.clone() {
                         line.text = format!("call {name}();");
                     }
                 }
-                Some((crate::ir::IrOp::Branch, Some(t))) => {
+                Some((crate::decode::ir::IrOp::Branch, Some(t))) => {
                     if let Some(name) = self.target_name_in(&ctx, t, true) {
                         line.text = format!("goto {name};");
                         line.target_name = Some(name);
                     }
                 }
-                Some((crate::ir::IrOp::CBranch, Some(t))) => {
+                Some((crate::decode::ir::IrOp::CBranch, Some(t))) => {
                     if let Some(name) = self.target_name_in(&ctx, t, true) {
                         if let Some(pos) = line.text.find("goto 0x")
                             && let Some(rel) = line.text[pos + 5..].find(';')
@@ -1966,7 +1966,7 @@ impl Query<'_, Snapshot> {
     /// Same as [`Query::disasm_at`].
     pub fn ir_at(&self, addr: u64, len: usize) -> Result<serde_json::Value> {
         let partial = self.disasm_at(addr, len)?;
-        let lifted = crate::ir::lift_range(self.source.binary().arch, &partial.insns);
+        let lifted = crate::decode::ir::lift_range(self.source.binary().arch, &partial.insns);
         let (addr_json, addr_hex) = addr_pair(addr);
         Ok(
             serde_json::json!({ "addr": addr_json, "addr_hex": addr_hex, "insns": partial.insns.len(), "ir": lifted, "error_at": partial.error_at }),
@@ -2117,7 +2117,7 @@ impl Query<'_, Snapshot> {
     }
     /// Machine-readable lift coverage for `arch` plus per-range accounting.
     ///
-    /// The arch-level tables come from [`crate::ir::coverage`]; `range`
+    /// The arch-level tables come from [`crate::decode::ir::coverage`]; `range`
     /// counts come from actual per-instruction lifts of the valid prefix
     /// (see [`Query::disasm_at`]), so `decoded == lifted + unlifted`
     /// exactly and `unlifted_mnemonics` names the distinct fallback
@@ -2147,7 +2147,7 @@ impl Query<'_, Snapshot> {
         let mut unlifted = 0usize;
         let mut counts: BTreeMap<&str, (usize, String)> = BTreeMap::new();
         for insn in &partial.insns {
-            let rows = crate::ir::lift(arch, insn);
+            let rows = crate::decode::ir::lift(arch, insn);
             let warning = rows.iter().find_map(|r| r.warning.clone());
             match warning {
                 Some(w) => {
@@ -2173,7 +2173,7 @@ impl Query<'_, Snapshot> {
             (truncated, values)
         };
         let mut value =
-            serde_json::to_value(crate::ir::coverage(arch)).expect("coverage serializes");
+            serde_json::to_value(crate::decode::ir::coverage(arch)).expect("coverage serializes");
         let (range_addr, range_hex) = addr_pair(addr);
         value["range"] = serde_json::json!({
             "addr": range_addr, "addr_hex": range_hex,

@@ -325,7 +325,7 @@ fn legacy_rows_without_twins_still_decode() {
         "0x4"
     );
 
-    let ir: binscout::ir::IrInsn = serde_json::from_value(json!({
+    let ir: binscout::decode::ir::IrInsn = serde_json::from_value(json!({
         "addr": 8192, "op": "Return", "inputs": [], "outputs": [],
         "target": null, "warning": null,
     }))
@@ -414,12 +414,12 @@ fn ir_warning_semantics_hold() {
     let x64 = binscout::decode::disasm::Arch::X86_64;
     let lift_one = |bytes: &[u8]| {
         let insns = binscout::decode::disasm::disasm_range(x64, bytes, 0x1000, 8).expect("decodes");
-        binscout::ir::lift(x64, &insns[0])
+        binscout::decode::ir::lift(x64, &insns[0])
     };
     // cpuid decodes but has no mapping: NOP + warning naming the mnemonic.
     let v = lift_one(&[0x0F, 0xA2]);
     assert_eq!(v.len(), 1);
-    assert_eq!(v[0].op, binscout::ir::IrOp::Nop);
+    assert_eq!(v[0].op, binscout::decode::ir::IrOp::Nop);
     assert_eq!(
         v[0].warning.as_deref(),
         Some("unlifted 'cpuid'; emitted NOP")

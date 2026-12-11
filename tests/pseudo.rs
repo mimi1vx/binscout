@@ -12,8 +12,8 @@ use std::process::{Command, Stdio};
 use serde_json::{Value, json};
 
 use binscout::decode::disasm::Arch;
+use binscout::decode::ir::{IrInsn, IrOp};
 use binscout::format::loader::RawOptions;
-use binscout::ir::{IrInsn, IrOp};
 use binscout::pseudo::{PSEUDO_WARNING, render_function, render_one, render_rows};
 
 use common::{binscout_bin, cleanup, mcp_bin, temp_db, tmpdir, write_bin};
@@ -107,7 +107,7 @@ fn control_ops_render_targets_and_keep_indirect_operands() {
 
 #[test]
 fn unmapped_rows_keep_warning_verbatim() {
-    let lifted = binscout::ir::lift(
+    let lifted = binscout::decode::ir::lift(
         Arch::X86_64,
         &binscout::decode::disasm::Insn {
             addr: 0,

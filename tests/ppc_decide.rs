@@ -6,7 +6,7 @@
 //! (`blr`/`bctr` carry no target), 32-bit NIA wrapping, prefix decode,
 //! and the ELF machine mapping (`EM_PPC`/`EM_PPC64`).
 //!
-//! The lifter maps the base ISA ([`binscout::ir::lift_ppc`] classifies
+//! The lifter maps the base ISA ([`binscout::decode::ir::lift_ppc`] classifies
 //! `b`/`bl`/`bc`/`blr`/`bctr` into Branch/CBranch/Call/Return with the
 //! `l`/`a`/`lr`/`ctr`/`+`/`-` suffix rule); these tests pin the
 //! disassembler contract (mnemonics are the powerpc crate's `simplified`
@@ -15,7 +15,7 @@
 use binscout::decode::disasm::{
     Arch, ControlFlow, control_flow, disasm_first, disasm_range, disasm_range_partial,
 };
-use binscout::ir::{is_mapped, lift};
+use binscout::decode::ir::{is_mapped, lift};
 
 fn w(word: u32) -> [u8; 4] {
     word.to_be_bytes()

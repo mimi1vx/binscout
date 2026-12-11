@@ -11,8 +11,8 @@ use std::process::Command;
 use binscout::Project;
 use binscout::analysis::{DiagnosticKind, XrefKind, analyze_raw};
 use binscout::decode::disasm::{Arch, disasm_range};
+use binscout::decode::ir::{IrOp, lift};
 use binscout::format::loader::RawOptions;
-use binscout::ir::{IrOp, lift};
 
 use common::{binscout_bin, cleanup, temp_db, tmpdir, write_bin};
 

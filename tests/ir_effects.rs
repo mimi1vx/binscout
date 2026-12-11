@@ -1,5 +1,5 @@
 use binscout::decode::disasm::{Arch, disasm_range};
-use binscout::ir::{IrOp, coverage, lift, lift_x86};
+use binscout::decode::ir::{IrOp, coverage, lift, lift_x86};
 
 mod common;
 
@@ -25,7 +25,7 @@ fn synth(mnem: &str, ops: &[&str]) -> binscout::decode::disasm::Insn {
     }
 }
 
-fn one(arch: Arch, bytes: &[u8], va: u64) -> binscout::ir::IrInsn {
+fn one(arch: Arch, bytes: &[u8], va: u64) -> binscout::decode::ir::IrInsn {
     let insns = disasm_range(arch, bytes, va, 8).expect("bytes must decode");
     assert_eq!(insns.len(), 1, "{bytes:02x?}");
     let v = lift(arch, &insns[0]);
@@ -224,7 +224,7 @@ fn unmapped_and_plain_ops_carry_no_effects() {
 
 #[test]
 fn legacy_rows_decode_with_default_effects() {
-    let ir: binscout::ir::IrInsn = serde_json::from_value(serde_json::json!({
+    let ir: binscout::decode::ir::IrInsn = serde_json::from_value(serde_json::json!({
         "addr": 8192, "op": "Return", "inputs": [], "outputs": [],
         "target": null, "warning": null,
     }))
@@ -256,7 +256,7 @@ fn effects_visible_through_project_ir() {
 
 #[test]
 fn coverage_documents_scoped_effects() {
-    use binscout::ir::CoverageStatus;
+    use binscout::decode::ir::CoverageStatus;
     let c = coverage(Arch::X86_64);
     assert!(
         c.limitations.iter().any(|l| l.contains("sets_flags")),

@@ -4,12 +4,12 @@
 //! C-like statement built from the lift's verbatim operand strings. Data
 //! operations render as assignments or `OP(args)` calls, control operations
 //! as `goto`/`if`/`call`/`return`, and unmapped lifts keep their
-//! [`IrInsn::warning`](crate::ir::IrInsn::warning) verbatim in both the
+//! [`IrInsn::warning`](crate::decode::ir::IrInsn::warning) verbatim in both the
 //! line text (as a comment) and the propagated `warning` field.
 //!
 //! The output is explicitly approximate: operand strings are never parsed,
 //! flag and stack-pointer effects are unmodeled (see
-//! [`IrEffects`](crate::ir::IrEffects)), and a back edge is not a proven
+//! [`IrEffects`](crate::decode::ir::IrEffects)), and a back edge is not a proven
 //! loop. Agents must treat the rows as hints, never as decompiler output.
 
 use serde::{Deserialize, Serialize};
@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::analysis::Function;
 use crate::arch::Arch;
 use crate::decode::disasm::{Insn, resolve_const_pair};
-use crate::ir::{IrInsn, IrOp};
+use crate::decode::ir::{IrInsn, IrOp};
 
 /// Approximate per-function pseudo-C warning.
 ///
@@ -207,7 +207,7 @@ pub fn render_rows(rows: &[IrInsn]) -> PseudoRender {
 }
 
 /// Render one function's pseudo-C: blocks in ascending start order, each
-/// instruction lifted for `arch` (see [`crate::ir::lift`]) and rendered.
+/// instruction lifted for `arch` (see [`crate::decode::ir::lift`]) and rendered.
 ///
 /// An `add`/`ldr` immediately following its `adrp` in the same block keeps
 /// the pair's resolved final address as a `// => 0x...` suffix on its line,
@@ -227,7 +227,7 @@ pub fn render_function(arch: Arch, func: &Function) -> PseudoRender {
         let mut prev: Option<&Insn> = None;
         for insn in &block.insns {
             let resolved = prev.and_then(|p| resolve_const_pair(p, insn));
-            for row in crate::ir::lift(arch, insn) {
+            for row in crate::decode::ir::lift(arch, insn) {
                 let mut line = render_one(&row);
                 if let Some(addr) = resolved {
                     line.text

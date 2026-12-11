@@ -1,5 +1,5 @@
 use binscout::decode::disasm::{Arch, Disassembler, disasm_range};
-use binscout::ir::{IrOp, coverage, is_mapped, lift, lift_range, lift_riscv_with_prev};
+use binscout::decode::ir::{IrOp, coverage, is_mapped, lift, lift_range, lift_riscv_with_prev};
 
 mod common;
 
@@ -55,25 +55,25 @@ fn synth(mnem: &str, ops: &[&str]) -> binscout::decode::disasm::Insn {
     }
 }
 
-fn x86(bytes: &[u8], va: u64) -> Vec<binscout::ir::IrInsn> {
+fn x86(bytes: &[u8], va: u64) -> Vec<binscout::decode::ir::IrInsn> {
     let insns = disasm_range(Arch::X86_64, bytes, va, 100).expect("valid x86_64 must decode");
     assert_eq!(insns.len(), 1);
     lift(Arch::X86_64, &insns[0])
 }
 
-fn arm(bytes: &[u8], va: u64) -> Vec<binscout::ir::IrInsn> {
+fn arm(bytes: &[u8], va: u64) -> Vec<binscout::decode::ir::IrInsn> {
     let insns = disasm_range(Arch::Aarch64, bytes, va, 100).expect("valid aarch64 must decode");
     assert_eq!(insns.len(), 1);
     lift(Arch::Aarch64, &insns[0])
 }
 
-fn arm32(bytes: &[u8], va: u64) -> Vec<binscout::ir::IrInsn> {
+fn arm32(bytes: &[u8], va: u64) -> Vec<binscout::decode::ir::IrInsn> {
     let insns = disasm_range(Arch::Arm32, bytes, va, 100).expect("valid arm32 must decode");
     assert_eq!(insns.len(), 1);
     lift(Arch::Arm32, &insns[0])
 }
 
-fn thumb(bytes: &[u8], va: u64) -> Vec<binscout::ir::IrInsn> {
+fn thumb(bytes: &[u8], va: u64) -> Vec<binscout::decode::ir::IrInsn> {
     let dis = Arch::Thumb.disassembler();
     let insns = dis
         .disasm_range(bytes, va)
@@ -671,7 +671,7 @@ fn unmapped_mnem(arch: Arch) -> &'static str {
     }
 }
 
-fn family(c: &binscout::ir::Coverage, op: IrOp) -> &binscout::ir::FamilyCoverage {
+fn family(c: &binscout::decode::ir::Coverage, op: IrOp) -> &binscout::decode::ir::FamilyCoverage {
     c.families
         .iter()
         .find(|f| f.op == op)
@@ -680,7 +680,7 @@ fn family(c: &binscout::ir::Coverage, op: IrOp) -> &binscout::ir::FamilyCoverage
 
 #[test]
 fn coverage_publishes_all_families_limits_and_fallback() {
-    use binscout::ir::{COVERAGE_LIMITATIONS, CoverageStatus};
+    use binscout::decode::ir::{COVERAGE_LIMITATIONS, CoverageStatus};
     for arch in ALL_ARCHES {
         let c = coverage(arch);
         assert_eq!(c.arch, arch_name(arch));
@@ -762,7 +762,7 @@ fn genuine_nop_and_fallback_nop_are_distinguishable() {
 
 #[test]
 fn advertised_families_match_actual_lifts() {
-    use binscout::ir::CoverageStatus;
+    use binscout::decode::ir::CoverageStatus;
     for arch in ALL_ARCHES {
         let c = coverage(arch);
         // No literal mnemonic belongs to two families.
@@ -807,7 +807,7 @@ fn advertised_families_match_actual_lifts() {
 
 #[test]
 fn partial_means_mapped_but_semantically_incomplete() {
-    use binscout::ir::CoverageStatus;
+    use binscout::decode::ir::CoverageStatus;
     for arch in ALL_ARCHES {
         let c = coverage(arch);
         // CMP records the comparison; flag effects are unmodeled everywhere

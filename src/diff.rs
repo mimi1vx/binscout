@@ -11,7 +11,7 @@
 //! Fingerprints (all address-independent, so rebased builds still match):
 //!
 //! - `bytes_hash`: SHA-256 over the raw instruction bytes in address order.
-//! - `ir_hash`: SHA-256 over the lifted [`crate::ir::IrOp`] name
+//! - `ir_hash`: SHA-256 over the lifted [`crate::decode::ir::IrOp`] name
 //!   sequence in address order (operands, addresses, and targets excluded;
 //!   unmapped mnemonics mark their `Nop` with `!`). Same semantics under
 //!   different encodings or base addresses hash equally.
@@ -19,7 +19,7 @@
 //!   counts over the function: direct callees/callers plus xrefs
 //!   originating/landing in its blocks.
 //!
-//! Similarity is `sum(min)/sum(max)` over per-[`crate::ir::IrOp`]
+//! Similarity is `sum(min)/sum(max)` over per-[`crate::decode::ir::IrOp`]
 //! histograms (empty vs empty is `1.0`); it ignores order, so small
 //! reorderings still match while the shape gate keeps callgraph roles
 //! honest.
@@ -70,8 +70,8 @@ use serde::{Deserialize, Serialize};
 use crate::analysis::{BasicBlock, Function};
 use crate::arch::Arch;
 use crate::decode::disasm::Insn;
+use crate::decode::ir::IrOp;
 use crate::error::{Error, Result};
-use crate::ir::IrOp;
 use crate::{protocol::addr_hex, query::Query};
 
 /// Minimum IR-op multiset Jaccard similarity for a fuzzy `changed` pair.
@@ -568,7 +568,7 @@ fn fingerprints(query: &Query<'_>) -> Vec<Fingerprint> {
             let mut histogram = [0usize; N_OPS];
             for insn in &insns {
                 bytes.extend_from_slice(&insn.bytes);
-                for lifted in crate::ir::lift(analysis.arch, insn) {
+                for lifted in crate::decode::ir::lift(analysis.arch, insn) {
                     histogram[op_index(lifted.op)] += 1;
                     ops.extend_from_slice(lifted.op.name().as_bytes());
                     // Unmapped mnemonics lift as Nop with a warning: mark the
@@ -1173,7 +1173,7 @@ fn insn_ir_keys(arch: Arch, insns: &[Insn]) -> Vec<String> {
         .iter()
         .map(|insn| {
             let mut key: Vec<u8> = Vec::new();
-            for lifted in crate::ir::lift(arch, insn) {
+            for lifted in crate::decode::ir::lift(arch, insn) {
                 key.extend_from_slice(lifted.op.name().as_bytes());
                 key.push(u8::from(lifted.warning.is_some()));
                 key.push(b';');

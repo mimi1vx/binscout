@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::analysis::Analysis;
 use crate::arch::Arch;
-use crate::ir::{IrOp, lift};
+use crate::decode::ir::{IrOp, lift};
 
 /// One reassembled stack string.
 ///

@@ -13,7 +13,6 @@ pub mod error;
 pub mod flirt;
 pub mod format;
 pub mod ident;
-pub mod ir;
 pub mod mcp;
 pub mod patch;
 pub mod protocol;
@@ -952,14 +951,14 @@ impl Project {
 
 /// Machine-readable lift coverage for `arch`, without opening a binary.
 ///
-/// Families publish the same mnemonic slices the [`crate::ir`] dispatch
+/// Families publish the same mnemonic slices the [`crate::decode::ir`] dispatch
 /// predicates consult, with explicit implemented/partial/unmapped status
 /// plus the engine-wide limitations; unknown mnemonics stay fallback NOP
 /// with a warning. With a range, use [`Query::ir_coverage_at`], which
 /// adds per-range `decoded`/`lifted`/`unlifted` counts from actual lifts.
 #[must_use]
 pub fn ir_coverage(arch: crate::arch::Arch) -> serde_json::Value {
-    serde_json::to_value(crate::ir::coverage(arch)).expect("coverage serializes")
+    serde_json::to_value(crate::decode::ir::coverage(arch)).expect("coverage serializes")
 }
 
 /// Active user seeds for analysis: non-excluded rows as [`UserSeed`]s.

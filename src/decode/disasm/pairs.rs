@@ -227,7 +227,7 @@ fn split_riscv_offset(slot: &str) -> Option<(i64, &str)> {
 
 /// MIPS32 mnemonics with an `off($base)` memory operand: the integer and
 /// coprocessor load/store families (mirrors the `MIPS_LOAD`/`MIPS_STORE`
-/// lift tables in [`crate::ir`]).
+/// lift tables in [`crate::decode::ir`]).
 const MIPS_PAIR_MEM: &[&str] = &[
     "lb", "lh", "lw", "lbu", "lhu", "lwl", "lwr", "ll", "lwc1", "ldc1", "ld", "lld", "ldl", "ldr",
     "lwu", "sb", "sh", "sw", "swl", "swr", "sc", "swc1", "sdc1", "sd", "scd", "sdl", "sdr",
