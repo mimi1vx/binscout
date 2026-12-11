@@ -52,7 +52,7 @@ Every command prints exactly one JSON value to stdout. Runtime failures print
 (Clap usage errors for unknown flags/subcommands still go to stderr with exit 2.)
 
 ```sh
-binscout [--db PATH] [--raw --arch ARCH --base ADDR [--entry ADDR]] [--fat-arch ARCH] [--pdb PATH] [--debug-file PATH] <command> <binary> [args]
+binscout [--db PATH] [--raw --arch ARCH --base ADDR [--entry ADDR]] [--fat-arch ARCH] [--pdb PATH] [--debug-file PATH] [--import-root DIR] <command> <binary> [args]
 ```
 
 `--db` overrides the sidecar DB (default `<binary>.rsdbg.redb`,
@@ -64,7 +64,12 @@ of `x86_64`, `x86_32`, `aarch64`, `arm32`, `thumb`, `riscv32`, `riscv64`, `mips3
 container auto-detection applies. `--fat-arch` selects a slice of a
 fat Mach-O container (`x86_64`, `x86_32`, `aarch64`, `arm32`, plus
 `lipo` aliases like `arm64`, case-insensitive); it is required for fat
-inputs and exclusive with `--raw`.
+inputs and exclusive with `--raw`. `--import-root DIR` (opt-in, default
+off) confines every path — binary, `--db`/`--db-a`/`--db-b`, `--pdb`,
+`--debug-file`, `annotations-import --input`, `flirt-hints --sigs`,
+`scan-yara` rules, and `patch --out` — to canonicalized locations inside
+`DIR` (symlink ancestors and `..` escapes fail with kind `invalid`); it
+is required before any future shared/HTTP deployment.
 
 | Command | Example | Output |
 |---|---|---|
@@ -130,7 +135,13 @@ omitting the flag leaves that field alone.
 `arch` and opens a binary only when a range is given, and
 `diff`/`diff_func` take `binary_a`/`binary_b` with `db_a`/`db_b`. Each
 returns one JSON document as text; failures are tool errors. `scan_yara`
-requires building with `--features yara`.
+requires building with `--features yara`. Server-startup confinement is
+set by the `BINSSCOUT_IMPORT_ROOT` environment variable (alias
+`BINSCOUT_IMPORT_ROOT`), read once when the server starts: every tool
+path (binary, `db`, debug inputs, patch `out`, YARA rules, FLIRT sigs)
+must then resolve inside that directory or the call fails typed
+`invalid`. Unset means today's local-trust behavior; the variable is
+required before any future shared/HTTP deployment.
 
 ```json
 {

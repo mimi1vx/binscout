@@ -2184,3 +2184,271 @@ fn loader_opened_query_matches_cached_and_fresh() {
     );
     cleanup(&dir);
 }
+
+/// Owned-args variant of [`run`] for dynamically built paths.
+fn run_owned(args: Vec<String>) -> (bool, Value) {
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    run(&refs)
+}
+
+#[test]
+fn import_root_confines_binary_and_db() {
+    let base = tmpdir("import-root");
+    let root = base.join("root");
+    let outside_dir = base.join("outside");
+    std::fs::create_dir_all(&root).expect("root dir");
+    std::fs::create_dir_all(&outside_dir).expect("outside dir");
+    let in_bin = write_bin(&root, "a.bin", &minimal_elf());
+    let out_bin = write_bin(&outside_dir, "a.bin", &minimal_elf());
+    let db_in = temp_db(&root, "t");
+    let root_s = root.display().to_string();
+    let in_s = in_bin.display().to_string();
+    let out_s = out_bin.display().to_string();
+    let db_in_s = db_in.display().to_string();
+    let traversal = root.join("../outside/a.bin").display().to_string();
+
+    // In-root binary + db opens under the root.
+    let (ok, v) = run_owned(vec![
+        "--import-root".into(),
+        root_s.clone(),
+        "--db".into(),
+        db_in_s.clone(),
+        "load".into(),
+        in_s.clone(),
+    ]);
+    assert!(ok, "{v}");
+
+    // Default sidecar (no --db) lands beside the in-root binary.
+    let (ok, v) = run_owned(vec![
+        "--import-root".into(),
+        root_s.clone(),
+        "load".into(),
+        in_s.clone(),
+    ]);
+    assert!(ok, "{v}");
+    assert!(
+        Path::new(&format!("{in_s}.rsdbg.redb")).exists(),
+        "default sidecar in-root beside the binary"
+    );
+
+    // `..` traversal and absolute-outside binaries are typed-invalid.
+    for bin in [traversal, out_s.clone()] {
+        let (ok, v) = run_owned(vec![
+            "--import-root".into(),
+            root_s.clone(),
+            "--db".into(),
+            db_in_s.clone(),
+            "load".into(),
+            bin.clone(),
+        ]);
+        assert!(!ok, "{bin}: {v}");
+        assert_eq!(v["kind"], "invalid", "{v}");
+        assert!(
+            v["error"]
+                .as_str()
+                .is_some_and(|m| m.contains("import root")),
+            "{v}"
+        );
+    }
+
+    // Explicit --db outside the root is rejected.
+    let db_out = temp_db(&outside_dir, "t").display().to_string();
+    let (ok, v) = run_owned(vec![
+        "--import-root".into(),
+        root_s.clone(),
+        "--db".into(),
+        db_out,
+        "load".into(),
+        in_s.clone(),
+    ]);
+    assert!(!ok, "{v}");
+    assert_eq!(v["kind"], "invalid", "{v}");
+    assert!(
+        v["error"].as_str().is_some_and(|m| m.contains("--db")),
+        "{v}"
+    );
+
+    // A missing root fails typed-invalid at startup.
+    let missing_root = base.join("missing-root").display().to_string();
+    let (ok, v) = run_owned(vec![
+        "--import-root".into(),
+        missing_root,
+        "--db".into(),
+        db_in_s.clone(),
+        "load".into(),
+        in_s.clone(),
+    ]);
+    assert!(!ok, "{v}");
+    assert_eq!(v["kind"], "invalid", "{v}");
+
+    // Relative binary + "." root resolve against the working directory.
+    let out = Command::new(binscout_bin())
+        .current_dir(&root)
+        .args(["--import-root", ".", "--db", "t.redb", "load", "a.bin"])
+        .output()
+        .expect("spawn binscout");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+
+    // No flag: the same outside binary still opens (default local trust).
+    let (ok, v) = run_owned(vec!["--db".into(), db_in_s, "load".into(), out_s]);
+    assert!(ok, "{v}");
+    cleanup(&base);
+}
+
+#[cfg(unix)]
+#[test]
+fn import_root_rejects_symlink_escapes() {
+    let base = tmpdir("import-root-links");
+    let root = base.join("root");
+    let outside_dir = base.join("outside");
+    std::fs::create_dir_all(&root).expect("root dir");
+    std::fs::create_dir_all(&outside_dir).expect("outside dir");
+    let out_bin = write_bin(&outside_dir, "a.bin", &minimal_elf());
+    let db_in = temp_db(&root, "t").display().to_string();
+    let root_s = root.display().to_string();
+    std::os::unix::fs::symlink(&out_bin, root.join("link.bin")).expect("link file");
+    std::os::unix::fs::symlink(&outside_dir, root.join("linkdir")).expect("link dir");
+    std::os::unix::fs::symlink(outside_dir.join("missing.bin"), root.join("dangling.bin"))
+        .expect("dangling link");
+
+    for bin in ["link.bin", "linkdir/a.bin", "dangling.bin"] {
+        let target = root.join(bin).display().to_string();
+        let (ok, v) = run_owned(vec![
+            "--import-root".into(),
+            root_s.clone(),
+            "--db".into(),
+            db_in.clone(),
+            "load".into(),
+            target.clone(),
+        ]);
+        assert!(!ok, "{bin}: {v}");
+        assert_eq!(v["kind"], "invalid", "{bin}: {v}");
+    }
+    cleanup(&base);
+}
+
+#[test]
+fn import_root_confines_patch_out() {
+    let base = tmpdir("import-root-patch");
+    let root = base.join("root");
+    let outside_dir = base.join("outside");
+    std::fs::create_dir_all(&root).expect("root dir");
+    std::fs::create_dir_all(&outside_dir).expect("outside dir");
+    let bin = write_bin(&root, "r.bin", &[0x90, 0x90, 0xC3]);
+    let db_s = temp_db(&root, "t").display().to_string();
+    let root_s = root.display().to_string();
+    let bin_s = bin.display().to_string();
+
+    let escape_out = outside_dir.join("fix.json");
+    let (ok, v) = run_owned(vec![
+        "--import-root".into(),
+        root_s.clone(),
+        "--db".into(),
+        db_s.clone(),
+        "--raw".into(),
+        "--arch".into(),
+        "x86_64".into(),
+        "--base".into(),
+        "0x0".into(),
+        "patch".into(),
+        bin_s.clone(),
+        "0x0".into(),
+        "--bytes".into(),
+        "90".into(),
+        "--out".into(),
+        escape_out.display().to_string(),
+    ]);
+    assert!(!ok, "{v}");
+    assert_eq!(v["kind"], "invalid", "{v}");
+    assert!(
+        v["error"]
+            .as_str()
+            .is_some_and(|m| m.contains("patch --out")),
+        "{v}"
+    );
+    assert!(
+        !escape_out.exists(),
+        "escaping patch file must not be written"
+    );
+
+    let ok_out = root.join("fix.json");
+    let (ok, v) = run_owned(vec![
+        "--import-root".into(),
+        root_s,
+        "--db".into(),
+        db_s,
+        "--raw".into(),
+        "--arch".into(),
+        "x86_64".into(),
+        "--base".into(),
+        "0x0".into(),
+        "patch".into(),
+        bin_s,
+        "0x0".into(),
+        "--bytes".into(),
+        "90".into(),
+        "--out".into(),
+        ok_out.display().to_string(),
+    ]);
+    assert!(ok, "{v}");
+    assert!(ok_out.exists(), "in-root patch file written");
+    cleanup(&base);
+}
+
+#[test]
+fn import_root_confines_annotations_input() {
+    let base = tmpdir("import-root-input");
+    let root = base.join("root");
+    let outside_dir = base.join("outside");
+    std::fs::create_dir_all(&root).expect("root dir");
+    std::fs::create_dir_all(&outside_dir).expect("outside dir");
+    let bin = write_fixture(&root, "pe32-basic.exe");
+    let db_s = temp_db(&root, "t").display().to_string();
+    let bin_s = bin.display().to_string();
+    let root_s = root.display().to_string();
+
+    let (ok, doc) = run(&["--db", &db_s, "annotations-export", &bin_s]);
+    assert!(ok, "{doc}");
+    let outside_doc = outside_dir.join("doc.json");
+    std::fs::write(
+        &outside_doc,
+        serde_json::to_string(&doc).expect("doc serializes"),
+    )
+    .expect("write doc outside root");
+    let outside_doc_s = outside_doc.display().to_string();
+
+    let (ok, v) = run_owned(vec![
+        "--import-root".into(),
+        root_s,
+        "--db".into(),
+        db_s.clone(),
+        "annotations-import".into(),
+        bin_s.clone(),
+        "--input".into(),
+        outside_doc_s.clone(),
+    ]);
+    assert!(!ok, "{v}");
+    assert_eq!(v["kind"], "invalid", "{v}");
+    assert!(
+        v["error"]
+            .as_str()
+            .is_some_and(|m| m.contains("annotations-import --input")),
+        "{v}"
+    );
+
+    // Without the flag the same document imports (default unchanged).
+    let (ok, v) = run_owned(vec![
+        "--db".into(),
+        db_s,
+        "annotations-import".into(),
+        bin_s,
+        "--input".into(),
+        outside_doc_s,
+    ]);
+    assert!(ok, "{v}");
+    cleanup(&base);
+}

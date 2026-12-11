@@ -57,6 +57,15 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "PATH")]
     pub debug_file: Option<PathBuf>,
 
+    /// Confine every path (binary, `--db`, `--pdb`, `--debug-file`,
+    /// `annotations-import --input`, `flirt-hints --sigs`, `scan-yara`
+    /// rules, `patch --out`) to this directory, canonicalized once at
+    /// startup: symlink ancestors and `..` escapes are rejected with kind
+    /// `invalid`. Default off (local trust, today's behavior); required
+    /// before any future shared/HTTP mode.
+    #[arg(long, global = true, value_name = "DIR")]
+    pub import_root: Option<PathBuf>,
+
     #[command(subcommand)]
     pub cmd: Cmd,
 }
@@ -540,8 +549,16 @@ impl Cli {
             pdb: self.pdb,
             debug_file: self.debug_file,
         };
+        let import_root_owned = match self.import_root.as_deref() {
+            None => None,
+            Some(root) => match binscout::canonical_import_root(root) {
+                Ok(canon) => Some(canon),
+                Err(e) => emit_error(&e),
+            },
+        };
+        let import_root = import_root_owned.as_deref();
         let result = match self.cmd {
-            Cmd::Load { binary } => load(&binary, db, raw_opts, fat_arch, &debug),
+            Cmd::Load { binary } => load(&binary, db, raw_opts, fat_arch, &debug, import_root),
             Cmd::Functions {
                 binary,
                 query,
@@ -553,17 +570,36 @@ impl Cli {
                 envelope,
             } => functions_filter(query, caller, callee, range).and_then(|filter| {
                 functions(
-                    &binary, db, raw_opts, fat_arch, &debug, &filter, offset, limit, envelope,
+                    &binary,
+                    db,
+                    raw_opts,
+                    fat_arch,
+                    &debug,
+                    import_root,
+                    &filter,
+                    offset,
+                    limit,
+                    envelope,
                 )
             }),
-            Cmd::Func { binary, addr } => func(&binary, db, raw_opts, fat_arch, &debug, &addr),
+            Cmd::Func { binary, addr } => {
+                func(&binary, db, raw_opts, fat_arch, &debug, import_root, &addr)
+            }
             Cmd::Blocks {
                 binary,
                 addr,
                 offset,
                 limit,
             } => blocks(
-                &binary, db, raw_opts, fat_arch, &debug, &addr, offset, limit,
+                &binary,
+                db,
+                raw_opts,
+                fat_arch,
+                &debug,
+                import_root,
+                &addr,
+                offset,
+                limit,
             ),
             Cmd::BlockInsns {
                 binary,
@@ -572,7 +608,16 @@ impl Cli {
                 offset,
                 limit,
             } => block_insns(
-                &binary, db, raw_opts, fat_arch, &debug, &addr, &block, offset, limit,
+                &binary,
+                db,
+                raw_opts,
+                fat_arch,
+                &debug,
+                import_root,
+                &addr,
+                &block,
+                offset,
+                limit,
             ),
             Cmd::Diagnostics {
                 binary,
@@ -586,14 +631,22 @@ impl Cli {
                 raw_opts,
                 fat_arch,
                 &debug,
+                import_root,
                 kind.as_deref(),
                 func.as_deref(),
                 offset,
                 limit,
             ),
-            Cmd::Disasm { binary, addr, len } => {
-                disasm(&binary, db, raw_opts, fat_arch, &debug, &addr, len)
-            }
+            Cmd::Disasm { binary, addr, len } => disasm(
+                &binary,
+                db,
+                raw_opts,
+                fat_arch,
+                &debug,
+                import_root,
+                &addr,
+                len,
+            ),
             Cmd::Bytes {
                 binary,
                 addr,
@@ -607,17 +660,22 @@ impl Cli {
                 raw_opts,
                 fat_arch,
                 &debug,
+                import_root,
                 &addr,
                 len,
                 &as_view,
                 &endian,
                 as_type.as_deref(),
             ),
-            Cmd::Cfg { binary, addr } => cfg(&binary, db, raw_opts, fat_arch, &debug, &addr),
-            Cmd::Structure { binary, addr } => {
-                structure(&binary, db, raw_opts, fat_arch, &debug, &addr)
+            Cmd::Cfg { binary, addr } => {
+                cfg(&binary, db, raw_opts, fat_arch, &debug, import_root, &addr)
             }
-            Cmd::Pseudo { binary, addr } => pseudo(&binary, db, raw_opts, fat_arch, &debug, &addr),
+            Cmd::Structure { binary, addr } => {
+                structure(&binary, db, raw_opts, fat_arch, &debug, import_root, &addr)
+            }
+            Cmd::Pseudo { binary, addr } => {
+                pseudo(&binary, db, raw_opts, fat_arch, &debug, import_root, &addr)
+            }
             Cmd::Callees {
                 binary,
                 addr,
@@ -625,7 +683,16 @@ impl Cli {
                 offset,
                 limit,
             } => callees(
-                &binary, db, raw_opts, fat_arch, &debug, &addr, depth, offset, limit,
+                &binary,
+                db,
+                raw_opts,
+                fat_arch,
+                &debug,
+                import_root,
+                &addr,
+                depth,
+                offset,
+                limit,
             ),
             Cmd::Callers {
                 binary,
@@ -634,7 +701,16 @@ impl Cli {
                 offset,
                 limit,
             } => callers(
-                &binary, db, raw_opts, fat_arch, &debug, &addr, depth, offset, limit,
+                &binary,
+                db,
+                raw_opts,
+                fat_arch,
+                &debug,
+                import_root,
+                &addr,
+                depth,
+                offset,
+                limit,
             ),
             Cmd::Slice {
                 binary,
@@ -643,7 +719,16 @@ impl Cli {
                 offset,
                 limit,
             } => slice(
-                &binary, db, raw_opts, fat_arch, &debug, &addr, depth, offset, limit,
+                &binary,
+                db,
+                raw_opts,
+                fat_arch,
+                &debug,
+                import_root,
+                &addr,
+                depth,
+                offset,
+                limit,
             ),
             Cmd::Xrefs {
                 binary,
@@ -658,6 +743,7 @@ impl Cli {
                 raw_opts,
                 fat_arch,
                 &debug,
+                import_root,
                 to.as_deref(),
                 from.as_deref(),
                 kind.as_deref(),
@@ -695,6 +781,7 @@ impl Cli {
                     raw_opts,
                     fat_arch,
                     &debug,
+                    import_root,
                     &binscout::protocol::StringsRequest {
                         pattern,
                         min_len,
@@ -709,16 +796,36 @@ impl Cli {
                     envelope,
                 )
             }
-            Cmd::Symbols { binary } => symbols(&binary, db, raw_opts, fat_arch, &debug),
+            Cmd::Symbols { binary } => {
+                symbols(&binary, db, raw_opts, fat_arch, &debug, import_root)
+            }
             Cmd::StackStrings {
                 binary,
                 offset,
                 limit,
-            } => stack_strings(&binary, db, raw_opts, fat_arch, &debug, offset, limit),
-            Cmd::Sections { binary } => sections(&binary, db, raw_opts, fat_arch, &debug),
-            Cmd::Ir { binary, addr, len } => {
-                ir(&binary, db, raw_opts, fat_arch, &debug, &addr, len)
+            } => stack_strings(
+                &binary,
+                db,
+                raw_opts,
+                fat_arch,
+                &debug,
+                import_root,
+                offset,
+                limit,
+            ),
+            Cmd::Sections { binary } => {
+                sections(&binary, db, raw_opts, fat_arch, &debug, import_root)
             }
+            Cmd::Ir { binary, addr, len } => ir(
+                &binary,
+                db,
+                raw_opts,
+                fat_arch,
+                &debug,
+                import_root,
+                &addr,
+                len,
+            ),
             Cmd::IrCoverage {
                 coverage_arch,
                 binary,
@@ -731,11 +838,14 @@ impl Cli {
                 raw_opts,
                 fat_arch,
                 &debug,
+                import_root,
                 addr.as_deref(),
                 len,
             ),
-            Cmd::Stats { binary } => stats(&binary, db, raw_opts, fat_arch, &debug),
-            Cmd::Headers { binary } => headers(&binary, db, raw_opts, fat_arch, &debug),
+            Cmd::Stats { binary } => stats(&binary, db, raw_opts, fat_arch, &debug, import_root),
+            Cmd::Headers { binary } => {
+                headers(&binary, db, raw_opts, fat_arch, &debug, import_root)
+            }
             Cmd::FlirtHints {
                 binary,
                 addr,
@@ -748,17 +858,27 @@ impl Cli {
                 raw_opts,
                 fat_arch,
                 &debug,
+                import_root,
                 addr.as_deref(),
                 sigs.as_deref(),
                 offset,
                 limit,
             ),
-            Cmd::SigGen { binary } => sig_gen(&binary, db, raw_opts, fat_arch, &debug),
+            Cmd::SigGen { binary } => sig_gen(&binary, db, raw_opts, fat_arch, &debug, import_root),
             Cmd::GoFuncs {
                 binary,
                 offset,
                 limit,
-            } => go_funcs(&binary, db, raw_opts, fat_arch, &debug, offset, limit),
+            } => go_funcs(
+                &binary,
+                db,
+                raw_opts,
+                fat_arch,
+                &debug,
+                import_root,
+                offset,
+                limit,
+            ),
             Cmd::Annotate {
                 binary,
                 addr,
@@ -770,6 +890,7 @@ impl Cli {
                 raw_opts,
                 fat_arch,
                 &debug,
+                import_root,
                 &addr,
                 rename.as_deref(),
                 comment.as_deref(),
@@ -780,6 +901,7 @@ impl Cli {
                 raw_opts,
                 fat_arch,
                 &debug,
+                import_root,
                 &addr,
                 mode.as_deref(),
             ),
@@ -794,12 +916,13 @@ impl Cli {
                 raw_opts,
                 fat_arch,
                 &debug,
+                import_root,
                 &addr,
                 json.as_deref(),
                 get,
             ),
             Cmd::UndefineFunc { binary, addr } => {
-                undefine_func(&binary, db, raw_opts, fat_arch, &debug, &addr)
+                undefine_func(&binary, db, raw_opts, fat_arch, &debug, import_root, &addr)
             }
             Cmd::SearchBytes {
                 binary,
@@ -814,6 +937,7 @@ impl Cli {
                 raw_opts,
                 fat_arch,
                 &debug,
+                import_root,
                 &pattern,
                 section.as_deref(),
                 range,
@@ -832,6 +956,7 @@ impl Cli {
                 raw_opts,
                 fat_arch,
                 &debug,
+                import_root,
                 name.as_deref(),
                 section.as_deref(),
                 offset,
@@ -850,6 +975,7 @@ impl Cli {
                 raw_opts,
                 fat_arch,
                 &debug,
+                import_root,
                 &rules,
                 rule.as_deref(),
                 section.as_deref(),
@@ -857,13 +983,22 @@ impl Cli {
                 limit,
             ),
             Cmd::AnnotationsExport { binary } => {
-                annotations_export(&binary, db, raw_opts, fat_arch, &debug)
+                annotations_export(&binary, db, raw_opts, fat_arch, &debug, import_root)
             }
             Cmd::AnnotationsImport {
                 binary,
                 input,
                 overwrite,
-            } => annotations_import(&binary, db, raw_opts, fat_arch, &debug, &input, overwrite),
+            } => annotations_import(
+                &binary,
+                db,
+                raw_opts,
+                fat_arch,
+                &debug,
+                import_root,
+                &input,
+                overwrite,
+            ),
             Cmd::Diff {
                 binary_a,
                 binary_b,
@@ -881,6 +1016,7 @@ impl Cli {
                 raw_opts,
                 fat_arch,
                 &debug,
+                import_root,
                 offset,
                 limit,
                 transfer_renames,
@@ -903,6 +1039,7 @@ impl Cli {
                 raw_opts,
                 fat_arch,
                 &debug,
+                import_root,
             ),
             Cmd::Patch {
                 binary,
@@ -917,6 +1054,7 @@ impl Cli {
                 raw_opts,
                 fat_arch,
                 &debug,
+                import_root,
                 &addr,
                 asm.as_deref(),
                 bytes.as_deref(),
@@ -978,8 +1116,9 @@ fn open(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
 ) -> binscout::error::Result<binscout::Project> {
-    binscout::open_mapped(binary, db, raw, fat_arch, debug)
+    binscout::open_mapped_with_import_root(binary, db, raw, fat_arch, debug, import_root)
 }
 
 /// Open for loader-only commands: cache hits skip instruction re-decode
@@ -990,8 +1129,29 @@ fn open_loader(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
 ) -> binscout::error::Result<binscout::LoaderOpened> {
-    binscout::open_mapped_loader_only(binary, db, raw, fat_arch, debug)
+    binscout::open_mapped_loader_only_with_import_root(
+        binary,
+        db,
+        raw,
+        fat_arch,
+        debug,
+        import_root,
+    )
+}
+
+/// Confine one extra path argument (input/rules/sigs/out) to the import
+/// root when set; without a root the path passes through unchanged.
+fn confine_path_arg(
+    import_root: Option<&std::path::Path>,
+    path: &std::path::Path,
+    purpose: &str,
+) -> binscout::error::Result<PathBuf> {
+    match import_root {
+        Some(root) => binscout::confine_to_import_root(root, path, purpose),
+        None => Ok(path.to_path_buf()),
+    }
 }
 
 fn opt_addr(s: Option<&str>) -> binscout::error::Result<Option<u64>> {
@@ -1004,8 +1164,9 @@ fn load(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
 ) -> binscout::error::Result<serde_json::Value> {
-    match open_loader(binary, db, raw, fat_arch, debug)? {
+    match open_loader(binary, db, raw, fat_arch, debug, import_root)? {
         binscout::LoaderOpened::Cached(p) => {
             // Cache hit: the open replayed the stored snapshot, so there is
             // nothing to save.
@@ -1054,12 +1215,13 @@ fn functions(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     filter: &binscout::FunctionFilter,
     offset: usize,
     limit: usize,
     _envelope: bool,
 ) -> binscout::error::Result<serde_json::Value> {
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     Ok(
         serde_json::to_value(p.query().functions_envelope(filter, offset, limit))
             .expect("functions envelope serializes"),
@@ -1072,9 +1234,10 @@ fn func(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: &str,
 ) -> binscout::error::Result<serde_json::Value> {
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let meta = p.query().func_meta(binscout::parse_addr(addr)?)?;
     Ok(serde_json::to_value(meta).expect("func_meta serializes"))
 }
@@ -1089,11 +1252,12 @@ fn blocks(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: &str,
     offset: usize,
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let page = p
         .query()
         .func_blocks_page(binscout::parse_addr(addr)?, offset, limit)?;
@@ -1110,12 +1274,13 @@ fn block_insns(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: &str,
     block: &str,
     offset: usize,
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let page = p.query().func_block_insns_page(
         binscout::parse_addr(addr)?,
         binscout::parse_addr(block)?,
@@ -1135,28 +1300,34 @@ fn diagnostics(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     kind: Option<&str>,
     func: Option<&str>,
     offset: usize,
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let kind = kind.map(binscout::parse_diagnostic_kind).transpose()?;
     let func = opt_addr(func)?;
     let page = p.query().diagnostics(kind, func, offset, limit)?;
     Ok(serde_json::to_value(page).expect("diagnostics page serializes"))
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "mirrors subcommand args plus shared db/raw/fat-arch/debug"
+)]
 fn disasm(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: &str,
     len: usize,
 ) -> binscout::error::Result<serde_json::Value> {
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let addr = binscout::parse_addr(addr)?;
     Ok(serde_json::to_value(p.query().disasm_at(addr, len)?).expect("partial disasm serializes"))
 }
@@ -1171,6 +1342,7 @@ fn bytes(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: &str,
     len: usize,
     as_view: &str,
@@ -1181,7 +1353,7 @@ fn bytes(
     let as_type = as_type.map(binscout::parse_addr).transpose()?;
     let as_ = binscout::parse_bytes_as(as_view)?;
     let endian = binscout::parse_bytes_endian(endian)?;
-    let opened = open_loader(binary, db, raw, fat_arch, debug)?;
+    let opened = open_loader(binary, db, raw, fat_arch, debug, import_root)?;
     let q = opened.query();
     match as_type {
         Some(hint) => q.bytes_view_as_type(addr, len, as_, endian, hint),
@@ -1200,6 +1372,7 @@ fn type_hint(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: &str,
     json: Option<&str>,
     get: bool,
@@ -1209,7 +1382,7 @@ fn type_hint(
             "type-hint takes either --json or --get, not both".to_string(),
         ));
     }
-    let mut p = open(binary, db, raw, fat_arch, debug)?;
+    let mut p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let addr = binscout::parse_addr(addr)?;
     if let Some(json) = json {
         p.annotate().set_type_hint_json(addr, json)?;
@@ -1229,9 +1402,10 @@ fn cfg(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: &str,
 ) -> binscout::error::Result<serde_json::Value> {
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     p.query().cfg_of(binscout::parse_addr(addr)?)
 }
 
@@ -1241,9 +1415,10 @@ fn structure(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: &str,
 ) -> binscout::error::Result<serde_json::Value> {
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     p.query().structure_of(binscout::parse_addr(addr)?)
 }
 
@@ -1253,9 +1428,10 @@ fn pseudo(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: &str,
 ) -> binscout::error::Result<serde_json::Value> {
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     p.query().pseudo_of(binscout::parse_addr(addr)?)
 }
 
@@ -1269,12 +1445,13 @@ fn callees(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: &str,
     depth: usize,
     offset: usize,
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let page = p
         .query()
         .callees_page(binscout::parse_addr(addr)?, depth, offset, limit)?;
@@ -1291,12 +1468,13 @@ fn callers(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: &str,
     depth: usize,
     offset: usize,
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let page = p
         .query()
         .callers_page(binscout::parse_addr(addr)?, depth, offset, limit)?;
@@ -1313,12 +1491,13 @@ fn slice(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: &str,
     depth: usize,
     offset: usize,
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let page = p
         .query()
         .slice_page(binscout::parse_addr(addr)?, depth, offset, limit)?;
@@ -1335,13 +1514,14 @@ fn xrefs(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     to: Option<&str>,
     from: Option<&str>,
     kind: Option<&str>,
     offset: usize,
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let kind = kind.map(binscout::parse_xref_kind).transpose()?;
     let (to, from) = (opt_addr(to)?, opt_addr(from)?);
     Ok(
@@ -1360,16 +1540,17 @@ fn strings(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     filter: &binscout::protocol::StringsRequest,
     with_xrefs: bool,
     decode: Option<binscout::loader::strings::DecodeSpec>,
     _envelope: bool,
 ) -> binscout::error::Result<serde_json::Value> {
     if with_xrefs {
-        let p = open(binary, db, raw, fat_arch, debug)?;
+        let p = open(binary, db, raw, fat_arch, debug, import_root)?;
         return strings_from_project(&p, filter, decode, true);
     }
-    match open_loader(binary, db, raw, fat_arch, debug)? {
+    match open_loader(binary, db, raw, fat_arch, debug, import_root)? {
         binscout::LoaderOpened::Cached(p) => strings_from_loader(&p, filter, decode),
         binscout::LoaderOpened::Fresh(p) => strings_from_project(&p, filter, decode, false),
     }
@@ -1410,8 +1591,9 @@ fn symbols(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
 ) -> binscout::error::Result<serde_json::Value> {
-    Ok(open_loader(binary, db, raw, fat_arch, debug)?
+    Ok(open_loader(binary, db, raw, fat_arch, debug, import_root)?
         .query()
         .symbols_json())
 }
@@ -1426,11 +1608,12 @@ fn stack_strings(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     offset: usize,
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
     Ok(serde_json::to_value(
-        open(binary, db, raw, fat_arch, debug)?
+        open(binary, db, raw, fat_arch, debug, import_root)?
             .query()
             .stack_strings_page(offset, limit),
     )
@@ -1443,8 +1626,9 @@ fn sections(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
 ) -> binscout::error::Result<serde_json::Value> {
-    Ok(open_loader(binary, db, raw, fat_arch, debug)?
+    Ok(open_loader(binary, db, raw, fat_arch, debug, import_root)?
         .query()
         .sections_json())
 }
@@ -1459,10 +1643,11 @@ fn ir(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: &str,
     len: usize,
 ) -> binscout::error::Result<serde_json::Value> {
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     p.query().ir_at(binscout::parse_addr(addr)?, len)
 }
 
@@ -1477,15 +1662,18 @@ fn ir_coverage(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: Option<&str>,
     len: Option<usize>,
 ) -> binscout::error::Result<serde_json::Value> {
     let arch = binscout::parse_raw_arch(arch)?;
     match (binary, addr, len) {
         (None, None, None) => Ok(binscout::ir_coverage(arch)),
-        (Some(binary), Some(addr), Some(len)) => open(binary, db, raw, fat_arch, debug)?
-            .query()
-            .ir_coverage_at(arch, binscout::parse_addr(addr)?, len),
+        (Some(binary), Some(addr), Some(len)) => {
+            open(binary, db, raw, fat_arch, debug, import_root)?
+                .query()
+                .ir_coverage_at(arch, binscout::parse_addr(addr)?, len)
+        }
         _ => Err(binscout::error::Error::Invalid(
             "ir-coverage range needs BINARY ADDR LEN together".to_string(),
         )),
@@ -1498,8 +1686,9 @@ fn stats(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
 ) -> binscout::error::Result<serde_json::Value> {
-    open_loader(binary, db, raw, fat_arch, debug)?
+    open_loader(binary, db, raw, fat_arch, debug, import_root)?
         .query()
         .stats_json()
 }
@@ -1510,8 +1699,9 @@ fn headers(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
 ) -> binscout::error::Result<serde_json::Value> {
-    open_loader(binary, db, raw, fat_arch, debug)?
+    open_loader(binary, db, raw, fat_arch, debug, import_root)?
         .query()
         .headers_json()
 }
@@ -1526,16 +1716,21 @@ fn flirt_hints(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: Option<&str>,
     sigs: Option<&std::path::Path>,
     offset: usize,
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
-    let extra = sigs
+    let sigs_confined = sigs
+        .map(|p| confine_path_arg(import_root, p, "--sigs"))
+        .transpose()?;
+    let extra = sigs_confined
+        .as_deref()
         .map(binscout::flirt::load_signature_file)
         .transpose()?
         .unwrap_or_default();
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let page = p
         .query()
         .flirt_hints_with(opt_addr(addr)?, offset, limit, &extra)?;
@@ -1548,8 +1743,9 @@ fn sig_gen(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
 ) -> binscout::error::Result<serde_json::Value> {
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     Ok(serde_json::to_value(p.query().generate_signatures())
         .expect("signature document serializes"))
 }
@@ -1564,10 +1760,11 @@ fn go_funcs(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     offset: usize,
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     Ok(serde_json::to_value(p.query().go_funcs_page(offset, limit)?).expect("go funcs serialize"))
 }
 
@@ -1581,26 +1778,32 @@ fn annotate(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: &str,
     rename: Option<&str>,
     comment: Option<&str>,
 ) -> binscout::error::Result<serde_json::Value> {
-    let mut p = open(binary, db, raw, fat_arch, debug)?;
+    let mut p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let addr = binscout::parse_addr(addr)?;
     p.annotate().set(addr, rename, comment)?;
     Ok(p.query().annotation_json(addr))
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "mirrors subcommand args plus shared db/raw/fat-arch/debug"
+)]
 fn define_func(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: &str,
     mode: Option<&str>,
 ) -> binscout::error::Result<serde_json::Value> {
-    let mut p = open(binary, db, raw, fat_arch, debug)?;
+    let mut p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let addr = binscout::parse_addr(addr)?;
     let mode = mode.map(binscout::parse_seed_mode).transpose()?;
     p.annotate().define_func(addr, mode)?;
@@ -1613,9 +1816,10 @@ fn undefine_func(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: &str,
 ) -> binscout::error::Result<serde_json::Value> {
-    let mut p = open(binary, db, raw, fat_arch, debug)?;
+    let mut p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let addr = binscout::parse_addr(addr)?;
     p.annotate().undefine_func(addr)?;
     Ok(p.query().seed_json(addr))
@@ -1631,13 +1835,14 @@ fn search_bytes(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     pattern: &str,
     section: Option<&str>,
     range: Option<Vec<String>>,
     offset: usize,
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
-    let opened = open_loader(binary, db, raw, fat_arch, debug)?;
+    let opened = open_loader(binary, db, raw, fat_arch, debug, import_root)?;
     let range = range
         .map(|pair| match &pair[..] {
             [lo, hi] => Ok((binscout::parse_addr(lo)?, binscout::parse_addr(hi)?)),
@@ -1662,12 +1867,13 @@ fn crypto_scan(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     name: Option<&str>,
     section: Option<&str>,
     offset: usize,
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let page = p.query().crypto_scan(name, section, offset, limit)?;
     Ok(serde_json::to_value(page).expect("crypto_scan page serializes"))
 }
@@ -1682,14 +1888,16 @@ fn scan_yara(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     rules: &std::path::Path,
     rule: Option<&str>,
     section: Option<&str>,
     offset: usize,
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
-    let p = open(binary, db, raw, fat_arch, debug)?;
-    let page = p.query().scan_yara(rules, rule, section, offset, limit)?;
+    let rules = confine_path_arg(import_root, rules, "rules")?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
+    let page = p.query().scan_yara(&rules, rule, section, offset, limit)?;
     Ok(serde_json::to_value(page).expect("scan_yara page serializes"))
 }
 
@@ -1699,25 +1907,32 @@ fn annotations_export(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
 ) -> binscout::error::Result<serde_json::Value> {
-    let doc = open_loader(binary, db, raw, fat_arch, debug)?
+    let doc = open_loader(binary, db, raw, fat_arch, debug, import_root)?
         .query()
         .export_annotations()?;
     serde_json::from_str(&doc)
         .map_err(|e| binscout::error::Error::Storage(format!("encode annotation document: {e}")))
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "mirrors subcommand args plus shared db/raw/fat-arch/debug"
+)]
 fn annotations_import(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     input: &std::path::Path,
     overwrite: bool,
 ) -> binscout::error::Result<serde_json::Value> {
-    let text = read_transfer_document(input)?;
-    let mut p = open(binary, db, raw, fat_arch, debug)?;
+    let input = confine_path_arg(import_root, input, "annotations-import --input")?;
+    let text = read_transfer_document(&input)?;
+    let mut p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let summary = p.annotate().import_annotations(&text, overwrite)?;
     Ok(serde_json::json!({"rows": summary.rows, "changed": summary.changed}))
 }
@@ -1743,6 +1958,7 @@ fn bindiff(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     offset: usize,
     limit: usize,
     transfer_renames: bool,
@@ -1752,8 +1968,10 @@ fn bindiff(
             "diff takes --db-a/--db-b, not the global --db".to_string(),
         ));
     }
-    let a = binscout::open_mapped(binary_a, db_a, raw, fat_arch, debug)?;
-    let b = binscout::open_mapped(binary_b, db_b, raw, fat_arch, debug)?;
+    let a =
+        binscout::open_mapped_with_import_root(binary_a, db_a, raw, fat_arch, debug, import_root)?;
+    let b =
+        binscout::open_mapped_with_import_root(binary_b, db_b, raw, fat_arch, debug, import_root)?;
     let mut report = binscout::diff::diff_projects_page(&a.query(), &b.query(), offset, limit);
     if transfer_renames {
         report.transfer = Some(binscout::diff::transfer_renames(&a.query(), &b.query())?);
@@ -1781,14 +1999,17 @@ fn diff_func(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
 ) -> binscout::error::Result<serde_json::Value> {
     if global_db.is_some() {
         return Err(binscout::error::Error::Invalid(
             "diff-func takes --db-a/--db-b, not the global --db".to_string(),
         ));
     }
-    let a = binscout::open_mapped(binary_a, db_a, raw, fat_arch, debug)?;
-    let b = binscout::open_mapped(binary_b, db_b, raw, fat_arch, debug)?;
+    let a =
+        binscout::open_mapped_with_import_root(binary_a, db_a, raw, fat_arch, debug, import_root)?;
+    let b =
+        binscout::open_mapped_with_import_root(binary_b, db_b, raw, fat_arch, debug, import_root)?;
     let report = binscout::diff::diff_func(
         &a.query(),
         binscout::parse_addr(addr_a)?,
@@ -1815,6 +2036,7 @@ fn patch(
     raw: Option<binscout::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
     addr: &str,
     asm: Option<&str>,
     bytes: Option<&str>,
@@ -1826,7 +2048,10 @@ fn patch(
             "--format needs --out".to_string(),
         ));
     }
-    let p = open(binary, db, raw, fat_arch, debug)?;
+    let out_confined = out
+        .map(|p| confine_path_arg(import_root, p, "patch --out"))
+        .transpose()?;
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let input = match (asm, bytes) {
         (Some(text), None) => binscout::patch::PatchInput::Asm(text.to_string()),
         (None, Some(text)) => {
@@ -1847,7 +2072,7 @@ fn patch(
         .query()
         .patch_preview(binscout::parse_addr(addr)?, &input)?;
     let mut value = serde_json::to_value(&preview).expect("patch preview serializes");
-    if let Some(out) = out {
+    if let Some(out) = out_confined.as_deref() {
         let fmt = match format {
             Some(name) => binscout::patch::parse_patch_format(name)?,
             None => binscout::patch::PatchFileFormat::Json,

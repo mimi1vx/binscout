@@ -128,6 +128,165 @@ pub struct DebugOptions {
     pub debug_file: Option<PathBuf>,
 }
 
+/// Canonicalize an import root once at startup.
+///
+/// The root must exist and be a directory; symlinks in the root path itself
+/// resolve here, so later prefix checks compare canonical-to-canonical
+/// (on macOS this also settles `/tmp` versus `/private/tmp` and APFS
+/// case-insensitive spellings of the existing components).
+///
+/// # Errors
+/// [`Error::Invalid`] when the root cannot be canonicalized or is not a
+/// directory.
+pub fn canonical_import_root(root: &Path) -> Result<PathBuf> {
+    let canonical = std::fs::canonicalize(root)
+        .map_err(|e| Error::Invalid(format!("import root {}: {e}", root.display())))?;
+    if !canonical.is_dir() {
+        return Err(Error::Invalid(format!(
+            "import root {} is not a directory",
+            root.display()
+        )));
+    }
+    Ok(canonical)
+}
+
+/// Confine `candidate` to a canonical import `root`, returning the
+/// canonical path for downstream use.
+///
+/// `root` must already be canonical (see [`canonical_import_root`]).
+/// Resolution: a relative candidate joins the current directory; a
+/// final-component symlink resolves through its target (including a
+/// dangling target, which `canonicalize` alone rejects); then the longest
+/// existing ancestor canonicalizes (resolving symlink ancestors and any
+/// `..` the kernel can settle) and the nonexistent tail applies lexically
+/// (`.` drops, `..` pops). The result must start with `root`
+/// (component-wise), or the escape is [`Error::Invalid`] naming the root.
+/// Nonexistent outputs (patch `--out`, explicit `--db`) confine the same
+/// way; directories are never created, so a missing tail keeps the
+/// downstream open/write error it would have without confinement.
+///
+/// The check runs just before use, so swapping a path component after it
+/// (TOCTOU) can still redirect access; confinement is defense in depth for
+/// a local-trust process, not isolation. Hard links carry no path to
+/// check and are likewise out of scope.
+///
+/// # Errors
+/// [`Error::Invalid`] naming `root` when the resolved candidate escapes
+/// it, is empty or NUL-bearing, or loops through symlinks.
+pub fn confine_to_import_root(root: &Path, candidate: &Path, purpose: &str) -> Result<PathBuf> {
+    let escape = || {
+        Error::Invalid(format!(
+            "{purpose} path {} escapes import root {}",
+            candidate.display(),
+            root.display()
+        ))
+    };
+    if candidate.as_os_str().is_empty() || candidate.to_string_lossy().contains('\0') {
+        return Err(escape());
+    }
+    let mut current = if candidate.is_absolute() {
+        candidate.to_path_buf()
+    } else {
+        let cwd = std::env::current_dir().map_err(|_| escape())?;
+        cwd.join(candidate)
+    };
+    for _ in 0..40 {
+        if let Ok(meta) = std::fs::symlink_metadata(&current)
+            && meta.file_type().is_symlink()
+            && let Ok(target) = std::fs::read_link(&current)
+        {
+            current = if target.is_absolute() {
+                target
+            } else {
+                match current.parent() {
+                    Some(parent) => parent.join(target),
+                    None => target,
+                }
+            };
+            continue;
+        }
+        let resolved = resolve_existing_prefix(&current).ok_or_else(escape)?;
+        return if resolved.starts_with(root) {
+            Ok(resolved)
+        } else {
+            Err(escape())
+        };
+    }
+    Err(escape())
+}
+
+/// Resolve `path`: canonicalize its longest existing ancestor and apply
+/// the remaining tail lexically. Tail components do not exist, so they
+/// hold no symlinks at check time. `None` only when no ancestor resolves.
+fn resolve_existing_prefix(path: &Path) -> Option<PathBuf> {
+    let mut prefix = path;
+    loop {
+        if let Ok(mut resolved) = std::fs::canonicalize(prefix) {
+            let tail = path.strip_prefix(prefix).ok()?;
+            for component in tail.components() {
+                match component {
+                    std::path::Component::CurDir => {}
+                    std::path::Component::ParentDir => {
+                        resolved.pop();
+                    }
+                    std::path::Component::Normal(name) => resolved.push(name),
+                    std::path::Component::RootDir | std::path::Component::Prefix(_) => {
+                        return None;
+                    }
+                }
+            }
+            return Some(resolved);
+        }
+        prefix = prefix.parent()?;
+    }
+}
+
+/// Open inputs after optional import-root confinement: the owned binary,
+/// explicit DB, and debug paths the existing open logic consumes.
+struct ConfinedOpenInputs {
+    binary: PathBuf,
+    db: Option<PathBuf>,
+    debug: DebugOptions,
+}
+
+/// Apply import-root confinement to one open's binary, explicit DB, and
+/// debug inputs. `None` (default local trust) copies inputs unchanged; the
+/// default sidecar derives later from the confined binary, so it lands
+/// beside an in-root binary without special casing.
+fn confine_open_inputs(
+    binary: &Path,
+    db: Option<&Path>,
+    debug: &DebugOptions,
+    import_root: Option<&Path>,
+) -> Result<ConfinedOpenInputs> {
+    let Some(root) = import_root else {
+        return Ok(ConfinedOpenInputs {
+            binary: binary.to_path_buf(),
+            db: db.map(Path::to_path_buf),
+            debug: debug.clone(),
+        });
+    };
+    let root = canonical_import_root(root)?;
+    Ok(ConfinedOpenInputs {
+        binary: confine_to_import_root(&root, binary, "binary")?,
+        db: db
+            .map(|p| confine_to_import_root(&root, p, "--db"))
+            .transpose()?,
+        debug: DebugOptions {
+            pdb: debug
+                .pdb
+                .as_deref()
+                .map(|p| confine_to_import_root(&root, p, "--pdb"))
+                .transpose()?,
+            debug_file: debug
+                .debug_file
+                .as_deref()
+                .map(|p| confine_to_import_root(&root, p, "--debug-file"))
+                .transpose()?,
+        },
+    })
+}
+
 /// Open a binary with an optional explicit raw mapping, an optional fat
 /// Mach-O slice selection, optional explicit debug inputs, and an optional
 /// explicit DB path.
@@ -155,15 +314,30 @@ pub fn open_mapped(
     fat_arch: Option<&str>,
     debug: &DebugOptions,
 ) -> Result<Project> {
-    let owned;
-    let db_path = match db {
-        Some(p) => p,
-        None => {
-            owned = db::default_db_path(binary);
-            // Borrow lives until the open call below returns.
-            &owned
-        }
-    };
+    open_mapped_with_import_root(binary, db, raw, fat_arch, debug, None)
+}
+
+/// [`open_mapped`] with optional import-root confinement: when
+/// `import_root` is set, the binary, an explicit `db`, and both debug
+/// inputs must resolve (see [`confine_to_import_root`]) inside the
+/// canonicalized root, and the open uses the canonical paths. `None`
+/// preserves today's local-trust behavior byte-identically.
+///
+/// # Errors
+/// Same as [`open_mapped`], plus [`Error::Invalid`] naming the root when
+/// any confined path escapes it or the root itself is unusable.
+pub fn open_mapped_with_import_root(
+    binary: &Path,
+    db: Option<&Path>,
+    raw: Option<RawOptions>,
+    fat_arch: Option<&str>,
+    debug: &DebugOptions,
+    import_root: Option<&Path>,
+) -> Result<Project> {
+    let confined = confine_open_inputs(binary, db, debug, import_root)?;
+    let db_path = confined
+        .db
+        .unwrap_or_else(|| db::default_db_path(&confined.binary));
     match (raw, fat_arch) {
         (Some(_), Some(_)) => Err(Error::Invalid(
             "--raw and --fat-arch are exclusive (or MCP raw with fat_arch)".to_string(),
@@ -172,19 +346,33 @@ pub fn open_mapped(
         // explicit mapping does not name. Raw plus `--debug-file` flows
         // through the debug-aware open below.
         (Some(opts), None) => {
-            if debug.pdb.is_some() {
+            if confined.debug.pdb.is_some() {
                 return Err(Error::Invalid(
                     "--pdb needs a container binary, not explicit --raw (no image base)"
                         .to_string(),
                 ));
             }
-            Snapshot::open_inner(binary, db_path, Some(opts), None, debug)
+            Snapshot::open_inner(
+                &confined.binary,
+                &db_path,
+                Some(opts),
+                None,
+                &confined.debug,
+            )
+            .map(|snapshot| Project { snapshot })
+        }
+        (None, Some(arch)) => Snapshot::open_inner(
+            &confined.binary,
+            &db_path,
+            None,
+            Some(arch),
+            &confined.debug,
+        )
+        .map(|snapshot| Project { snapshot }),
+        (None, None) => {
+            Snapshot::open_inner(&confined.binary, &db_path, None, None, &confined.debug)
                 .map(|snapshot| Project { snapshot })
         }
-        (None, Some(arch)) => Snapshot::open_inner(binary, db_path, None, Some(arch), debug)
-            .map(|snapshot| Project { snapshot }),
-        (None, None) => Snapshot::open_inner(binary, db_path, None, None, debug)
-            .map(|snapshot| Project { snapshot }),
     }
 }
 
@@ -203,20 +391,32 @@ pub fn open_mapped_loader_only(
     fat_arch: Option<&str>,
     debug: &DebugOptions,
 ) -> Result<LoaderOpened> {
-    let owned;
-    let db_path = match db {
-        Some(p) => p,
-        None => {
-            owned = db::default_db_path(binary);
-            // Borrow lives until the open call below returns.
-            &owned
-        }
-    };
+    open_mapped_loader_only_with_import_root(binary, db, raw, fat_arch, debug, None)
+}
+
+/// [`open_mapped_loader_only`] with optional import-root confinement (see
+/// [`open_mapped_with_import_root`]).
+///
+/// # Errors
+/// Same as [`open_mapped_loader_only`], plus [`Error::Invalid`] naming the
+/// root when any confined path escapes it or the root itself is unusable.
+pub fn open_mapped_loader_only_with_import_root(
+    binary: &Path,
+    db: Option<&Path>,
+    raw: Option<RawOptions>,
+    fat_arch: Option<&str>,
+    debug: &DebugOptions,
+    import_root: Option<&Path>,
+) -> Result<LoaderOpened> {
+    let confined = confine_open_inputs(binary, db, debug, import_root)?;
+    let db_path = confined
+        .db
+        .unwrap_or_else(|| db::default_db_path(&confined.binary));
     match (raw, fat_arch) {
         (Some(_), Some(_)) => Err(Error::Invalid(
             "--raw and --fat-arch are exclusive (or MCP raw with fat_arch)".to_string(),
         )),
-        _ => Project::open_loader_only(binary, db_path, raw, fat_arch, debug),
+        _ => Project::open_loader_only(&confined.binary, &db_path, raw, fat_arch, &confined.debug),
     }
 }
 
@@ -1036,7 +1236,10 @@ fn load_or_raw(
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_addr, parse_diagnostic_kind, parse_xref_kind, read_stream_capped};
+    use super::{
+        canonical_import_root, confine_to_import_root, open_mapped_with_import_root, parse_addr,
+        parse_diagnostic_kind, parse_xref_kind, read_stream_capped,
+    };
     use crate::analysis::XrefKind;
     use crate::error::Error;
 
@@ -1124,6 +1327,158 @@ mod tests {
         let mut g = Growing { left: 16 };
         let got = read_stream_capped(&mut g, 16, "g", 0).expect("exact growth passes");
         assert_eq!(got.len(), 16);
+    }
+
+    /// Unique scratch dir for confinement tests (parallel-safe).
+    fn confinement_scratch(tag: &str) -> std::path::PathBuf {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "binscout-confine-{tag}-{}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        ));
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    #[test]
+    fn confine_in_root_ok_and_escapes_invalid() {
+        let base = confinement_scratch("tree");
+        let root = base.join("root");
+        std::fs::create_dir_all(&root).expect("root dir");
+        let inside = root.join("a.bin");
+        std::fs::write(&inside, b"\x90\x90\xc3").expect("inside file");
+        let outside = base.join("outside.bin");
+        std::fs::write(&outside, b"\x90\x90\xc3").expect("outside file");
+        let canon_root = canonical_import_root(&root).expect("canonical root");
+
+        // Existing in-root file: canonical path returned.
+        let got = confine_to_import_root(&canon_root, &inside, "binary").expect("in-root file");
+        assert_eq!(
+            got,
+            std::fs::canonicalize(&inside).expect("canonical inside")
+        );
+        // Nonexistent output with an existing parent stays in-root.
+        let got =
+            confine_to_import_root(&canon_root, &root.join("new.redb"), "--db").expect("output");
+        assert_eq!(got, canon_root.join("new.redb"));
+        // `..` that resolves back inside is fine; `..` escaping is invalid.
+        let got = confine_to_import_root(&canon_root, &root.join("sub/../a.bin"), "binary")
+            .expect("traversal back inside");
+        assert_eq!(
+            got,
+            std::fs::canonicalize(&inside).expect("canonical inside")
+        );
+        for escape in [root.join("../outside.bin"), outside.clone()] {
+            let err = confine_to_import_root(&canon_root, &escape, "binary")
+                .expect_err("escape must fail");
+            assert!(matches!(err, Error::Invalid(_)), "got {err:?}");
+            assert!(err.to_string().contains("import root"), "got {err}");
+        }
+        // Unusable roots fail typed, never panic.
+        assert!(matches!(
+            canonical_import_root(&base.join("missing")),
+            Err(Error::Invalid(_))
+        ));
+        assert!(matches!(
+            canonical_import_root(&outside),
+            Err(Error::Invalid(_))
+        ));
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn confine_symlink_escapes_invalid() {
+        let base = confinement_scratch("links");
+        let root = base.join("root");
+        let outside_dir = base.join("outside");
+        std::fs::create_dir_all(&root).expect("root dir");
+        std::fs::create_dir_all(&outside_dir).expect("outside dir");
+        let outside_file = outside_dir.join("x.bin");
+        std::fs::write(&outside_file, b"\x90\xc3").expect("outside file");
+        let inside = root.join("a.bin");
+        std::fs::write(&inside, b"\x90\xc3").expect("inside file");
+        // Symlink file, dangling symlink file, symlink dir ancestor, loop.
+        std::os::unix::fs::symlink(&outside_file, root.join("link.bin")).expect("link file");
+        std::os::unix::fs::symlink(outside_dir.join("missing.bin"), root.join("dangling.bin"))
+            .expect("dangling link");
+        std::os::unix::fs::symlink(&outside_dir, root.join("linkdir")).expect("link dir");
+        std::os::unix::fs::symlink("loop", root.join("loop")).expect("loop link");
+        // The root itself reached through a symlink canonicalizes equal.
+        let root_link = base.join("root-link");
+        std::os::unix::fs::symlink(&root, &root_link).expect("root link");
+        let canon_root = canonical_import_root(&root_link).expect("canonical root via link");
+
+        for escape in [
+            root.join("link.bin"),
+            root.join("dangling.bin"),
+            root.join("linkdir/x.bin"),
+            root.join("loop"),
+        ] {
+            let err = confine_to_import_root(&canon_root, &escape, "binary")
+                .expect_err("symlink escape must fail");
+            assert!(matches!(err, Error::Invalid(_)), "got {err:?}");
+        }
+        // In-root file through the symlinked root spelling still opens.
+        let got = confine_to_import_root(&canon_root, &root_link.join("a.bin"), "binary")
+            .expect("in-root via root link");
+        assert_eq!(
+            got,
+            std::fs::canonicalize(&inside).expect("canonical inside")
+        );
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn confined_open_rejects_db_and_pdb_escapes() {
+        let base = confinement_scratch("open");
+        let root = base.join("root");
+        std::fs::create_dir_all(&root).expect("root dir");
+        let inside = root.join("a.bin");
+        std::fs::write(&inside, b"\x90\x90\xc3").expect("inside file");
+        let debug_outside = crate::DebugOptions {
+            pdb: Some(base.join("outside.pdb")),
+            debug_file: None,
+        };
+        let err = open_mapped_with_import_root(
+            &inside,
+            Some(&root.join("t.redb")),
+            None,
+            None,
+            &debug_outside,
+            Some(&root),
+        )
+        .expect_err("pdb escape must fail");
+        assert!(matches!(err, Error::Invalid(_)), "got {err:?}");
+        assert!(err.to_string().contains("--pdb"), "got {err}");
+
+        let no_debug = crate::DebugOptions::default();
+        let err = open_mapped_with_import_root(
+            &inside,
+            Some(&base.join("outside.redb")),
+            None,
+            None,
+            &no_debug,
+            Some(&root),
+        )
+        .expect_err("db escape must fail");
+        assert!(matches!(err, Error::Invalid(_)), "got {err:?}");
+        assert!(err.to_string().contains("--db"), "got {err}");
+
+        // Same paths without a root are not confinement failures (the open
+        // itself may still fail downstream, here it succeeds on raw bytes).
+        let opened = open_mapped_with_import_root(
+            &inside,
+            Some(&base.join("outside.redb")),
+            None,
+            None,
+            &no_debug,
+            None,
+        )
+        .expect("no-root open");
+        assert_eq!(opened.query().project_info().arch, "x86_64");
+        std::fs::remove_dir_all(&base).ok();
     }
 
     /// A correct capacity hint avoids reallocations entirely.

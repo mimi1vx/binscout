@@ -1,7 +1,7 @@
 # CLI reference
 
 ```sh
-binscout [--db PATH] [--raw --arch ARCH --base ADDR [--entry ADDR]] [--fat-arch ARCH] [--pdb PATH] [--debug-file PATH] <command> <binary> [args]
+binscout [--db PATH] [--raw --arch ARCH --base ADDR [--entry ADDR]] [--fat-arch ARCH] [--pdb PATH] [--debug-file PATH] [--import-root DIR] <command> <binary> [args]
 ```
 
 `--db` overrides the sidecar database (default `<binary>.rsdbg.redb`).
@@ -31,6 +31,14 @@ automatically. Debug inputs join the snapshot identity: the same
 sidecar opened with and without them re-analyzes instead of replaying
 stale layouts. `project_info`/`stats` report the attached row count as
 `debug_funcs`.
+`--import-root DIR` (opt-in; default off is local trust) confines every
+path — binary, `--db`/`--db-a`/`--db-b`, `--pdb`, `--debug-file`,
+`annotations-import --input`, `flirt-hints --sigs`, `scan-yara` rules,
+and `patch --out` — to canonicalized locations inside `DIR`: symlink
+ancestors and `..` escapes fail with kind `invalid`. The MCP server
+equivalent is the `BINSSCOUT_IMPORT_ROOT` environment variable (alias
+`BINSCOUT_IMPORT_ROOT`) read once at startup. Confinement is required
+before any future shared/HTTP deployment.
 See [JSON protocol](json-protocol.md) for the output contract.
 | Command | Example | Output |
 |---|---|---|
