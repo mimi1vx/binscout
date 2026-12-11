@@ -3221,7 +3221,7 @@ impl BinscoutMcp {
 
     #[tool(
         name = "patch",
-        description = "Assemble replacement bytes at one x86 or aarch64 address and export the patch (va, file_off, old_hex, new_hex, size_ok) without writing the binary. Exactly one of asm (x86: nop, ret, int3, jmp ADDR, call ADDR; aarch64: nop, ret, brk #IMM, b ADDR, bl ADDR, encoded at addr) or bytes (whitespace-separated hex pairs); shorter replacements NOP-pad to the instruction boundary, longer ones report size_ok:false. Out optionally writes a json/ips patch file that must differ from the binary"
+        description = "Assemble replacement bytes at one x86 or aarch64 address and export the patch (va, file_off, old_hex, new_hex, size_ok) without writing the binary. Exactly one of asm (x86: general-purpose integer Intel syntax, ;-separated for multiple instructions, including legacy nop/ret/int3/jmp ADDR/call ADDR; aarch64: nop, ret, brk #IMM, b ADDR, bl ADDR, encoded at addr) or bytes (whitespace-separated hex pairs); shorter replacements NOP-pad to the instruction boundary, longer ones report size_ok:false. Out optionally writes a json/ips patch file that must differ from the binary"
     )]
     async fn patch(&self, p: Parameters<PatchParams>) -> Result<String, ErrorData> {
         let p = all_params(p);

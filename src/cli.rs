@@ -525,9 +525,10 @@ pub enum Cmd {
     Patch {
         binary: PathBuf,
         addr: String,
-        /// Intel-syntax assembly encoded at `addr` (x86: `nop`, `ret`,
-        /// `int3`, `jmp ADDR`, `call ADDR`; aarch64: `nop`, `ret`, `brk #IMM`,
-        /// `b ADDR`, `bl ADDR`).
+        /// Intel-syntax assembly encoded at `addr` (x86: general-purpose
+        /// integer instructions, `;`-separated for multiple, including the
+        /// legacy `nop`/`ret`/`int3`/`jmp ADDR`/`call ADDR` forms; aarch64:
+        /// `nop`, `ret`, `brk #IMM`, `b ADDR`, `bl ADDR`).
         #[arg(long, conflicts_with = "bytes", required_unless_present = "bytes")]
         asm: Option<String>,
         /// Literal bytes as whitespace-separated hex pairs (`"90 90"`).
