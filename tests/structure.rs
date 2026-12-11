@@ -11,8 +11,8 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
-use binscout::analysis::{STRUCTURE_WARNING, analyze_raw};
 use binscout::decode::disasm::Arch;
+use binscout::engine::analysis::{STRUCTURE_WARNING, analyze_raw};
 use binscout::format::loader::RawOptions;
 
 use common::{binscout_bin, cleanup, mcp_bin, temp_db, tmpdir, write_bin};
@@ -88,7 +88,7 @@ fn straight_code_has_empty_rows_but_warning() {
 
 #[test]
 fn empty_function_structures_to_warning_only() {
-    use binscout::analysis::{Analysis, Diagnostics, Function};
+    use binscout::engine::analysis::{Analysis, Diagnostics, Function};
     use std::collections::BTreeMap;
     let functions = BTreeMap::from([(
         0x1000u64,

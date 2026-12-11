@@ -190,7 +190,7 @@ pub enum Cmd {
         binary: PathBuf,
         addr: String,
         /// Max call edges from the root (direct callees are depth 1).
-        #[arg(long, default_value_t = binscout::analysis::MAX_CALL_DEPTH)]
+        #[arg(long, default_value_t = binscout::engine::analysis::MAX_CALL_DEPTH)]
         depth: usize,
         #[arg(long, default_value_t = 0)]
         offset: usize,
@@ -204,7 +204,7 @@ pub enum Cmd {
         binary: PathBuf,
         addr: String,
         /// Max call edges to the root (direct callers are depth 1).
-        #[arg(long, default_value_t = binscout::analysis::MAX_CALL_DEPTH)]
+        #[arg(long, default_value_t = binscout::engine::analysis::MAX_CALL_DEPTH)]
         depth: usize,
         #[arg(long, default_value_t = 0)]
         offset: usize,
@@ -220,7 +220,7 @@ pub enum Cmd {
         addr: String,
         /// Max reverse hops from the root (direct predecessors are depth 1;
         /// defaults to 8).
-        #[arg(long, default_value_t = binscout::analysis::DEFAULT_SLICE_DEPTH)]
+        #[arg(long, default_value_t = binscout::engine::analysis::DEFAULT_SLICE_DEPTH)]
         depth: usize,
         #[arg(long, default_value_t = 0)]
         offset: usize,

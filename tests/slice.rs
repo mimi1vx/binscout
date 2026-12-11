@@ -14,8 +14,8 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
-use binscout::analysis::{DEFAULT_SLICE_DEPTH, MAX_SLICE_DEPTH, analyze_raw};
 use binscout::decode::disasm::Arch;
+use binscout::engine::analysis::{DEFAULT_SLICE_DEPTH, MAX_SLICE_DEPTH, analyze_raw};
 use binscout::format::loader::RawOptions;
 
 use common::{binscout_bin, cleanup, mcp_bin, temp_db, tmpdir, write_bin};
@@ -75,7 +75,7 @@ fn slice_walks_xrefs_then_cfg_predecessors() {
 
 #[test]
 fn slice_cycle_guard_excludes_root_and_terminates() {
-    use binscout::analysis::{Analysis, Diagnostics, Function, Xref, XrefKind};
+    use binscout::engine::analysis::{Analysis, Diagnostics, Function, Xref, XrefKind};
     use std::collections::BTreeMap;
     let mut functions: BTreeMap<u64, Function> = BTreeMap::new();
     for e in [0x1000u64, 0x2000] {

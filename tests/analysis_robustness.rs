@@ -1,7 +1,7 @@
 mod common;
 
-use binscout::analysis::{BasicBlock, StringsFilter, analyze_raw};
 use binscout::decode::disasm::Arch;
+use binscout::engine::analysis::{BasicBlock, StringsFilter, analyze_raw};
 
 use common::{builders, cleanup, open_test_project, tmpdir};
 

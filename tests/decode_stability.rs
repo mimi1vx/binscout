@@ -1,5 +1,5 @@
-use binscout::analysis::{XrefKind, analyze_raw};
 use binscout::decode::disasm::{Arch, disasm_first, disasm_range};
+use binscout::engine::analysis::{XrefKind, analyze_raw};
 
 // Blob exercising every flow kind plus a data/string ref (base 0x1000):
 //   1000: xor eax,eax | cmp eax,1 | je 0x1010

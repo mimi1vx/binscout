@@ -8,7 +8,7 @@ use std::process::Command;
 
 use serde_json::Value;
 
-use binscout::analysis::StringsFilter;
+use binscout::engine::analysis::StringsFilter;
 use binscout::scan::strings::{DecodeSpec, Encoding, parse_decode_spec};
 
 use common::{binscout_bin, cleanup, temp_db, tmpdir, write_bin};

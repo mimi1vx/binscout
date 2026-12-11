@@ -11,9 +11,9 @@
 //! - ARM literal-pool loads (`ldr rX, [pc, #imm]`) reference the pool word
 //!   plus the pointer stored there.
 
-use binscout::analysis::{DiscoveryReason, XrefKind, analyze};
 use binscout::decode::disasm::Arch;
 use binscout::decode::ir::lift_range;
+use binscout::engine::analysis::{DiscoveryReason, XrefKind, analyze};
 use binscout::format::loader::{ArmHints, BinaryFormat, LoadedBinary, Segment, load};
 use binscout::pseudo::render_function;
 
@@ -62,7 +62,7 @@ fn arm_bin(entry: Option<u64>, segments: Vec<Segment>) -> LoadedBinary {
     }
 }
 
-fn has_xref(a: &binscout::analysis::Analysis, from: u64, kind: XrefKind, to: u64) -> bool {
+fn has_xref(a: &binscout::engine::analysis::Analysis, from: u64, kind: XrefKind, to: u64) -> bool {
     a.xrefs
         .iter()
         .any(|x| x.from == from && x.kind == kind && x.to == to)
@@ -152,7 +152,7 @@ fn bx_reg_after_movw_movt_switches_mode() {
     );
     assert!(
         !a.diagnostics.records.iter().any(|d| d.addr == 0x8008
-            && d.kind == binscout::analysis::DiagnosticKind::UnresolvedIndirectJump),
+            && d.kind == binscout::engine::analysis::DiagnosticKind::UnresolvedIndirectJump),
         "resolved bx keeps no indirect-jump diagnostic"
     );
 }

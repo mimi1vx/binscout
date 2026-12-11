@@ -6,8 +6,8 @@ mod common;
 
 use std::process::Command;
 
-use binscout::analysis::{DiagnosticKind, XrefKind, analyze};
 use binscout::decode::disasm::Arch;
+use binscout::engine::analysis::{DiagnosticKind, XrefKind, analyze};
 use binscout::format::loader::{BinaryFormat, ImportRef, LoadedBinary, Segment, load};
 use binscout::{Project, parse_xref_kind};
 
@@ -284,7 +284,10 @@ fn stub_binary(prefix: &[u8]) -> LoadedBinary {
     }
 }
 
-fn import_xrefs_to(a: &binscout::analysis::Analysis, to: u64) -> Vec<binscout::analysis::Xref> {
+fn import_xrefs_to(
+    a: &binscout::engine::analysis::Analysis,
+    to: u64,
+) -> Vec<binscout::engine::analysis::Xref> {
     a.xrefs_to(to)
         .into_iter()
         .filter(|x| x.kind == XrefKind::Import)

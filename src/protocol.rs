@@ -271,8 +271,8 @@ pub(crate) fn resolve_page_offset(
 /// Wire-facing strings request built by the CLI and MCP transports.
 ///
 /// Every field is optional at the wire: absent values fall back to
-/// [`crate::analysis::StringsFilter::default`] when converted with the
-/// `From` impl in [`crate::analysis`]. `offset` is a deprecated alias of
+/// [`crate::engine::analysis::StringsFilter::default`] when converted with the
+/// `From` impl in [`crate::engine::analysis`]. `offset` is a deprecated alias of
 /// `start` (warns on stderr); when both are present `start` wins.
 #[derive(Debug, Clone, Default)]
 pub struct StringsRequest {

@@ -10,9 +10,9 @@
 
 mod common;
 
-use binscout::analysis::{DiscoveryReason, XrefKind, analyze};
 use binscout::decode::disasm::{Arch, disasm_range};
 use binscout::decode::ir::lift_range;
+use binscout::engine::analysis::{DiscoveryReason, XrefKind, analyze};
 use binscout::format::loader::{BinaryFormat, LoadedBinary, Segment, load};
 use binscout::pseudo::render_function;
 
@@ -124,7 +124,7 @@ fn riscv_prologue_seeds_discovery_without_entry() {
     );
 }
 
-fn has_xref(a: &binscout::analysis::Analysis, from: u64, kind: XrefKind, to: u64) -> bool {
+fn has_xref(a: &binscout::engine::analysis::Analysis, from: u64, kind: XrefKind, to: u64) -> bool {
     a.xrefs
         .iter()
         .any(|x| x.from == from && x.kind == kind && x.to == to)

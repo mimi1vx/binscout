@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::analysis::{Analysis, AnalysisSummary, analyze_with_seeds};
 use crate::db::{Annotation, BinaryMeta};
+use crate::engine::analysis::{Analysis, AnalysisSummary, analyze_with_seeds};
 use crate::error::{Error, Result};
 use crate::format::loader::{LoadedBinary, RawOptions, load_raw_vec};
 use crate::scan::strings::StringHit;
@@ -213,14 +213,14 @@ impl Snapshot {
                     seeds,
                     meta,
                 } = *hit;
-                let analysis = crate::analysis::rebuild(
+                let analysis = crate::engine::analysis::rebuild(
                     arch,
                     &loaded,
                     &functions,
                     &call_edges,
                     xrefs,
                     strings,
-                    crate::analysis::Diagnostics {
+                    crate::engine::analysis::Diagnostics {
                         records: diagnostics,
                         truncated: meta.diagnostics_truncated,
                         omitted: meta.diagnostics_omitted,
@@ -833,7 +833,7 @@ impl Source for LoaderSnapshot {
 /// matching snapshot (content hash plus SHA-256 and size, loader mapping,
 /// and analysis revision already verified equal). Outcome counts come from
 /// the stored layouts instead of a rebuilt
-/// [`crate::analysis::Analysis`]: one persisted instruction
+/// [`crate::engine::analysis::Analysis`]: one persisted instruction
 /// boundary replays to exactly one instruction (any mismatch is snapshot
 /// corruption), and xrefs, strings, and diagnostics replay verbatim, so the
 /// counts equal a full open's. Only the sidecar is ever read; this never

@@ -8,8 +8,8 @@
 
 mod common;
 
-use binscout::analysis::{AnalyzeOptions, DiscoveryReason, analyze, analyze_with_options};
 use binscout::decode::disasm::Arch;
+use binscout::engine::analysis::{AnalyzeOptions, DiscoveryReason, analyze, analyze_with_options};
 use binscout::format::loader::{BinaryFormat, LoadedBinary, Segment, load};
 
 fn put16(v: &mut [u8], off: usize, x: u16) {

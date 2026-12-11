@@ -10,8 +10,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use binscout::Project;
-use binscout::analysis::{Analysis, analyze};
 use binscout::decode::disasm::Arch;
+use binscout::engine::analysis::{Analysis, analyze};
 use binscout::format::loader::{BinaryFormat, LoadedBinary, RawOptions, Segment, load_raw};
 
 use common::{cleanup, temp_db, tmpdir, write_bin};

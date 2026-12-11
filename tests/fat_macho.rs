@@ -400,7 +400,7 @@ fn bootstrap_slice(
     annotations: std::collections::BTreeMap<u64, db::Annotation>,
 ) -> (std::path::PathBuf, u64, String) {
     let loaded = load_with_slice(fat, Some(selector)).expect("slice must load");
-    let analysis = binscout::analysis::analyze(&loaded).expect("slice must analyze");
+    let analysis = binscout::engine::analysis::analyze(&loaded).expect("slice must analyze");
     let hash = db::content_hash(fat);
     let sha256 = binscout::annotations::sha256_hex(fat);
     let db_path = common::temp_db(dir, name);

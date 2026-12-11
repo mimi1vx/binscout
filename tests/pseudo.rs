@@ -142,7 +142,7 @@ fn unmapped_rows_keep_warning_verbatim() {
 
 #[test]
 fn loop_fixture_renders_five_lines_with_warning() {
-    let a = binscout::analysis::analyze_raw(&loop_blob(), BASE, Arch::X86_64, Some(BASE))
+    let a = binscout::engine::analysis::analyze_raw(&loop_blob(), BASE, Arch::X86_64, Some(BASE))
         .expect("loop analyzes");
     let func = a.functions.get(&BASE).expect("entry");
     let rendered = render_function(Arch::X86_64, func);
@@ -169,8 +169,9 @@ fn loop_fixture_renders_five_lines_with_warning() {
 
 #[test]
 fn branch_fixture_renders_both_sides() {
-    let a = binscout::analysis::analyze_raw(&branch_blob(), 0x2000, Arch::X86_64, Some(0x2000))
-        .expect("branch analyzes");
+    let a =
+        binscout::engine::analysis::analyze_raw(&branch_blob(), 0x2000, Arch::X86_64, Some(0x2000))
+            .expect("branch analyzes");
     let func = a.functions.get(&0x2000).expect("entry");
     let rendered = render_function(Arch::X86_64, func);
     assert_eq!(rendered.warning, PSEUDO_WARNING);
@@ -198,7 +199,7 @@ fn adrp_add_pair_annotates_final_address() {
         0xC0, 0x03, 0x5F, 0xD6, // ret
     ];
     let base = 0x4000;
-    let a = binscout::analysis::analyze_raw(&blob, base, Arch::Aarch64, Some(base))
+    let a = binscout::engine::analysis::analyze_raw(&blob, base, Arch::Aarch64, Some(base))
         .expect("adrp pair analyzes");
     let func = a.functions.get(&base).expect("entry");
     let rendered = render_function(Arch::Aarch64, func);
@@ -235,7 +236,7 @@ fn nonadjacent_adrp_pair_renders_without_annotation() {
         0xC0, 0x03, 0x5F, 0xD6, // ret
     ];
     let base = 0x4000;
-    let a = binscout::analysis::analyze_raw(&blob, base, Arch::Aarch64, Some(base))
+    let a = binscout::engine::analysis::analyze_raw(&blob, base, Arch::Aarch64, Some(base))
         .expect("split pair analyzes");
     let func = a.functions.get(&base).expect("entry");
     let rendered = render_function(Arch::Aarch64, func);

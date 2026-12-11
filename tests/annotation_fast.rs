@@ -25,7 +25,7 @@ fn dumped_annotations(bin: &Path, db: &Path) -> BTreeMap<u64, Annotation> {
 
 fn full_save_reference(
     ref_db: &Path,
-    analysis: &binscout::analysis::Analysis,
+    analysis: &binscout::engine::analysis::Analysis,
     annotations: &BTreeMap<u64, Annotation>,
     meta_template: &db::BinaryMeta,
 ) -> db::Loaded {
@@ -63,7 +63,7 @@ fn load_rebuilt(
     db_path: &Path,
     bin: &Path,
 ) -> (
-    binscout::analysis::Analysis,
+    binscout::engine::analysis::Analysis,
     BTreeMap<u64, Annotation>,
     db::BinaryMeta,
 ) {

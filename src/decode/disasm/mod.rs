@@ -12,7 +12,7 @@
 //!
 //! MIPS32 decodes fixed 4-byte little-endian words (big-endian containers
 //! are rejected at load). Branch delay slots stay plain sequential rows
-//! here; [`crate::analysis`] keeps each delay slot in its branch's block.
+//! here; [`crate::engine::analysis`] keeps each delay slot in its branch's block.
 
 mod aarch64;
 mod armv7;

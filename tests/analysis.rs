@@ -1,11 +1,11 @@
 mod common;
 
-use binscout::analysis::{DiagnosticKind, XrefKind, analyze_raw, function_owner};
 use binscout::decode::disasm::{Arch, disasm_range};
+use binscout::engine::analysis::{DiagnosticKind, XrefKind, analyze_raw, function_owner};
 
 use common::builders;
 
-fn x64(bytes: &[u8], base: u64, entry: Option<u64>) -> binscout::analysis::Analysis {
+fn x64(bytes: &[u8], base: u64, entry: Option<u64>) -> binscout::engine::analysis::Analysis {
     analyze_raw(bytes, base, Arch::X86_64, entry).expect("golden blob must analyze")
 }
 
@@ -296,7 +296,7 @@ fn pe32_basic_absolute_imm32_recovers_data_and_string_xrefs() {
     let windows = common::le32_refs(text, builders::TEXT_VA, builders::BASIC_STRING_VA);
     assert_eq!(windows.len(), 2, "ground truth: two push-imm32 refs");
 
-    let a = binscout::analysis::analyze(&bin).expect("PE32 analyzes");
+    let a = binscout::engine::analysis::analyze(&bin).expect("PE32 analyzes");
     let to_str = a.xrefs_to(builders::BASIC_STRING_VA);
     let data: Vec<_> = to_str.iter().filter(|x| x.kind == XrefKind::Data).collect();
     let strings: Vec<_> = to_str

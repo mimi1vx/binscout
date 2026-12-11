@@ -155,7 +155,7 @@ fn set_stored_analysis_rev(db_path: &Path, rev: u64) {
 }
 
 /// Fresh golden analysis of `bytes`: open from a scratch dir with no sidecar.
-fn fresh_analysis(bytes: &[u8]) -> binscout::analysis::Analysis {
+fn fresh_analysis(bytes: &[u8]) -> binscout::engine::analysis::Analysis {
     let dir = common::tmpdir("stale-golden");
     let bin = common::write_bin(&dir, "golden.bin", bytes);
     let db = common::temp_db(&dir, "golden");
@@ -166,18 +166,21 @@ fn fresh_analysis(bytes: &[u8]) -> binscout::analysis::Analysis {
     analysis
 }
 
-fn assert_same_analysis(a: &binscout::analysis::Analysis, b: &binscout::analysis::Analysis) {
+fn assert_same_analysis(
+    a: &binscout::engine::analysis::Analysis,
+    b: &binscout::engine::analysis::Analysis,
+) {
     assert_eq!(a.summary(), b.summary());
     assert_eq!(a.call_edges(), b.call_edges());
     assert_eq!(a.xrefs, b.xrefs);
     assert_eq!(a.strings, b.strings);
     assert_eq!(a.diagnostics, b.diagnostics);
-    let ra: Vec<(u64, Vec<binscout::analysis::DiscoveryReason>)> = a
+    let ra: Vec<(u64, Vec<binscout::engine::analysis::DiscoveryReason>)> = a
         .functions
         .values()
         .map(|f| (f.entry, f.reason_list()))
         .collect();
-    let rb: Vec<(u64, Vec<binscout::analysis::DiscoveryReason>)> = b
+    let rb: Vec<(u64, Vec<binscout::engine::analysis::DiscoveryReason>)> = b
         .functions
         .values()
         .map(|f| (f.entry, f.reason_list()))
@@ -219,14 +222,14 @@ fn hit_loads_cached_snapshot() {
                 assert_eq!(hit.meta.size, size);
                 let raw = std::fs::read(&bin).expect("read");
                 let loaded = binscout::format::loader::load(&raw).expect("reload");
-                let cached = binscout::analysis::rebuild(
+                let cached = binscout::engine::analysis::rebuild(
                     hit.arch,
                     &loaded,
                     &hit.functions,
                     &hit.call_edges,
                     hit.xrefs,
                     hit.strings,
-                    binscout::analysis::Diagnostics {
+                    binscout::engine::analysis::Diagnostics {
                         records: hit.diagnostics,
                         truncated: hit.meta.diagnostics_truncated,
                         omitted: hit.meta.diagnostics_omitted,
@@ -549,14 +552,14 @@ fn healthy_stale_carries_annotations_matches_fresh_and_never_saves() {
         let handle = db::open_db(&db).expect("open db");
         let stored = db::load(&handle).expect("load").expect("snapshot exists");
         let loaded = binscout::format::loader::load(&bytes).expect("reload");
-        let analysis = binscout::analysis::rebuild(
+        let analysis = binscout::engine::analysis::rebuild(
             stored.arch,
             &loaded,
             &stored.functions,
             &stored.call_edges,
             stored.xrefs,
             stored.strings,
-            binscout::analysis::Diagnostics {
+            binscout::engine::analysis::Diagnostics {
                 records: stored.diagnostics,
                 truncated: stored.meta.diagnostics_truncated,
                 omitted: stored.meta.diagnostics_omitted,

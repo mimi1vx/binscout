@@ -1,7 +1,6 @@
 #![warn(missing_docs)]
 //! binscout core: headless agent-first binary analysis.
 
-pub mod analysis;
 pub mod annotate;
 pub mod annotations;
 pub mod arch;
@@ -9,6 +8,7 @@ pub mod crypto;
 pub mod db;
 pub mod decode;
 pub mod diff;
+pub mod engine;
 pub mod error;
 pub mod flirt;
 pub mod format;
@@ -30,8 +30,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use crate::analysis::{AnalysisSummary, DiagnosticKind, SeedMode, Xref, XrefKind};
 use crate::annotate::Annotate;
+use crate::engine::analysis::{AnalysisSummary, DiagnosticKind, SeedMode, Xref, XrefKind};
 use crate::error::{Error, Result};
 use crate::format::loader::{LoadedBinary, RawOptions, load_raw, load_raw_vec, load_with_debug};
 use crate::query::{BytesAs, BytesEndian, Query};
@@ -654,7 +654,7 @@ struct EnrichCtx<'a> {
     symbols: BTreeMap<u64, &'a str>,
     /// First import name per resolved call-pointer address.
     imports: BTreeMap<u64, &'a str>,
-    /// Import slot map (see [`import_slots`](crate::analysis::import_slots)).
+    /// Import slot map (see [`import_slots`](crate::engine::analysis::import_slots)).
     slots: BTreeMap<u64, usize>,
     /// Recovered string spans as `(start, end, value)`, in address order.
     spans: Vec<(u64, u64, &'a str)>,
@@ -666,9 +666,9 @@ struct EnrichCtx<'a> {
 /// and boundary rows, and `xrefs`/`strings` are the stored row counts: the
 /// rebuild replays each boundary to exactly one instruction and carries the
 /// row vectors over unchanged, so this equals a full open's
-/// [`Analysis::summary`](crate::analysis::Analysis::summary).
+/// [`Analysis::summary`](crate::engine::analysis::Analysis::summary).
 fn summary_of_hit(
-    functions: &[crate::analysis::FunctionLayout],
+    functions: &[crate::engine::analysis::FunctionLayout],
     xrefs: &[Xref],
     strings: &[StringHit],
 ) -> AnalysisSummary {
@@ -965,11 +965,13 @@ pub fn ir_coverage(arch: crate::arch::Arch) -> serde_json::Value {
 ///
 /// Excluded rows are kept as data but never seed analysis; `None` modes
 /// decode with the project arch.
-fn active_user_seeds(seeds: &BTreeMap<u64, crate::db::FuncSeed>) -> Vec<crate::analysis::UserSeed> {
+fn active_user_seeds(
+    seeds: &BTreeMap<u64, crate::db::FuncSeed>,
+) -> Vec<crate::engine::analysis::UserSeed> {
     seeds
         .iter()
         .filter(|(_, s)| !s.excluded)
-        .map(|(&addr, s)| crate::analysis::UserSeed { addr, mode: s.mode })
+        .map(|(&addr, s)| crate::engine::analysis::UserSeed { addr, mode: s.mode })
         .collect()
 }
 
@@ -1193,7 +1195,7 @@ mod tests {
         canonical_import_root, confine_to_import_root, open_mapped_with_import_root,
         parse_diagnostic_kind, parse_xref_kind, read_stream_capped,
     };
-    use crate::analysis::XrefKind;
+    use crate::engine::analysis::XrefKind;
     use crate::error::Error;
 
     #[test]
@@ -1214,7 +1216,7 @@ mod tests {
 
     #[test]
     fn parse_diagnostic_kind_takes_kebab_case_only() {
-        use crate::analysis::DiagnosticKind;
+        use crate::engine::analysis::DiagnosticKind;
         for (s, want) in [
             (
                 "unresolved-indirect-jump",

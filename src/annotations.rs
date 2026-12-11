@@ -72,7 +72,7 @@ pub struct FuncSeedRow {
     pub addr: u64,
     /// Decode-mode override (`"arm"`/`"thumb"`; absent = project arch).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mode: Option<crate::analysis::SeedMode>,
+    pub mode: Option<crate::engine::analysis::SeedMode>,
     /// Whether the address is excluded from seeding (kept as data).
     #[serde(default)]
     pub excluded: bool,

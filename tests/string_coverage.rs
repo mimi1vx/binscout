@@ -10,7 +10,7 @@ use std::process::Command;
 
 use serde_json::Value;
 
-use binscout::analysis::StringsFilter;
+use binscout::engine::analysis::StringsFilter;
 use binscout::scan::strings::{DecodeSpec, Encoding};
 
 use common::{cleanup, temp_db, tmpdir, write_bin};

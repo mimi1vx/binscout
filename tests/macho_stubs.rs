@@ -6,8 +6,8 @@
 
 mod common;
 
-use binscout::analysis::{DiagnosticKind, XrefKind, analyze};
 use binscout::decode::disasm::Arch;
+use binscout::engine::analysis::{DiagnosticKind, XrefKind, analyze};
 use binscout::format::loader::{
     BinaryFormat, ExportRef, ImportRef, LoadedBinary, Segment, SymbolRef, load,
 };

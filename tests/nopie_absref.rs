@@ -10,7 +10,7 @@ mod common;
 
 use std::process::Command;
 
-use binscout::analysis::XrefKind;
+use binscout::engine::analysis::XrefKind;
 use common::{binscout_bin, cleanup, temp_db, tmpdir, write_bin};
 
 const TEXT_VA: u64 = 0x400000;

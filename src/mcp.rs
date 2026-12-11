@@ -1589,7 +1589,7 @@ fn run_batch_op(
         "callees" | "callers" => {
             let a: BatchCallgraph = parse_op(tool, params)?;
             let addr = parse_addr(&a.addr).map_err(|e| e.to_string())?;
-            let depth = a.depth.unwrap_or(crate::analysis::MAX_CALL_DEPTH);
+            let depth = a.depth.unwrap_or(crate::engine::analysis::MAX_CALL_DEPTH);
             let page = if tool == "callees" {
                 proj.query().callees_page(addr, depth, a.offset.unwrap_or(0), a.limit.unwrap_or(50))
             } else {
@@ -1603,7 +1603,7 @@ fn run_batch_op(
             let addr = parse_addr(&a.addr).map_err(|e| e.to_string())?;
             proj.query().slice_page(
                 addr,
-                a.depth.unwrap_or(crate::analysis::DEFAULT_SLICE_DEPTH),
+                a.depth.unwrap_or(crate::engine::analysis::DEFAULT_SLICE_DEPTH),
                 a.offset.unwrap_or(0),
                 a.limit.unwrap_or(50),
             )
@@ -2370,7 +2370,7 @@ impl BinscoutMcp {
         proj.query()
             .callees_page(
                 addr,
-                depth.unwrap_or(crate::analysis::MAX_CALL_DEPTH),
+                depth.unwrap_or(crate::engine::analysis::MAX_CALL_DEPTH),
                 offset.unwrap_or(0),
                 limit.unwrap_or(50),
             )
@@ -2399,7 +2399,7 @@ impl BinscoutMcp {
         proj.query()
             .callers_page(
                 addr,
-                depth.unwrap_or(crate::analysis::MAX_CALL_DEPTH),
+                depth.unwrap_or(crate::engine::analysis::MAX_CALL_DEPTH),
                 offset.unwrap_or(0),
                 limit.unwrap_or(50),
             )
@@ -2428,7 +2428,7 @@ impl BinscoutMcp {
         proj.query()
             .slice_page(
                 addr,
-                depth.unwrap_or(crate::analysis::DEFAULT_SLICE_DEPTH),
+                depth.unwrap_or(crate::engine::analysis::DEFAULT_SLICE_DEPTH),
                 offset.unwrap_or(0),
                 limit.unwrap_or(50),
             )

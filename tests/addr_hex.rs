@@ -177,7 +177,7 @@ fn every_addr_has_matching_hex() {
     check_value(
         &serde_json::to_value(
             p.query()
-                .strings(&binscout::analysis::StringsFilter {
+                .strings(&binscout::engine::analysis::StringsFilter {
                     include_code: true,
                     limit: 100,
                     ..Default::default()
@@ -336,7 +336,7 @@ fn legacy_rows_without_twins_still_decode() {
         (Some(8192), Some("0x2000"))
     );
 
-    let xref: binscout::analysis::Xref = serde_json::from_value(json!({
+    let xref: binscout::engine::analysis::Xref = serde_json::from_value(json!({
         "from": 1, "to": 2, "kind": "Code",
     }))
     .expect("legacy xref");
@@ -346,7 +346,7 @@ fn legacy_rows_without_twins_still_decode() {
         (Some("0x1"), Some("0x2"))
     );
 
-    let summary: binscout::analysis::FunctionSummary = serde_json::from_value(json!({
+    let summary: binscout::engine::analysis::FunctionSummary = serde_json::from_value(json!({
         "id": "func@0x1000", "entry": 4096, "name": null,
         "blocks": 1, "insns": 3, "calls": [],
     }))
@@ -356,7 +356,7 @@ fn legacy_rows_without_twins_still_decode() {
         "0x1000"
     );
 
-    let block: binscout::analysis::BlockSummary = serde_json::from_value(json!({
+    let block: binscout::engine::analysis::BlockSummary = serde_json::from_value(json!({
         "id": "block@0x1000+0x1000", "start": 4096, "end": 4099,
         "insns": 3, "succs": [],
     }))

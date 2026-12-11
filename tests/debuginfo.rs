@@ -9,7 +9,7 @@
 //! from a two-function TU (see `tests/fixtures/README.md`); the tests only
 //! read it.
 
-use binscout::analysis::DiscoveryReason;
+use binscout::engine::analysis::DiscoveryReason;
 
 mod common;
 

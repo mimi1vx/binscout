@@ -1,6 +1,6 @@
 //! Frozen analysis-output guard: `ANALYSIS_REVISION` must go stale loudly.
 //!
-//! `build.rs` derives [`binscout::analysis::ANALYSIS_REVISION`] from source
+//! `build.rs` derives [`binscout::engine::analysis::ANALYSIS_REVISION`] from source
 //! and dependency versions, so any edit invalidates caches automatically —
 //! but it cannot tell a comment-only edit from a behavior change. This test
 //! records the full `analyze` output over a frozen corpus (formats plus all
@@ -13,15 +13,15 @@ mod common;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use binscout::analysis::{Analysis, analyze_raw};
 use binscout::decode::disasm::Arch;
+use binscout::engine::analysis::{Analysis, analyze_raw};
 
 fn arch_name(arch: Arch) -> &'static str {
     binscout::db::arch_name(arch)
 }
 
-fn reason_name(r: binscout::analysis::DiscoveryReason) -> &'static str {
-    use binscout::analysis::DiscoveryReason as R;
+fn reason_name(r: binscout::engine::analysis::DiscoveryReason) -> &'static str {
+    use binscout::engine::analysis::DiscoveryReason as R;
     match r {
         R::Entry => "entry",
         R::Export => "export",
@@ -38,8 +38,8 @@ fn reason_name(r: binscout::analysis::DiscoveryReason) -> &'static str {
     }
 }
 
-fn xref_kind_name(k: binscout::analysis::XrefKind) -> &'static str {
-    use binscout::analysis::XrefKind as K;
+fn xref_kind_name(k: binscout::engine::analysis::XrefKind) -> &'static str {
+    use binscout::engine::analysis::XrefKind as K;
     match k {
         K::Code => "code",
         K::Data => "data",
@@ -49,8 +49,8 @@ fn xref_kind_name(k: binscout::analysis::XrefKind) -> &'static str {
     }
 }
 
-fn diag_kind_name(k: binscout::analysis::DiagnosticKind) -> &'static str {
-    use binscout::analysis::DiagnosticKind as K;
+fn diag_kind_name(k: binscout::engine::analysis::DiagnosticKind) -> &'static str {
+    use binscout::engine::analysis::DiagnosticKind as K;
     match k {
         K::UnresolvedIndirectJump => "unresolved-indirect-jump",
         K::UnresolvedIndirectCall => "unresolved-indirect-call",

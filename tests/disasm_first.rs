@@ -554,7 +554,7 @@ fn dense_nop_blob_analyzes_with_exact_counts() {
     // decoder formatted ~15 instructions per step; the first-instruction
     // decoder formats exactly one.
     let blob = vec![0x90u8; 4096];
-    let a = binscout::analysis::analyze_raw(&blob, 0x1000, Arch::X86_64, Some(0x1000))
+    let a = binscout::engine::analysis::analyze_raw(&blob, 0x1000, Arch::X86_64, Some(0x1000))
         .expect("nop sled analyzes");
     let s = a.summary();
     assert_eq!(s.insns, 4096);

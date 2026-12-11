@@ -6,8 +6,8 @@
 //! never an ARM decode at the odd address. When the bytes fail to decode
 //! as Thumb, the walker reports the failure at the masked address.
 
-use binscout::analysis::{DiscoveryReason, analyze};
 use binscout::decode::disasm::Arch;
+use binscout::engine::analysis::{DiscoveryReason, analyze};
 use binscout::format::loader::{BinaryFormat, LoadedBinary, Segment};
 
 #[test]

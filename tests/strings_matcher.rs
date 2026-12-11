@@ -7,7 +7,7 @@
 
 mod common;
 
-use binscout::analysis::StringsFilter;
+use binscout::engine::analysis::StringsFilter;
 use binscout::protocol::MAX_ROWS;
 use binscout::scan::strings::{MAX_PATTERN_LEN, matches_pattern};
 

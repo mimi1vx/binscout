@@ -8,8 +8,8 @@
 
 mod common;
 
-use binscout::analysis::{DiscoveryReason, analyze};
 use binscout::decode::disasm::Arch;
+use binscout::engine::analysis::{DiscoveryReason, analyze};
 use binscout::error::Error;
 use binscout::format::loader::{
     BinaryFormat, ExportRef, ImportRef, LoadedBinary, MAX_SYMBOLS, Section, Segment, SymbolRef,

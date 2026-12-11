@@ -575,7 +575,7 @@ fn pages_materialize_page_sized_rows() {
     );
 
     // Silence the unused-import warning path: Page is part of the signature.
-    let _: Page<binscout::analysis::BlockSummary> =
+    let _: Page<binscout::engine::analysis::BlockSummary> =
         p.query().func_blocks_page(BASE, 0, 1).expect("typed page");
     common::cleanup(&dir);
 }

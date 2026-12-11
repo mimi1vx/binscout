@@ -33,9 +33,9 @@ use std::cmp::Reverse;
 
 use serde::{Deserialize, Serialize};
 
-use crate::analysis::{Analysis, Function};
 use crate::arch::Arch;
 use crate::decode::disasm::Insn;
+use crate::engine::analysis::{Analysis, Function};
 use crate::error::{Error, Result};
 
 /// Leading bytes examined per function (decoded instructions at and after

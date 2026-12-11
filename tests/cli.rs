@@ -982,7 +982,7 @@ fn diagnostics_envelope_filters_and_errors() {
     assert_eq!(v["diagnostics_omitted"], 0);
     assert_eq!(
         v["analysis_revision"],
-        binscout::analysis::ANALYSIS_REVISION
+        binscout::engine::analysis::ANALYSIS_REVISION
     );
 
     // Only `load` caches the snapshot.
@@ -2008,10 +2008,10 @@ fn loader_only_open_matches_full_open() {
         "cloned queries agree"
     );
 
-    let plain = binscout::analysis::StringsFilter::default();
-    let patterned = binscout::analysis::StringsFilter {
+    let plain = binscout::engine::analysis::StringsFilter::default();
+    let patterned = binscout::engine::analysis::StringsFilter {
         pattern: Some("loader".to_string()),
-        ..binscout::analysis::StringsFilter::default()
+        ..binscout::engine::analysis::StringsFilter::default()
     };
     for filter in [&plain, &patterned] {
         assert_eq!(
@@ -2098,7 +2098,7 @@ fn loader_opened_query_matches_cached_and_fresh() {
         "cold DB path must miss"
     );
 
-    let filter = binscout::analysis::StringsFilter::default();
+    let filter = binscout::engine::analysis::StringsFilter::default();
     assert_eq!(
         serde_json::to_value(
             cached

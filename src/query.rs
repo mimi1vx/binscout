@@ -10,13 +10,13 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::analysis::{
-    Analysis, BlockSummary, DiagnosticKind, DiagnosticRow, StringsFilter, Xref, XrefKind,
-    diagnostic_detail, import_index, import_slots,
-};
 use crate::db::Annotation;
 use crate::db::ProjectInfo;
 use crate::decode::disasm::{Disassembler, Insn, PartialDisasm, resolve_const_pair};
+use crate::engine::analysis::{
+    Analysis, BlockSummary, DiagnosticKind, DiagnosticRow, StringsFilter, Xref, XrefKind,
+    diagnostic_detail, import_index, import_slots,
+};
 use crate::error::{Error, Result};
 use crate::flirt::FlirtHint;
 use crate::format::loader::LoadedBinary;
@@ -35,7 +35,7 @@ use crate::{EnrichCtx, FunctionFilter, db, read_input_bytes, version};
 /// unlike [`crate::query::Query::func_detail`], this carries no instruction arrays, no
 /// block rows, and no unbounded call-target array, so it stays small for
 /// arbitrarily large functions. `reasons` is the sorted, deduplicated
-/// discovery vocabulary (see [`crate::analysis::DiscoveryReason`]).
+/// discovery vocabulary (see [`crate::engine::analysis::DiscoveryReason`]).
 ///
 /// JSON pairs `entry` with `entry_hex`; `entry_hex` is recomputed on
 /// serialize and ignored on deserialize.
@@ -58,7 +58,7 @@ pub struct FuncMeta {
     /// Defaults to empty so metadata written before provenance tracking
     /// still decodes.
     #[serde(default)]
-    pub reasons: Vec<crate::analysis::DiscoveryReason>,
+    pub reasons: Vec<crate::engine::analysis::DiscoveryReason>,
     /// Inferred-edge count (resolved single-slot indirect jumps, not the
     /// edge array: see [`crate::query::Query::cfg_of`] for the pairs).
     ///
@@ -66,7 +66,7 @@ pub struct FuncMeta {
     #[serde(default)]
     pub inferred_edges: usize,
     /// Whether this function never returns (see
-    /// [`crate::analysis::Function::noreturn`]).
+    /// [`crate::engine::analysis::Function::noreturn`]).
     ///
     /// Defaults to `false` so metadata written before noreturn tracking
     /// still decodes.
@@ -172,7 +172,7 @@ impl Serialize for SliceNode {
 
 /// One cross-reference with listing context resolved.
 ///
-/// The stored [`crate::analysis::Xref`] triple (`from`/`to`/`kind`)
+/// The stored [`crate::engine::analysis::Xref`] triple (`from`/`to`/`kind`)
 /// stays the query key; these additive fields spare agents the follow-up
 /// lookups: `from_func` is the entry of the function containing `from`
 /// (null when in no function), `from_func_name` its rename-resolved
@@ -692,7 +692,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
     /// [`Error::Invalid`] when the filter pattern is overlong or a `regex:`
     /// expression fails to compile.
     pub fn strings(&self, filter: &StringsFilter) -> Result<Vec<StringHit>> {
-        crate::analysis::filter_string_hits(self.source.strings(), filter)
+        crate::engine::analysis::filter_string_hits(self.source.strings(), filter)
     }
 
     /// Stamp `page` with the pinned-pagination token continuing it on
@@ -701,7 +701,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
         let offset = page.next_offset.unwrap_or(page.offset);
         page.page_token = Some(mint_page_token(
             self.source.content_hash(),
-            crate::analysis::ANALYSIS_REVISION,
+            crate::engine::analysis::ANALYSIS_REVISION,
             offset,
         ));
     }
@@ -721,7 +721,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
                 Some(token),
                 requested_start,
                 self.source.content_hash(),
-                crate::analysis::ANALYSIS_REVISION,
+                crate::engine::analysis::ANALYSIS_REVISION,
             )?,
             None => requested_start.unwrap_or(filter.start),
         };
@@ -761,8 +761,8 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
         page_token: Option<&str>,
     ) -> Result<Page<StringHit>> {
         let filter = self.pinned_filter(filter, requested_start, page_token)?;
-        let total = crate::analysis::count_string_hits(self.source.strings(), &filter)?;
-        let items = crate::analysis::filter_string_hits(self.source.strings(), &filter)?;
+        let total = crate::engine::analysis::count_string_hits(self.source.strings(), &filter)?;
+        let items = crate::engine::analysis::filter_string_hits(self.source.strings(), &filter)?;
         let mut page = page_envelope(total, filter.start, filter.limit, items);
         self.stamp_page_token(&mut page);
         Ok(page)
@@ -781,8 +781,8 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
         filter: &StringsFilter,
         decode: crate::scan::strings::DecodeSpec,
     ) -> Result<Vec<StringHit>> {
-        let hits = crate::analysis::decoded_string_hits(self.source.binary(), decode);
-        crate::analysis::filter_string_hits(&hits, filter)
+        let hits = crate::engine::analysis::decoded_string_hits(self.source.binary(), decode);
+        crate::engine::analysis::filter_string_hits(&hits, filter)
     }
 
     /// Decoded-view strings under the protocol-1 envelope.
@@ -815,9 +815,9 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
         page_token: Option<&str>,
     ) -> Result<Page<StringHit>> {
         let filter = self.pinned_filter(filter, requested_start, page_token)?;
-        let hits = crate::analysis::decoded_string_hits(self.source.binary(), decode);
-        let total = crate::analysis::count_string_hits(&hits, &filter)?;
-        let items = crate::analysis::filter_string_hits(&hits, &filter)?;
+        let hits = crate::engine::analysis::decoded_string_hits(self.source.binary(), decode);
+        let total = crate::engine::analysis::count_string_hits(&hits, &filter)?;
+        let items = crate::engine::analysis::filter_string_hits(&hits, &filter)?;
         let mut page = page_envelope(total, filter.start, filter.limit, items);
         self.stamp_page_token(&mut page);
         Ok(page)
@@ -862,7 +862,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
             diagnostics_omitted: self.source.diagnostics_omitted(),
             inferred_truncated: self.source.inferred_truncated(),
             inferred_omitted: self.source.inferred_omitted(),
-            analysis_revision: crate::analysis::ANALYSIS_REVISION,
+            analysis_revision: crate::engine::analysis::ANALYSIS_REVISION,
             debug_funcs: self.source.binary().debug_funcs.len(),
         }
     }
@@ -921,7 +921,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
             "diagnostics_omitted": self.source.diagnostics_omitted(),
             "inferred_truncated": self.source.inferred_truncated(),
             "inferred_omitted": self.source.inferred_omitted(),
-            "analysis_revision": crate::analysis::ANALYSIS_REVISION,
+            "analysis_revision": crate::engine::analysis::ANALYSIS_REVISION,
             "debug_funcs": self.source.binary().debug_funcs.len(),
         }))
     }
@@ -1279,7 +1279,7 @@ impl Query<'_, Snapshot> {
     /// (`None` when the whole range decodes); cap overruns are still
     /// errors. Rows carry the resolved import name when the instruction
     /// calls through an import slot or stub (see
-    /// [`crate::analysis::XrefKind::Import`]), plus the render-time
+    /// [`crate::engine::analysis::XrefKind::Import`]), plus the render-time
     /// `target_name`/`comment`/`string` listing annotations (see
     /// [`Insn`]). Serializes as
     /// `{"insns": [...], "error_at": null|{...}}`.
@@ -1537,7 +1537,7 @@ impl Query<'_, Snapshot> {
             page_token,
             offset,
             self.source.content_hash(),
-            crate::analysis::ANALYSIS_REVISION,
+            crate::engine::analysis::ANALYSIS_REVISION,
         )?;
         let mut page = self.functions_envelope_at(filter, offset, limit);
         self.stamp_page_token(&mut page);
@@ -1664,7 +1664,7 @@ impl Query<'_, Snapshot> {
     ///
     /// `addr` may be any address inside the function; it snaps to the
     /// containing entry exactly like [`Query::func_detail`]. Rows come
-    /// from [`Analysis::blocks_page`](crate::analysis::Analysis::blocks_page),
+    /// from [`Analysis::blocks_page`](crate::engine::analysis::Analysis::blocks_page),
     /// so only the selected page is materialized; `total` is the block
     /// count read without building rows.
     ///
@@ -1703,7 +1703,7 @@ impl Query<'_, Snapshot> {
     /// must be a block start belonging to that function: a foreign block
     /// (or any non-start address) is [`Error::NotFound`], never a silent
     /// cross-function read. Rows come from
-    /// [`Analysis::block_insns`](crate::analysis::Analysis::block_insns),
+    /// [`Analysis::block_insns`](crate::engine::analysis::Analysis::block_insns),
     /// so only the selected page is cloned; `total` is the instruction
     /// count read without cloning rows. Each row carries the render-time
     /// `target_name`/`comment`/`string` listing annotations (see
@@ -1978,7 +1978,7 @@ impl Query<'_, Snapshot> {
     /// containing entry exactly like [`Query::func_detail`]. `depth`
     /// bounds the walk to that many call edges (direct callees are depth
     /// 1, zero yields an empty page); values past
-    /// [`crate::analysis::MAX_CALL_DEPTH`] are [`Error::Invalid`]. Rows
+    /// [`crate::engine::analysis::MAX_CALL_DEPTH`] are [`Error::Invalid`]. Rows
     /// order by entry with the shortest distance in `depth`, and only
     /// the selected page resolves names, so per-page work scales with
     /// the page. Read-only: never writes the binary or the sidecar.
@@ -1998,10 +1998,10 @@ impl Query<'_, Snapshot> {
             .analysis()
             .containing_function(addr)
             .ok_or_else(|| Error::NotFound(format!("function {addr:#x}")))?;
-        if depth > crate::analysis::MAX_CALL_DEPTH {
+        if depth > crate::engine::analysis::MAX_CALL_DEPTH {
             return Err(Error::Invalid(format!(
                 "depth {depth} exceeds {}",
-                crate::analysis::MAX_CALL_DEPTH
+                crate::engine::analysis::MAX_CALL_DEPTH
             )));
         }
         let reached = self.source.analysis().callees_transitive(entry, depth);
@@ -2041,10 +2041,10 @@ impl Query<'_, Snapshot> {
             .analysis()
             .containing_function(addr)
             .ok_or_else(|| Error::NotFound(format!("function {addr:#x}")))?;
-        if depth > crate::analysis::MAX_CALL_DEPTH {
+        if depth > crate::engine::analysis::MAX_CALL_DEPTH {
             return Err(Error::Invalid(format!(
                 "depth {depth} exceeds {}",
-                crate::analysis::MAX_CALL_DEPTH
+                crate::engine::analysis::MAX_CALL_DEPTH
             )));
         }
         let reached = self.source.analysis().callers_transitive(entry, depth);
@@ -2065,10 +2065,10 @@ impl Query<'_, Snapshot> {
     ///
     /// Bounded reverse walk over xref edges of every kind plus
     /// intra-function CFG predecessors (see
-    /// [`Analysis::slice_to`](crate::analysis::Analysis::slice_to)):
+    /// [`Analysis::slice_to`](crate::engine::analysis::Analysis::slice_to)):
     /// `depth` bounds the walk to that many reverse hops (direct
     /// predecessors are depth 1, zero yields an empty page); values
-    /// past [`crate::analysis::MAX_SLICE_DEPTH`] are [`Error::Invalid`].
+    /// past [`crate::engine::analysis::MAX_SLICE_DEPTH`] are [`Error::Invalid`].
     /// Any mapped address is a valid root (data/string targets lie in no
     /// function); unmapped roots are [`Error::NotFound`]; rows order by
     /// address with the shortest distance in `depth`, and only the
@@ -2086,10 +2086,10 @@ impl Query<'_, Snapshot> {
         offset: usize,
         limit: usize,
     ) -> Result<Page<SliceNode>> {
-        if depth > crate::analysis::MAX_SLICE_DEPTH {
+        if depth > crate::engine::analysis::MAX_SLICE_DEPTH {
             return Err(Error::Invalid(format!(
                 "depth {depth} exceeds {}",
-                crate::analysis::MAX_SLICE_DEPTH
+                crate::engine::analysis::MAX_SLICE_DEPTH
             )));
         }
         if self.bytes_at(addr, 1).is_err() {
@@ -2294,7 +2294,7 @@ impl Query<'_, Snapshot> {
             page_token,
             offset,
             self.source.content_hash(),
-            crate::analysis::ANALYSIS_REVISION,
+            crate::engine::analysis::ANALYSIS_REVISION,
         )?;
         Ok(self.xref_rows_envelope(to, from, kind, offset, limit))
     }
@@ -2572,7 +2572,7 @@ impl Query<'_, Snapshot> {
     /// protocol-1 [`Page`] envelope.
     ///
     /// Filtering precedes paging (see
-    /// [`Analysis::diagnostics_matching`](crate::analysis::Analysis::diagnostics_matching)):
+    /// [`Analysis::diagnostics_matching`](crate::engine::analysis::Analysis::diagnostics_matching)):
     /// `total` is the filtered count and only the selected page is
     /// materialized into rows. `func` may be any address inside a
     /// function; it snaps to the containing entry exactly like

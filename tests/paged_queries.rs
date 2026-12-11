@@ -21,8 +21,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use binscout::analysis::{Analysis, StringsFilter, Xref, XrefKind};
 use binscout::decode::disasm::{Arch, Insn};
+use binscout::engine::analysis::{Analysis, StringsFilter, Xref, XrefKind};
 use binscout::protocol::MAX_ROWS;
 use binscout::scan::strings::{Encoding, MAX_PATTERN_LEN, StringHit};
 use serde_json::{Value, json};
@@ -93,14 +93,14 @@ fn test_insn(addr: u64) -> Insn {
     }
 }
 
-fn build_functions(n: usize) -> BTreeMap<u64, binscout::analysis::Function> {
+fn build_functions(n: usize) -> BTreeMap<u64, binscout::engine::analysis::Function> {
     let mut map = BTreeMap::new();
     for i in 0..n {
         let entry = 0x1000 + (i as u64) * 0x10;
         let mut blocks = BTreeMap::new();
         blocks.insert(
             entry,
-            binscout::analysis::BasicBlock {
+            binscout::engine::analysis::BasicBlock {
                 start: entry,
                 insns: vec![test_insn(entry)],
             },
@@ -112,7 +112,7 @@ fn build_functions(n: usize) -> BTreeMap<u64, binscout::analysis::Function> {
         };
         map.insert(
             entry,
-            binscout::analysis::Function::from_parts(
+            binscout::engine::analysis::Function::from_parts(
                 entry,
                 name,
                 blocks,
@@ -133,7 +133,7 @@ fn build_blocks_analysis(n_blocks: usize) -> Analysis {
         let start = entry + (i as u64) * 0x10;
         blocks.insert(
             start,
-            binscout::analysis::BasicBlock {
+            binscout::engine::analysis::BasicBlock {
                 start,
                 insns: vec![test_insn(start)],
             },
@@ -142,7 +142,7 @@ fn build_blocks_analysis(n_blocks: usize) -> Analysis {
     let mut functions = BTreeMap::new();
     functions.insert(
         entry,
-        binscout::analysis::Function::from_parts(
+        binscout::engine::analysis::Function::from_parts(
             entry,
             Some("many-blocks".to_string()),
             blocks,
@@ -158,7 +158,7 @@ fn build_blocks_analysis(n_blocks: usize) -> Analysis {
         &[],
         Vec::new(),
         Vec::new(),
-        binscout::analysis::Diagnostics::empty(),
+        binscout::engine::analysis::Diagnostics::empty(),
     )
 }
 
@@ -200,7 +200,7 @@ fn build_analysis(funcs: usize, xrefs: usize, strings: usize) -> Analysis {
         &[],
         build_xrefs(xrefs),
         build_strings(strings),
-        binscout::analysis::Diagnostics::empty(),
+        binscout::engine::analysis::Diagnostics::empty(),
     )
 }
 
@@ -232,7 +232,7 @@ fn functions_page_matches_collect_all_oracle() {
             let full: Vec<_> = a
                 .functions
                 .values()
-                .map(|f| binscout::analysis::FunctionSummary {
+                .map(|f| binscout::engine::analysis::FunctionSummary {
                     id: f.id(),
                     entry: f.entry,
                     name: f.name.clone(),
@@ -260,7 +260,7 @@ fn blocks_page_matches_oracle_and_none_semantics() {
             let full: Vec<_> = f
                 .blocks
                 .values()
-                .map(|b| binscout::analysis::BlockSummary {
+                .map(|b| binscout::engine::analysis::BlockSummary {
                     id: b.id(0x2000),
                     start: b.start,
                     end: b.end(),
@@ -314,7 +314,7 @@ fn empty_sets_page_empty() {
         &[],
         Vec::new(),
         Vec::new(),
-        binscout::analysis::Diagnostics::empty(),
+        binscout::engine::analysis::Diagnostics::empty(),
     );
     for &off in &[0, 1, usize::MAX] {
         for &lim in &[0, 1, MAX_ROWS + 1, usize::MAX] {

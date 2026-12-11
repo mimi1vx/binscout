@@ -8,8 +8,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::time::Instant;
 
-use binscout::analysis::{Analysis, BasicBlock, Diagnostics, Function, Xref, XrefKind};
 use binscout::decode::disasm::{Arch, Insn};
+use binscout::engine::analysis::{Analysis, BasicBlock, Diagnostics, Function, Xref, XrefKind};
 
 const KINDS: [XrefKind; 5] = [
     XrefKind::Code,
@@ -178,7 +178,7 @@ fn from_parts_sorts_unsorted_xrefs() {
 /// Old per-call predecessor map, rebuilt from the public rows exactly as
 /// the pre-index `slice_to` did.
 fn naive_slice(a: &Analysis, addr: u64, max_depth: usize) -> Vec<(u64, usize)> {
-    let cap = max_depth.min(binscout::analysis::MAX_SLICE_DEPTH);
+    let cap = max_depth.min(binscout::engine::analysis::MAX_SLICE_DEPTH);
     if cap == 0 {
         return Vec::new();
     }

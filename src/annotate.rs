@@ -9,8 +9,8 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 
-use crate::analysis::analyze_with_seeds;
 use crate::db::Annotation;
+use crate::engine::analysis::analyze_with_seeds;
 use crate::error::{Error, Result};
 use crate::snapshot::Snapshot;
 use crate::{active_user_seeds, db};
@@ -176,7 +176,7 @@ impl<'a> Annotate<'a> {
     pub fn define_func(
         &mut self,
         addr: u64,
-        mode: Option<crate::analysis::SeedMode>,
+        mode: Option<crate::engine::analysis::SeedMode>,
     ) -> Result<()> {
         self.check_seed_mode(mode)?;
         let mut seeds = self.0.func_seeds.clone();
@@ -465,7 +465,7 @@ impl<'a> Annotate<'a> {
         }
     }
     /// Reject a seed decode mode outside 32-bit ARM projects.
-    fn check_seed_mode(&self, mode: Option<crate::analysis::SeedMode>) -> Result<()> {
+    fn check_seed_mode(&self, mode: Option<crate::engine::analysis::SeedMode>) -> Result<()> {
         if mode.is_some()
             && !matches!(
                 self.0.binary().arch,

@@ -8,8 +8,8 @@
 
 mod common;
 
-use binscout::analysis::{DiagnosticKind, analyze, analyze_raw};
 use binscout::decode::disasm::Arch;
+use binscout::engine::analysis::{DiagnosticKind, analyze, analyze_raw};
 use binscout::format::loader::{BinaryFormat, ImportRef, LoadedBinary, Segment, load};
 use binscout::{FunctionFilter, Project};
 
@@ -77,7 +77,7 @@ fn jmp_slot(slot: u64, at: u64) -> Vec<u8> {
     v
 }
 
-fn cut_sites(a: &binscout::analysis::Analysis) -> Vec<u64> {
+fn cut_sites(a: &binscout::engine::analysis::Analysis) -> Vec<u64> {
     let mut v: Vec<u64> = a
         .diagnostics
         .records

@@ -8,11 +8,11 @@
 
 mod common;
 
-use binscout::analysis::{
+use binscout::decode::disasm::Arch;
+use binscout::engine::analysis::{
     Analysis, Diagnostic, DiagnosticKind, DiscoveryReason, MAX_DIAGNOSTICS, XrefKind, analyze,
     analyze_raw,
 };
-use binscout::decode::disasm::Arch;
 use binscout::error::Error;
 use binscout::format::loader::{BinaryFormat, ExportRef, LoadedBinary, RawOptions, Segment};
 use redb::ReadableTable;
@@ -407,7 +407,7 @@ fn diagnostic_cap_truncates_with_omitted_count_and_continues() {
 fn hard_instruction_budget_stays_an_error() {
     // One nop past the decoded-instruction cap: Error::Limit, never a
     // truncated partial analysis masquerading as clean.
-    let b = vec![0x90u8; binscout::analysis::MAX_TOTAL_INSNS + 1];
+    let b = vec![0x90u8; binscout::engine::analysis::MAX_TOTAL_INSNS + 1];
     let err = analyze_raw(&b, 0x1000, Arch::X86_64, Some(0x1000)).unwrap_err();
     assert!(
         matches!(err, Error::Limit(_)),
@@ -462,7 +462,7 @@ fn open_three_site(tag: &str) -> (binscout::Project, std::path::PathBuf) {
 }
 
 fn site_tuples(
-    page: &binscout::protocol::Page<binscout::analysis::DiagnosticRow>,
+    page: &binscout::protocol::Page<binscout::engine::analysis::DiagnosticRow>,
 ) -> Vec<(u64, DiagnosticKind)> {
     page.items.iter().map(|r| (r.addr, r.kind)).collect()
 }
@@ -635,7 +635,7 @@ fn project_info_carries_diagnostic_totals_and_revision() {
     assert_eq!(info.diagnostics_omitted, 0);
     assert_eq!(
         info.analysis_revision,
-        binscout::analysis::ANALYSIS_REVISION
+        binscout::engine::analysis::ANALYSIS_REVISION
     );
     let v = serde_json::to_value(&info).expect("info serializes");
     assert_eq!(v["diagnostics"], 3);
@@ -643,7 +643,7 @@ fn project_info_carries_diagnostic_totals_and_revision() {
     assert_eq!(v["diagnostics_omitted"], 0);
     assert_eq!(
         v["analysis_revision"],
-        binscout::analysis::ANALYSIS_REVISION
+        binscout::engine::analysis::ANALYSIS_REVISION
     );
     // `stats` reports the same four fields.
     let stats = p.query().stats_json().expect("stats");

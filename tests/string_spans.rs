@@ -1,4 +1,4 @@
-//! Differential tests for [`binscout::analysis::StringSpanIndex`]: the
+//! Differential tests for [`binscout::engine::analysis::StringSpanIndex`]: the
 //! prefix-maximum string-span lookup must preserve the old linear scan's
 //! first-overlap match, plus a comparison-count benchmark of many missed
 //! refs against many spans.
@@ -8,8 +8,8 @@ mod common;
 use std::collections::BTreeSet;
 use std::time::Instant;
 
-use binscout::analysis::{StringSpanIndex, XrefKind, analyze, analyze_raw};
 use binscout::decode::disasm::Arch;
+use binscout::engine::analysis::{StringSpanIndex, XrefKind, analyze, analyze_raw};
 use binscout::scan::strings::Encoding;
 
 use common::builders;
@@ -108,7 +108,7 @@ fn wrapped_and_empty_spans_never_match() {
     check(vec![(0, 0)], &[0, 1]);
 }
 
-fn spans_of(a: &binscout::analysis::Analysis) -> Vec<(u64, u64)> {
+fn spans_of(a: &binscout::engine::analysis::Analysis) -> Vec<(u64, u64)> {
     let mut spans: Vec<(u64, u64)> = a
         .strings
         .iter()
@@ -129,7 +129,7 @@ fn spans_of(a: &binscout::analysis::Analysis) -> Vec<(u64, u64)> {
 
 /// String xrefs recomputed with the linear oracle must equal the stored
 /// ones, and the full xref vector must stay in `(from, kind, to)` order.
-fn assert_xrefs_match_oracle(a: &binscout::analysis::Analysis) {
+fn assert_xrefs_match_oracle(a: &binscout::engine::analysis::Analysis) {
     let spans = spans_of(a);
     let index = StringSpanIndex::new(spans.clone());
     let mut expect: BTreeSet<(u64, XrefKind, u64)> = BTreeSet::new();

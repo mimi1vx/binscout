@@ -31,7 +31,7 @@
 //!    duplicates pair in entry order).
 //! 2. Equal `ir_hash` with differing bytes → `changed` (`ir-match`): same
 //!    lifted semantics, e.g. a bumped immediate or moved base.
-//! 3. Equal raw export/symbol names ([`Function::name`](crate::analysis::Function),
+//! 3. Equal raw export/symbol names ([`Function::name`](crate::engine::analysis::Function),
 //!    not renames, which are per-side annotations) with differing hashes →
 //!    `changed` (`name-match`).
 //! 4. Fuzzy: IR-op multiset Jaccard similarity at or above
@@ -67,10 +67,10 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
-use crate::analysis::{BasicBlock, Function};
 use crate::arch::Arch;
 use crate::decode::disasm::Insn;
 use crate::decode::ir::IrOp;
+use crate::engine::analysis::{BasicBlock, Function};
 use crate::error::{Error, Result};
 use crate::{protocol::addr_hex, query::Query};
 
@@ -1371,7 +1371,7 @@ fn changed_row(
 #[cfg(test)]
 mod tests {
     use super::{N_OPS, ir_similarity, xref_shape};
-    use crate::analysis::{Xref, XrefKind};
+    use crate::engine::analysis::{Xref, XrefKind};
 
     fn hist(pairs: &[(usize, usize)]) -> [usize; N_OPS] {
         let mut h = [0usize; N_OPS];

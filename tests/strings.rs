@@ -8,7 +8,7 @@ use std::process::Command;
 
 use serde_json::Value;
 
-use binscout::analysis::StringsFilter;
+use binscout::engine::analysis::StringsFilter;
 
 use common::{binscout_bin, builders, cleanup, open_test_project, temp_db, tmpdir, write_fixture};
 
@@ -396,7 +396,7 @@ fn cli_strings_defaults_to_the_page_envelope() {
 
 #[test]
 fn strings_request_defaults_match_filter_defaults() {
-    use binscout::analysis::StringsFilter;
+    use binscout::engine::analysis::StringsFilter;
     use binscout::protocol::StringsRequest;
 
     let filter = StringsFilter::from(StringsRequest::default());
@@ -411,7 +411,7 @@ fn strings_request_defaults_match_filter_defaults() {
 
 #[test]
 fn strings_request_offset_is_a_deprecated_alias_of_start() {
-    use binscout::analysis::StringsFilter;
+    use binscout::engine::analysis::StringsFilter;
     use binscout::protocol::StringsRequest;
 
     let via_offset = StringsFilter::from(StringsRequest {
@@ -438,7 +438,7 @@ fn strings_request_offset_is_a_deprecated_alias_of_start() {
 
 #[test]
 fn parse_seed_mode_accepts_arm_and_thumb_and_rejects_the_rest() {
-    use binscout::analysis::SeedMode;
+    use binscout::engine::analysis::SeedMode;
 
     assert_eq!(
         binscout::parse_seed_mode("arm").expect("arm"),

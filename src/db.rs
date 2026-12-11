@@ -19,13 +19,13 @@
 //! Block layouts store address ranges plus per-instruction sizes only;
 //! instructions are
 //! re-decoded from the binary on open (see
-//! [`Analysis::rebuild`](crate::analysis::rebuild)). Caching rendered
+//! [`Analysis::rebuild`](crate::engine::analysis::rebuild)). Caching rendered
 //! instructions made small binaries produce huge sidecars, so derived text
 //! is never persisted.
 //!
 //! [`save`] rewrites every table in one transaction; [`load`] rebuilds the
 //! skeleton [`Loaded`] snapshot and the caller re-decodes instructions via
-//! [`Analysis::rebuild`](crate::analysis::rebuild), returning stored
+//! [`Analysis::rebuild`](crate::engine::analysis::rebuild), returning stored
 //! annotations untouched. [`load_cached`] filters by content hash plus
 //! SHA-256 and size, loader
 //! mapping, and analysis revision in one read transaction: matching
@@ -47,8 +47,8 @@ use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 use serde::{Deserialize, Serialize};
 use xxhash_rust::xxh3::xxh3_64;
 
-use crate::analysis::{Analysis, FunctionLayout, Xref};
 use crate::arch::Arch;
+use crate::engine::analysis::{Analysis, FunctionLayout, Xref};
 use crate::error::{Error, Result};
 use crate::format::loader::BinaryFormat;
 use crate::scan::strings::StringHit;
@@ -77,10 +77,10 @@ use crate::scan::strings::StringHit;
 pub const SCHEMA_VERSION: u32 = 9;
 /// Revision of the analysis engine covered by cached snapshots.
 ///
-/// Re-exported from [`crate::analysis`] so cache identity has one source:
+/// Re-exported from [`crate::engine::analysis`] so cache identity has one source:
 /// a stored revision mismatch re-analyzes instead of replaying layouts.
-pub use crate::analysis::ANALYSIS_REVISION;
-/// Cap on cached function rows (mirrors analysis [`MAX_FUNCTIONS`](crate::analysis::MAX_FUNCTIONS)).
+pub use crate::engine::analysis::ANALYSIS_REVISION;
+/// Cap on cached function rows (mirrors analysis [`MAX_FUNCTIONS`](crate::engine::analysis::MAX_FUNCTIONS)).
 pub const MAX_SNAPSHOT_FUNCTIONS: usize = 100_000;
 /// Cap on cached block rows (blocks never exceed decoded instructions).
 pub const MAX_SNAPSHOT_BLOCKS: usize = 1_000_000;
@@ -98,9 +98,9 @@ pub const MAX_SNAPSHOT_STRINGS: usize = 3_000_000;
 pub const MAX_SNAPSHOT_ANNOTATIONS: usize = 10_000;
 /// Cap on stored user-seed rows (user-created; mirrors annotations).
 pub const MAX_SNAPSHOT_SEEDS: usize = 10_000;
-/// Cap on cached diagnostic rows (mirrors analysis [`MAX_DIAGNOSTICS`](crate::analysis::MAX_DIAGNOSTICS)).
+/// Cap on cached diagnostic rows (mirrors analysis [`MAX_DIAGNOSTICS`](crate::engine::analysis::MAX_DIAGNOSTICS)).
 pub const MAX_SNAPSHOT_DIAGNOSTICS: usize = 100_000;
-/// Cap on cached inferred-edge rows (mirrors analysis [`MAX_INFERRED_EDGES`](crate::analysis::MAX_INFERRED_EDGES)).
+/// Cap on cached inferred-edge rows (mirrors analysis [`MAX_INFERRED_EDGES`](crate::engine::analysis::MAX_INFERRED_EDGES)).
 pub const MAX_SNAPSHOT_INFERRED_EDGES: usize = 100_000;
 /// Cap on one annotation name/comment in bytes.
 ///
@@ -536,7 +536,7 @@ impl Annotation {
 pub struct FuncSeed {
     /// Decode-mode override (`None` = project arch).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mode: Option<crate::analysis::SeedMode>,
+    pub mode: Option<crate::engine::analysis::SeedMode>,
     /// Whether the address is excluded from seeding (kept as data).
     #[serde(default)]
     pub excluded: bool,
@@ -564,8 +564,8 @@ pub fn seeds_hash(seeds: &BTreeMap<u64, FuncSeed>) -> u64 {
         }
         let m = match seed.mode {
             None => 0,
-            Some(crate::analysis::SeedMode::Arm) => 1,
-            Some(crate::analysis::SeedMode::Thumb) => 2,
+            Some(crate::engine::analysis::SeedMode::Arm) => 1,
+            Some(crate::engine::analysis::SeedMode::Thumb) => 2,
         };
         h ^= m;
         h = h.wrapping_mul(PRIME);
@@ -629,7 +629,7 @@ pub struct ProjectInfo {
     pub strings: usize,
     /// Stored annotations.
     pub annotations: usize,
-    /// Retained diagnostic records (see [`crate::analysis::Diagnostics`]).
+    /// Retained diagnostic records (see [`crate::engine::analysis::Diagnostics`]).
     ///
     /// Evidence about where analysis is incomplete, not a completeness
     /// proof: zero retained diagnostics never means complete recovery.
@@ -642,14 +642,14 @@ pub struct ProjectInfo {
     #[serde(default)]
     pub diagnostics_omitted: usize,
     /// Whether indirect-jump resolution produced more inferred edges than
-    /// the project cap (see [`crate::analysis::Diagnostics`]).
+    /// the project cap (see [`crate::engine::analysis::Diagnostics`]).
     #[serde(default)]
     pub inferred_truncated: bool,
     /// Inferred edges omitted by the project cap (zero unless truncated).
     #[serde(default)]
     pub inferred_omitted: usize,
     /// Analysis revision the in-memory result was taken over (see
-    /// [`crate::analysis::ANALYSIS_REVISION`]).
+    /// [`crate::engine::analysis::ANALYSIS_REVISION`]).
     #[serde(default)]
     pub analysis_revision: u64,
     /// Debug-info function rows attached at open (DWARF subprograms and
@@ -713,7 +713,7 @@ impl Serialize for ProjectInfo {
 ///
 /// Instructions are not included; the caller rebuilds the [`Analysis`]
 /// from the layouts plus the binary via
-/// [`rebuild`](crate::analysis::rebuild).
+/// [`rebuild`](crate::engine::analysis::rebuild).
 #[derive(Debug)]
 pub struct Loaded {
     /// Snapshot metadata (row 0).
@@ -730,7 +730,7 @@ pub struct Loaded {
     /// Cached extracted strings.
     pub strings: Vec<StringHit>,
     /// Cached diagnostics sorted by `(addr, kind)`.
-    pub diagnostics: Vec<crate::analysis::Diagnostic>,
+    pub diagnostics: Vec<crate::engine::analysis::Diagnostic>,
     /// Annotations keyed by address.
     pub annotations: BTreeMap<u64, Annotation>,
     /// User-defined function seeds keyed by address (excluded rows kept).
@@ -748,17 +748,17 @@ impl Loaded {
     ///
     /// # Errors
     /// [`Error::Storage`] on corrupt layouts (see
-    /// [`rebuild`](crate::analysis::rebuild)), [`Error::Limit`] past
+    /// [`rebuild`](crate::engine::analysis::rebuild)), [`Error::Limit`] past
     /// analysis budgets.
     pub fn rebuild(self, bin: &crate::format::loader::LoadedBinary) -> Result<Analysis> {
-        crate::analysis::rebuild(
+        crate::engine::analysis::rebuild(
             self.arch,
             bin,
             &self.functions,
             &self.call_edges,
             self.xrefs,
             self.strings,
-            crate::analysis::Diagnostics {
+            crate::engine::analysis::Diagnostics {
                 records: self.diagnostics,
                 truncated: self.meta.diagnostics_truncated,
                 omitted: self.meta.diagnostics_omitted,
@@ -1078,7 +1078,7 @@ impl<'a> Reader<'a> {
     }
 }
 
-impl TryFrom<u8> for crate::analysis::XrefKind {
+impl TryFrom<u8> for crate::engine::analysis::XrefKind {
     type Error = Error;
 
     fn try_from(v: u8) -> Result<Self> {
@@ -1093,7 +1093,7 @@ impl TryFrom<u8> for crate::analysis::XrefKind {
     }
 }
 
-impl TryFrom<u8> for crate::analysis::DiscoveryReason {
+impl TryFrom<u8> for crate::engine::analysis::DiscoveryReason {
     type Error = Error;
 
     fn try_from(v: u8) -> Result<Self> {
@@ -1115,7 +1115,7 @@ impl TryFrom<u8> for crate::analysis::DiscoveryReason {
     }
 }
 
-impl TryFrom<u8> for crate::analysis::DiagnosticKind {
+impl TryFrom<u8> for crate::engine::analysis::DiagnosticKind {
     type Error = Error;
 
     fn try_from(v: u8) -> Result<Self> {
@@ -1155,7 +1155,7 @@ impl TryFrom<u8> for crate::scan::strings::Encoding {
 /// (starts ascend, so deltas never go negative and small gaps take one or
 /// two bytes). Lengths are `u32`: blocks never exceed the 256 MiB loader
 /// cap.
-fn encode_function(f: &crate::analysis::FunctionLayout) -> Vec<u8> {
+fn encode_function(f: &crate::engine::analysis::FunctionLayout) -> Vec<u8> {
     let mut w = Writer::new();
     w.opt_str(f.name.as_deref());
     w.u64_vec(&f.calls);
@@ -1165,7 +1165,7 @@ fn encode_function(f: &crate::analysis::FunctionLayout) -> Vec<u8> {
         w.u8(r as u8);
     }
     w.opt_str(f.arch.as_deref());
-    let mut blocks: Vec<&crate::analysis::BlockLayout> = f.blocks.iter().collect();
+    let mut blocks: Vec<&crate::engine::analysis::BlockLayout> = f.blocks.iter().collect();
     blocks.sort_by_key(|b| b.start);
     // Infallible: block counts stay far below `u32::MAX` (snapshot row caps
     // bound every vector encoded here).
@@ -1210,14 +1210,17 @@ fn encode_function(f: &crate::analysis::FunctionLayout) -> Vec<u8> {
 }
 
 /// Decode one function row; `entry` rides in the table key.
-fn decode_function(entry: u64, raw: &[u8]) -> Result<(crate::analysis::FunctionLayout, usize)> {
+fn decode_function(
+    entry: u64,
+    raw: &[u8],
+) -> Result<(crate::engine::analysis::FunctionLayout, usize)> {
     let mut r = Reader::new(raw);
     let name = r.opt_string()?;
     let calls = r.u64_vec()?;
     let n_reasons = r.count(1)?;
     let mut reasons = Vec::with_capacity(n_reasons);
     for _ in 0..n_reasons {
-        reasons.push(crate::analysis::DiscoveryReason::try_from(r.u8()?)?);
+        reasons.push(crate::engine::analysis::DiscoveryReason::try_from(r.u8()?)?);
     }
     let arch = r.opt_string()?;
     let n_blocks = r.count(8)?;
@@ -1263,9 +1266,9 @@ fn decode_function(entry: u64, raw: &[u8]) -> Result<(crate::analysis::FunctionL
         let insns = sizes
             .into_iter()
             .zip(addrs)
-            .map(|(size, addr)| crate::analysis::InsnLayout { addr, size })
+            .map(|(size, addr)| crate::engine::analysis::InsnLayout { addr, size })
             .collect();
-        blocks.push(crate::analysis::BlockLayout {
+        blocks.push(crate::engine::analysis::BlockLayout {
             start,
             end,
             insns,
@@ -1273,7 +1276,7 @@ fn decode_function(entry: u64, raw: &[u8]) -> Result<(crate::analysis::FunctionL
             inferred_succs,
         });
     }
-    let layout = crate::analysis::FunctionLayout {
+    let layout = crate::engine::analysis::FunctionLayout {
         entry,
         name,
         calls,
@@ -1776,7 +1779,7 @@ pub fn save(
         t.insert(0u64, json(meta)?)
             .map_err(|e| Error::Storage(format!("write binaries: {e}")))?;
     }
-    let layouts = crate::analysis::layout(analysis);
+    let layouts = crate::engine::analysis::layout(analysis);
     {
         let mut t = wtxn
             .open_table(FUNCTIONS)
@@ -1926,13 +1929,13 @@ pub fn load_meta_and_annotations(db: &Database) -> Result<Option<MetaState>> {
 ///
 /// Instructions are not part of the snapshot; the caller re-decodes them
 /// from the binary via
-/// [`rebuild`](crate::analysis::rebuild).
+/// [`rebuild`](crate::engine::analysis::rebuild).
 struct SnapshotParts {
     functions: Vec<FunctionLayout>,
     call_edges: Vec<(u64, u64)>,
     xrefs: Vec<Xref>,
     strings: Vec<StringHit>,
-    diagnostics: Vec<crate::analysis::Diagnostic>,
+    diagnostics: Vec<crate::engine::analysis::Diagnostic>,
 }
 
 /// Decode the derived `functions`/`xrefs`/`strings` tables into
@@ -1943,7 +1946,7 @@ struct SnapshotParts {
 /// call this at all (see the stale-cache policy on [`load_cached`]). Row
 /// counts are capped so a forged sidecar fails fast with [`Error::Limit`].
 fn read_snapshot_parts(rtxn: &redb::ReadTransaction) -> Result<SnapshotParts> {
-    let mut records: Vec<crate::analysis::FunctionLayout> = Vec::new();
+    let mut records: Vec<crate::engine::analysis::FunctionLayout> = Vec::new();
     let mut block_count: usize = 0;
     let mut inferred_count: usize = 0;
     {
@@ -2011,7 +2014,7 @@ fn read_snapshot_parts(rtxn: &redb::ReadTransaction) -> Result<SnapshotParts> {
                     return Err(Error::Limit("snapshot xrefs exceed cap".to_string()));
                 }
                 let from = r.u64()?;
-                let kind = crate::analysis::XrefKind::try_from(r.u8()?)?;
+                let kind = crate::engine::analysis::XrefKind::try_from(r.u8()?)?;
                 let to = r.u64()?;
                 xrefs.push(Xref { from, to, kind });
             }
@@ -2057,11 +2060,13 @@ fn read_snapshot_parts(rtxn: &redb::ReadTransaction) -> Result<SnapshotParts> {
 ///
 /// A missing table or an undecodable row is corruption and errors. Row
 /// counts are capped so a forged sidecar fails fast with [`Error::Limit`].
-fn read_diagnostics(rtxn: &redb::ReadTransaction) -> Result<Vec<crate::analysis::Diagnostic>> {
+fn read_diagnostics(
+    rtxn: &redb::ReadTransaction,
+) -> Result<Vec<crate::engine::analysis::Diagnostic>> {
     let t = rtxn
         .open_table(DIAGNOSTICS)
         .map_err(|e| Error::Storage(format!("open diagnostics: {e}")))?;
-    let mut diagnostics: Vec<crate::analysis::Diagnostic> = Vec::new();
+    let mut diagnostics: Vec<crate::engine::analysis::Diagnostic> = Vec::new();
     for row in t
         .iter()
         .map_err(|e| Error::Storage(format!("read diagnostics: {e}")))?
@@ -2071,9 +2076,9 @@ fn read_diagnostics(rtxn: &redb::ReadTransaction) -> Result<Vec<crate::analysis:
         if diagnostics.len() >= MAX_SNAPSHOT_DIAGNOSTICS {
             return Err(Error::Limit("snapshot diagnostics exceed cap".to_string()));
         }
-        diagnostics.push(crate::analysis::Diagnostic {
+        diagnostics.push(crate::engine::analysis::Diagnostic {
             addr,
-            kind: crate::analysis::DiagnosticKind::try_from(kind)?,
+            kind: crate::engine::analysis::DiagnosticKind::try_from(kind)?,
         });
     }
     diagnostics.sort_unstable();
@@ -2203,7 +2208,7 @@ fn read_annotations_or_empty(rtxn: &redb::ReadTransaction) -> Result<BTreeMap<u6
 pub enum Snapshot {
     /// Stored hash, mapping, and revisions match on the current schema:
     /// cached layouts plus annotations and seeds. The caller re-decodes
-    /// instructions from the binary via [`rebuild`](crate::analysis::rebuild).
+    /// instructions from the binary via [`rebuild`](crate::engine::analysis::rebuild).
     Hit(Box<Loaded>),
     /// Stored hash, mapping, analysis revision, or schema version differs:
     /// metadata plus annotations and seeds only; the derived
@@ -2367,7 +2372,7 @@ pub fn load_cached(
 /// Returns `Ok(None)` when the DB has no snapshot yet (fresh file or no
 /// `meta` table). Rebuilds function layouts, CFGs, and the callgraph from
 /// stored edges; the caller re-decodes instructions via
-/// [`rebuild`](crate::analysis::rebuild). Prefer [`load_cached`] on open
+/// [`rebuild`](crate::engine::analysis::rebuild). Prefer [`load_cached`] on open
 /// paths: it skips decoding derived rows the caller would discard after a
 /// content-hash mismatch.
 ///
@@ -2466,8 +2471,8 @@ mod tests {
         );
     }
 
-    fn sample_layout() -> crate::analysis::FunctionLayout {
-        use crate::analysis::{BlockLayout, DiscoveryReason, FunctionLayout, InsnLayout};
+    fn sample_layout() -> crate::engine::analysis::FunctionLayout {
+        use crate::engine::analysis::{BlockLayout, DiscoveryReason, FunctionLayout, InsnLayout};
         FunctionLayout {
             entry: 0x1000,
             name: Some("f".to_string()),
@@ -2505,7 +2510,7 @@ mod tests {
         }
     }
 
-    fn decode_body(entry: u64, raw: &[u8]) -> Result<crate::analysis::FunctionLayout> {
+    fn decode_body(entry: u64, raw: &[u8]) -> Result<crate::engine::analysis::FunctionLayout> {
         let (layout, _) = decode_function(entry, raw)?;
         Ok(layout)
     }
@@ -2515,7 +2520,7 @@ mod tests {
         let layout = sample_layout();
         let back = decode_body(layout.entry, &encode_function(&layout)).expect("round trip");
         assert_eq!(back, layout);
-        let minimal = crate::analysis::FunctionLayout {
+        let minimal = crate::engine::analysis::FunctionLayout {
             entry: 0x2000,
             name: None,
             calls: vec![],
@@ -2562,9 +2567,9 @@ mod tests {
         }
         for v in [255u8, 12] {
             for err in [
-                crate::analysis::XrefKind::try_from(v).unwrap_err(),
-                crate::analysis::DiagnosticKind::try_from(v).unwrap_err(),
-                crate::analysis::DiscoveryReason::try_from(v).unwrap_err(),
+                crate::engine::analysis::XrefKind::try_from(v).unwrap_err(),
+                crate::engine::analysis::DiagnosticKind::try_from(v).unwrap_err(),
+                crate::engine::analysis::DiscoveryReason::try_from(v).unwrap_err(),
                 crate::scan::strings::Encoding::try_from(v).unwrap_err(),
             ] {
                 assert!(

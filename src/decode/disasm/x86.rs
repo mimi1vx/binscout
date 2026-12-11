@@ -296,7 +296,7 @@ fn x86_insn(
 
 /// Prefix decode over x86 bytes: each position decodes independently via
 /// iced-x86, so trailing garbage cannot change the first decode (the same
-/// prefix property [`crate::analysis`] relies on for single-instruction
+/// prefix property [`crate::engine::analysis`] relies on for single-instruction
 /// `decode_one`). The first invalid opcode ends the prefix with `error_at`.
 pub(super) fn disasm_x86_partial(
     bytes: &[u8],

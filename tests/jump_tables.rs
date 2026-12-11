@@ -16,12 +16,12 @@
 
 mod common;
 
-use binscout::analysis::{
+use binscout::decode::disasm::Arch;
+use binscout::engine::analysis::{
     Analysis, DiagnosticKind, DiscoveryReason, MAX_INFERRED_EDGES, MAX_INFERRED_PER_SITE,
     MAX_TABLE_ENTRIES_PER_SITE, MAX_TABLE_GUARD_BACKTRACK, MIN_TABLE_ENTRIES_PER_SITE, XrefKind,
     analyze, analyze_raw,
 };
-use binscout::decode::disasm::Arch;
 use binscout::format::loader::{BinaryFormat, LoadedBinary, RawOptions, Segment};
 
 fn x32(bytes: &[u8], base: u64, entry: Option<u64>) -> Analysis {
@@ -913,7 +913,7 @@ fn inferred_xref_wire_name_and_kind_filter() {
     assert_eq!(v["from"], 0x400000);
     assert_eq!(v["to"], 0x400012);
     // Old CamelCase rows still decode (forward-compatible reads).
-    let back: binscout::analysis::Xref =
+    let back: binscout::engine::analysis::Xref =
         serde_json::from_value(serde_json::json!({"from": 1u64, "to": 2u64, "kind": "Code"}))
             .expect("direct kind must decode");
     assert_eq!(back.kind, XrefKind::Code);
@@ -983,7 +983,7 @@ fn fresh_save_and_reopen_agree_on_inferred_edges() {
     assert_eq!(info.inferred_omitted, 0);
     assert_eq!(
         info.analysis_revision,
-        binscout::analysis::ANALYSIS_REVISION
+        binscout::engine::analysis::ANALYSIS_REVISION
     );
     common::cleanup(&dir);
 }

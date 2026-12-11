@@ -26,8 +26,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use binscout::Project;
-use binscout::analysis::StringsFilter;
 use binscout::decode::disasm::Arch;
+use binscout::engine::analysis::StringsFilter;
 use binscout::format::loader::RawOptions;
 
 /// Warm-up reps (discarded); measured reps per scenario (≥5 per the plan).

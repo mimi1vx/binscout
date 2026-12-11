@@ -6,14 +6,14 @@
 //! mnemonic carries a condition suffix). Otherwise the walker falls through
 //! into literal pools and jump tables, decoding data as code.
 
-use binscout::analysis::{DiagnosticKind, analyze_raw};
 use binscout::decode::disasm::Arch;
+use binscout::engine::analysis::{DiagnosticKind, analyze_raw};
 
-fn arm32(bytes: &[u8], base: u64) -> binscout::analysis::Analysis {
+fn arm32(bytes: &[u8], base: u64) -> binscout::engine::analysis::Analysis {
     analyze_raw(bytes, base, Arch::Arm32, Some(base)).expect("synthetic arm32 must analyze")
 }
 
-fn dump(a: &binscout::analysis::Analysis) {
+fn dump(a: &binscout::engine::analysis::Analysis) {
     for (entry, f) in &a.functions {
         eprintln!("func {entry:#x}:");
         for (start, b) in &f.blocks {

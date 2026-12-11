@@ -9,7 +9,7 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 use binscout::Project;
-use binscout::analysis::{StringsFilter, XrefKind};
+use binscout::engine::analysis::{StringsFilter, XrefKind};
 use binscout::query::{StringRow, XrefRow};
 
 use common::{binscout_bin, builders, cleanup, temp_db, tmpdir, write_bin, write_fixture};

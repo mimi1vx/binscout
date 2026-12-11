@@ -9,8 +9,8 @@ use std::process::Command;
 
 use serde_json::Value;
 
-use binscout::analysis::{DiscoveryReason, SeedMode};
 use binscout::decode::disasm::Arch;
+use binscout::engine::analysis::{DiscoveryReason, SeedMode};
 use binscout::format::loader::RawOptions;
 use common::{binscout_bin, cleanup, temp_db, tmpdir, write_bin};
 

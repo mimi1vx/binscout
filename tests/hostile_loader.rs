@@ -26,7 +26,7 @@ use std::collections::BTreeSet;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use binscout::analysis::analyze;
+use binscout::engine::analysis::analyze;
 use binscout::error::Error;
 use binscout::format::loader::{
     MAX_EXPORTS, MAX_IMPORTS, MAX_MAPPED_BYTES, MAX_SECTIONS, MAX_SEGMENTS, is_recognized, load,

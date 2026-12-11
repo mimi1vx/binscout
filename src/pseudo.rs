@@ -14,10 +14,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::analysis::Function;
 use crate::arch::Arch;
 use crate::decode::disasm::{Insn, resolve_const_pair};
 use crate::decode::ir::{IrInsn, IrOp};
+use crate::engine::analysis::Function;
 
 /// Approximate per-function pseudo-C warning.
 ///

@@ -4,8 +4,8 @@
 //! predicated (conditional return), so the tail stays reachable. A stateless
 //! decode sees an unconditional `bx lr` and truncates the function.
 
-use binscout::analysis::{DiagnosticKind, analyze_raw};
 use binscout::decode::disasm::Arch;
+use binscout::engine::analysis::{DiagnosticKind, analyze_raw};
 
 #[test]
 fn it_block_keeps_both_returns_reachable() {

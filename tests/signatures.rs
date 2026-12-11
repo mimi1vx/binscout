@@ -261,7 +261,7 @@ fn generate_skips_unnamed_and_all_masked() {
     // No renames: raw blobs carry no symbols, so nothing is named.
     assert!(p.query().generate_signatures().signatures.is_empty());
     // Direct unit check: a single masked instruction yields no signature.
-    let a = binscout::analysis::analyze_raw(
+    let a = binscout::engine::analysis::analyze_raw(
         &[0xE8, 0x00, 0x00, 0x00, 0x00],
         BASE,
         Arch::X86_64,

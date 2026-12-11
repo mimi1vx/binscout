@@ -550,7 +550,7 @@ fn bytes_at_rejects_wrapping_ranges() {
 
 #[test]
 fn enum_wire_codes_are_pinned_and_round_trip() {
-    use binscout::analysis::{DiagnosticKind, DiscoveryReason, XrefKind};
+    use binscout::engine::analysis::{DiagnosticKind, DiscoveryReason, XrefKind};
     use binscout::scan::strings::Encoding;
 
     fn xref_code(v: XrefKind) -> u8 {

@@ -27,9 +27,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::analysis::Analysis;
 use crate::arch::Arch;
 use crate::decode::ir::{IrOp, lift};
+use crate::engine::analysis::Analysis;
 
 /// One reassembled stack string.
 ///

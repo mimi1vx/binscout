@@ -9,9 +9,9 @@ mod common;
 use std::process::Command;
 
 use binscout::Project;
-use binscout::analysis::{DiagnosticKind, XrefKind, analyze_raw};
 use binscout::decode::disasm::{Arch, disasm_range};
 use binscout::decode::ir::{IrOp, lift};
+use binscout::engine::analysis::{DiagnosticKind, XrefKind, analyze_raw};
 use binscout::format::loader::RawOptions;
 
 use common::{binscout_bin, cleanup, temp_db, tmpdir, write_bin};
@@ -20,7 +20,7 @@ fn x86(bytes: &[u8], va: u64) -> Vec<binscout::decode::disasm::Insn> {
     disasm_range(Arch::X86_64, bytes, va, 100).expect("valid x86_64 must decode")
 }
 
-fn x64(bytes: &[u8], base: u64, entry: Option<u64>) -> binscout::analysis::Analysis {
+fn x64(bytes: &[u8], base: u64, entry: Option<u64>) -> binscout::engine::analysis::Analysis {
     analyze_raw(bytes, base, Arch::X86_64, entry).expect("synthetic blob must analyze")
 }
 
