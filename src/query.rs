@@ -22,7 +22,7 @@ use crate::error::{Error, Result};
 use crate::flirt::FlirtHint;
 use crate::loader::LoadedBinary;
 use crate::loader::strings::{Encoding, StringHit};
-use crate::protocol::{MAX_ROWS, Page, mint_page_token, page_envelope, resolve_page_offset};
+use crate::protocol::{Page, clip_limit, mint_page_token, page_envelope, resolve_page_offset};
 use crate::search::{ByteMatch, BytePattern};
 use crate::snapshot::{Snapshot, Source};
 use crate::{EnrichCtx, FunctionFilter, WIRE_PROTOCOL, db, read_input_bytes, version};
@@ -1070,7 +1070,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
             section,
             range,
             offset,
-            limit.min(MAX_ROWS),
+            clip_limit(limit),
         )?;
         Ok(page_envelope(total, offset, limit, items))
     }
@@ -1448,7 +1448,7 @@ impl Query<'_, Snapshot> {
         self.matching_function_entries(filter)
             .into_iter()
             .skip(offset)
-            .take(limit.min(MAX_ROWS))
+            .take(clip_limit(limit))
             .map(|entry| {
                 let (entry_json, entry_hex) = addr_pair(entry);
                 let f = &self.source.analysis().functions[&entry];
@@ -1528,7 +1528,7 @@ impl Query<'_, Snapshot> {
         let items = matched
             .into_iter()
             .skip(offset)
-            .take(limit.min(MAX_ROWS))
+            .take(clip_limit(limit))
             .map(|entry| {
                 let (entry_json, entry_hex) = addr_pair(entry);
                 let f = &self.source.analysis().functions[&entry];
@@ -1982,7 +1982,7 @@ impl Query<'_, Snapshot> {
         let items: Vec<CallNode> = reached
             .into_iter()
             .skip(offset)
-            .take(limit.min(MAX_ROWS))
+            .take(clip_limit(limit))
             .map(|(target, d)| CallNode {
                 entry: target,
                 depth: d,
@@ -2025,7 +2025,7 @@ impl Query<'_, Snapshot> {
         let items: Vec<CallNode> = reached
             .into_iter()
             .skip(offset)
-            .take(limit.min(MAX_ROWS))
+            .take(clip_limit(limit))
             .map(|(target, d)| CallNode {
                 entry: target,
                 depth: d,
@@ -2075,7 +2075,7 @@ impl Query<'_, Snapshot> {
         let items: Vec<SliceNode> = reached
             .into_iter()
             .skip(offset)
-            .take(limit.min(MAX_ROWS))
+            .take(clip_limit(limit))
             .map(|(addr, d)| {
                 let func = self.source.analysis().containing_function(addr);
                 SliceNode {
@@ -2173,7 +2173,7 @@ impl Query<'_, Snapshot> {
     ) -> (usize, Vec<Xref>) {
         self.source
             .analysis()
-            .xrefs_matching_page(to, from, kind, offset, limit.min(MAX_ROWS))
+            .xrefs_matching_page(to, from, kind, offset, clip_limit(limit))
     }
     /// Xrefs filtered by endpoint/kind, paged.
     #[must_use]
@@ -2216,7 +2216,7 @@ impl Query<'_, Snapshot> {
         let (total, rows) =
             self.source
                 .analysis()
-                .xrefs_matching_page(to, from, kind, offset, limit.min(MAX_ROWS));
+                .xrefs_matching_page(to, from, kind, offset, clip_limit(limit));
         let ctx = self.enrich_ctx();
         let items = rows
             .into_iter()
@@ -2395,7 +2395,7 @@ impl Query<'_, Snapshot> {
         let items: Vec<crate::stackstrings::StackString> = all
             .into_iter()
             .skip(offset)
-            .take(limit.min(MAX_ROWS))
+            .take(clip_limit(limit))
             .collect();
         page_envelope(total, offset, limit, items)
     }
@@ -2428,7 +2428,7 @@ impl Query<'_, Snapshot> {
         let items = matched
             .into_iter()
             .skip(offset)
-            .take(limit.min(MAX_ROWS))
+            .take(clip_limit(limit))
             .map(|(name, m)| crate::crypto::CryptoHit {
                 addr: m.addr,
                 name,
@@ -2493,7 +2493,7 @@ impl Query<'_, Snapshot> {
                 })
             })
             .skip(offset)
-            .take(limit.min(MAX_ROWS))
+            .take(clip_limit(limit))
             .map(|m| {
                 let func = self.source.analysis().containing_function(m.addr);
                 crate::yara::YaraHit {
@@ -2543,7 +2543,7 @@ impl Query<'_, Snapshot> {
         let items = matched
             .into_iter()
             .skip(offset)
-            .take(limit.min(MAX_ROWS))
+            .take(clip_limit(limit))
             .map(|d| DiagnosticRow {
                 kind: d.kind,
                 addr: d.addr,
@@ -2625,7 +2625,7 @@ impl Query<'_, Snapshot> {
         let items = matched
             .into_iter()
             .skip(offset)
-            .take(limit.min(MAX_ROWS))
+            .take(clip_limit(limit))
             .collect();
         Ok(page_envelope(total, offset, limit, items))
     }
@@ -2700,7 +2700,7 @@ impl Query<'_, Snapshot> {
         let items: Vec<crate::gopclntab::GoFunc> = all
             .into_iter()
             .skip(offset)
-            .take(limit.min(MAX_ROWS))
+            .take(clip_limit(limit))
             .collect();
         Ok(page_envelope(total, offset, limit, items))
     }

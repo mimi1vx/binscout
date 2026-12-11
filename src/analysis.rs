@@ -37,7 +37,7 @@ use crate::disasm::{
 use crate::error::{Error, Result};
 use crate::loader::strings::{self, Encoding, StringHit};
 use crate::loader::{ArmHints, BinaryFormat, LoadedBinary, RawOptions, Section, Segment, load_raw};
-use crate::protocol::MAX_ROWS;
+use crate::protocol::clip_limit;
 
 /// Cap on decoded instructions per [`analyze`] call.
 pub const MAX_TOTAL_INSNS: usize = 1_000_000;
@@ -1648,10 +1648,6 @@ impl Serialize for BlockSummary {
     }
 }
 
-fn truncate_limit(limit: usize) -> usize {
-    limit.min(MAX_ROWS)
-}
-
 /// Filters for [`Analysis::strings_page_filtered`]: every present field must
 /// match. Paging (`start`/`limit`) applies after filtering.
 #[derive(Debug, Clone)]
@@ -1707,7 +1703,7 @@ fn page_slice<T: Clone>(items: &[T], offset: usize, limit: usize) -> Vec<T> {
     items
         .iter()
         .skip(offset)
-        .take(truncate_limit(limit))
+        .take(clip_limit(limit))
         .cloned()
         .collect()
 }
@@ -1750,7 +1746,7 @@ impl Analysis {
         self.functions
             .values()
             .skip(offset)
-            .take(truncate_limit(limit))
+            .take(clip_limit(limit))
             .map(|f| FunctionSummary {
                 id: f.id(),
                 entry: f.entry,
@@ -1776,7 +1772,7 @@ impl Analysis {
             f.blocks
                 .values()
                 .skip(offset)
-                .take(truncate_limit(limit))
+                .take(clip_limit(limit))
                 .map(|b| BlockSummary {
                     id: b.id(func_entry),
                     start: b.start,
@@ -1804,7 +1800,7 @@ impl Analysis {
     /// Xrefs of one kind (or all when `kind` is `None`), paged.
     #[must_use]
     pub fn xrefs_page(&self, kind: Option<XrefKind>, offset: usize, limit: usize) -> Vec<Xref> {
-        let cap = truncate_limit(limit);
+        let cap = clip_limit(limit);
         match kind {
             Some(k) => self
                 .xrefs
@@ -1896,7 +1892,7 @@ impl Analysis {
         offset: usize,
         limit: usize,
     ) -> (usize, Vec<Xref>) {
-        let cap = truncate_limit(limit);
+        let cap = clip_limit(limit);
         if let Some(f) = from {
             let (lo, hi) = self.span_from(f);
             return count_and_page(
@@ -2113,7 +2109,7 @@ pub(crate) fn filter_string_hits(
     // a malformed/overlong pattern errors only when a row survives the
     // earlier filters, and costs zero compilations otherwise.
     let mut matcher: Option<strings::PatternMatcher<'_>> = None;
-    let cap = truncate_limit(filter.limit);
+    let cap = clip_limit(filter.limit);
     let start = filter.start;
     let mut out: Vec<StringHit> = Vec::new();
     let mut matched: usize = 0;
