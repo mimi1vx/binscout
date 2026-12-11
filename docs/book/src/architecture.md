@@ -61,12 +61,14 @@ depend on.
   `prologue`, `user`, `pdata`, `tls-callback`, `init-array`,
   `function-starts`, `pointer`, `debug`), retains bounded diagnostics (unresolved indirect
   sites, decode failures; 100,000-record cap with truncation counts),
-  and resolves single-slot absolute indirect jumps and guarded
-  scaled-index tables in raw mappings to
+  and resolves single-slot absolute indirect jumps (raw x86
+  mappings only) and guard-bounded switch tables (absolute x86
+  scaled-index, GCC/Clang PIE and MSVC relative, Thumb `tbb`/`tbh`,
+  and AArch64 `adrp` relative shapes) to
   provenance-marked `inferred-code` edges and xrefs (one edge per
-  single-slot site, 2–8 slots per table site, 100,000 per project;
-  unprovable sites stay unresolved and
-  edgeless). On 32-bit ARM, seeds carry their decode mode (Thumb-bit
+  single-slot site, the guard bound per table site up to 1024
+  entries, 100,000 per project; unprovable sites stay unresolved
+  and edgeless). On 32-bit ARM, seeds carry their decode mode (Thumb-bit
   addresses, `$a`/`$t` mapping symbols, Thumb-function marks), direct
   `blx` targets and resolved `bx`-register constants switch state,
   and switch targets start their own function so no function spans

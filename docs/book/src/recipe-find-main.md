@@ -95,9 +95,9 @@ $ binscout annotate fw.exe 0x401000 --rename main --comment "entry via callees o
 ```
 
 `cfg` is the explicit full-graph export (block nodes plus
-`(from, to)` edges; `inferred_edges` holds raw-only same-function
-single-slot resolutions). `blocks` pages the same function safely
-when the graph is large. `annotate` without flags reads; `--rename`
+`(from, to)` edges; `inferred_edges` holds same-function
+single-slot and switch-table resolutions). `blocks` pages the same
+function safely when the graph is large. `annotate` without flags reads; `--rename`
 writes only on known function entries (empty string clears),
 `--comment` accepts any address.
 

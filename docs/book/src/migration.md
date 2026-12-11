@@ -5,9 +5,9 @@ inspection views, and ships explicit raw mapping, fat Mach-O slice
 selection, Mach-O stub-to-import mapping, ARM64 `adrp`-pair resolution,
 diagnostics,
 IR coverage, byte search, a hexdump view with typed values (`bytes`),
-annotation transfer, and a raw-only
-indirect-jump resolver (single-slot absolutes plus guarded
-scaled-index tables). Everything below runs as shown against
+annotation transfer, and an
+indirect-jump resolver (single-slot absolutes in raw mappings plus
+guard-bounded switch tables). Everything below runs as shown against
 the current binaries.
 
 ## Tool count and versions
@@ -173,18 +173,24 @@ unsupported revisions are rejected.
 
 ## Inferred edges: scope and provenance
 
-The resolver handles two patterns — a single-slot
-absolute indirect jump (x86-32 `jmp m32` through an absolute
-slot, x86-64 `jmp m64` through a RIP-relative slot) in an
-explicit raw mapping, with the slot value landing on executable
-mapped bytes in the same function, and a guarded scaled-index
-table (`jmp [index*scale+base]`, x86-only: scale 4 on x86-32,
-scale 8 on x86-64) behind a direct conditional bound-check guard
-within 4 decoded predecessors. Unguarded indexes,
+The resolver handles six shapes, all with targets on executable
+mapped bytes in the same function: a single-slot absolute
+indirect jump (x86-32 `jmp m32` through an absolute slot, x86-64
+`jmp m64` through a RIP-relative slot) in explicit raw mappings
+only; guarded absolute scaled-index tables
+(`jmp [index*scale+base]`, x86-only: scale 4 on x86-32, scale 8
+on x86-64) in any format; and guard-bounded relative tables —
+GCC/Clang PIE x86-64 (`lea`/`movsxd`/`add`/`jmp reg`, 32-bit
+signed offsets from the table base), MSVC x64 (`mov`/`add`/`jmp
+reg` over 32-bit RVAs from the image base), ARM Thumb `tbb`/`tbh`,
+and AArch64 `adrp`/`adr` tables (byte/halfword offsets scaled by
+4). Table sites need a dominating `cmp idx, max` guard with a
+direct conditional branch within 10 decoded predecessors; the
+guard bound fixes the entry count. Unguarded indexes,
 cross-function targets, truncated or unmapped slots,
-non-executable targets, and container (non-raw) binaries all
-keep their `unresolved-indirect-jump` diagnostic and stay
-edgeless:
+non-executable targets, and single-slot sites outside raw x86
+mappings all keep their `unresolved-indirect-jump` diagnostic
+and stay edgeless:
 
 ```sh
 $ binscout --raw --arch x86_64 --base 0x400000 diagnostics blob.bin --db /tmp/blob.redb --kind unresolved-indirect-jump
@@ -193,8 +199,8 @@ $ binscout --raw --arch x86_64 --base 0x400000 diagnostics blob.bin --db /tmp/bl
 
 Resolved edges stay separated from direct flow: `cfg` lists them
 in `inferred_edges` (never `edges`), `func` counts them, and
-`xrefs` tags them `inferred-code` next to the `Data` xref into
-the slot:
+`xrefs` tags them `inferred-code` next to one `Data` xref per
+scanned slot:
 
 ```sh
 $ binscout --raw --arch x86_64 --base 0x400000 cfg jump.bin --db /tmp/jump.redb 0x400000
@@ -203,10 +209,11 @@ $ binscout --raw --arch x86_64 --base 0x400000 xrefs jump.bin --db /tmp/jump.red
 {"items":[{"from":4194304,"from_func":4194304,"from_func_hex":"0x400000","from_func_name":null,"from_hex":"0x400000","kind":"Data","to":4194314,"to_hex":"0x40000a","to_name":null,"to_string":null},{"from":4194304,"from_func":4194304,"from_func_hex":"0x400000","from_func_name":null,"from_hex":"0x400000","kind":"inferred-code","to":4194322,"to_hex":"0x400012","to_name":"func@0x400012","to_string":null}],"limit":50,"next_offset":null,"offset":0,"protocol":1,"total":2}
 ```
 
-Caps are one edge per single-slot site and 2–8 consecutive
-valid slots per table site (a singleton run is a stray pointer;
-a run still valid at 8 slots is open-ended, so the site stays
-unresolved rather than partially recovered); 100,000 per project;
+Caps are one edge per single-slot site; table sites take the
+guard bound (2–1024 entries — singleton and over-cap bounds stay
+unresolved rather than partially recovered) and must validate
+every slot, so one bad slot rejects the whole site; 100,000 per
+project (one per unique entry target at a table site);
 exhaustion keeps the site unresolved with `inferred_truncated`
 set and the excess in `inferred_omitted`.
 
