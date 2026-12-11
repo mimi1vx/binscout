@@ -74,8 +74,8 @@ depend on.
   and switch targets start their own function so no function spans
   both modes. Where an `adrp` + `add`/`ldr` pair resolves, the second
   instruction also carries a `Data` xref at the final address alongside
-  the page-base row. The analysis revision is a build-derived hash of the engine source tree and
-  locked dependency versions, so any engine change re-analyzes older snapshots.
+  the page-base row. The analysis revision is a build-derived hash of every Rust source
+  file and locked dependency versions, so any source change re-analyzes older snapshots.
 
   **User seeds: two-phase incorporation (intentional feedback).**
   Phase 1 is seed-free discovery: `analyze` runs this same descent over

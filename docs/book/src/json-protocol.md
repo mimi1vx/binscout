@@ -13,12 +13,15 @@ Real example — opening the repo's `tests/fixtures/raw-x64.bin`:
 
 ```sh
 $ binscout load tests/fixtures/raw-x64.bin --db /tmp/blob.redb
-{"analysis_revision":…,"annotations":0,"arch":"x86_64","base":null,"base_hex":null,"binary":"tests/fixtures/raw-x64.bin","blocks":1,"content_hash":3978597713856454298,"content_hash_hex":"0x3736d18a8e985e9a","db_path":"/tmp/blob.redb","debug_funcs":0,"diagnostics":0,"diagnostics_omitted":0,"diagnostics_truncated":false,"entry":null,"entry_hex":null,"format":"raw","functions":1,"inferred_omitted":0,"inferred_truncated":false,"insns":3,"mode":"auto","protocol":1,"reason":null,"size":3,"strings":0,"supported":true,"version":"0.10.0","xrefs":0}
+{"analysis_revision":…,"annotations":0,"arch":"x86_64","base":null,"base_hex":null,"binary":"tests/fixtures/raw-x64.bin","blocks":1,"content_hash":3978597713856454298,"content_hash_hex":"0x3736d18a8e985e9a","db_path":"/tmp/blob.redb","debug_funcs":0,"diagnostics":0,"diagnostics_omitted":0,"diagnostics_truncated":false,"entry":null,"entry_hex":null,"format":"raw","functions":1,"inferred_omitted":0,"inferred_truncated":false,"insns":3,"mode":"auto","protocol":1,"reason":null,"size":3,"strings":0,"supported":true,"version":"0.10.1","xrefs":0}
 ```
 
 `content_hash_hex` is the exact `0x`-hex twin of `content_hash`
 (for f64-precision clients); both appear on `project_info` and
-`stats` alongside `content_sha256` on `stats`.
+`stats` alongside `content_sha256` on `stats`. `stats` also carries
+`annotations_dropped` and `stale_warning`: annotations from an
+unrelated sidecar lineage are dropped on open, and `stats` names
+that lineage instead of silently carrying foreign renames.
 
 `mode` is `"auto"` or `"raw"`; `base`/`base_hex` are null in auto
 mode. `protocol` is the wire revision below; `analysis_revision` is
@@ -75,7 +78,7 @@ addresses stay null on both sides instead of inventing an address.
 
 ## Three versions
 
-- Crate `version` (e.g. `"0.10.0"`): the shipped software, also served
+- Crate `version` (e.g. `"0.10.1"`): the shipped software, also served
   via CLI `--version` and `project_info`.
 - Wire `protocol` (integer, currently `1`): the JSON shape contract
   defined on this page. It appears in `project_info`, `stats`, and
@@ -286,7 +289,7 @@ Explicit raw mode never falls back to another mode on failure.
 
 ```sh
 $ binscout --raw --arch x86_64 --base 0x400000 load tests/fixtures/raw-x64.bin --db /tmp/raw.redb
-{"analysis_revision":…,"annotations":0,"arch":"x86_64","base":4194304,"base_hex":"0x400000","binary":"tests/fixtures/raw-x64.bin","blocks":1,"content_hash":3978597713856454298,"content_hash_hex":"0x3736d18a8e985e9a","db_path":"/tmp/raw.redb","debug_funcs":0,"diagnostics":0,"diagnostics_omitted":0,"diagnostics_truncated":false,"entry":null,"entry_hex":null,"format":"raw","functions":1,"inferred_omitted":0,"inferred_truncated":false,"insns":3,"mode":"raw","protocol":1,"reason":null,"size":3,"strings":0,"supported":true,"version":"0.10.0","xrefs":0}
+{"analysis_revision":…,"annotations":0,"arch":"x86_64","base":4194304,"base_hex":"0x400000","binary":"tests/fixtures/raw-x64.bin","blocks":1,"content_hash":3978597713856454298,"content_hash_hex":"0x3736d18a8e985e9a","db_path":"/tmp/raw.redb","debug_funcs":0,"diagnostics":0,"diagnostics_omitted":0,"diagnostics_truncated":false,"entry":null,"entry_hex":null,"format":"raw","functions":1,"inferred_omitted":0,"inferred_truncated":false,"insns":3,"mode":"raw","protocol":1,"reason":null,"size":3,"strings":0,"supported":true,"version":"0.10.1","xrefs":0}
 ```
 
 Same bytes under a different mapping never reuse cached layouts: the
@@ -626,11 +629,11 @@ code is linked.
 ### `bytes`
 
 ```sh
-binscout bytes B ADDR --len N [--as VIEW] [--endian le|be]
+binscout bytes B ADDR --len N [--as VIEW] [--endian le|be] [--as-type ADDR]
 ```
 
 MCP tool `bytes` (`binary`, `db`?, `raw`?, `addr`, `len`, `as`?,
-`endian?`). Reads `len` bytes at `addr` with the same 1 MiB range cap
+`endian?`, `as_type`?). Reads `len` bytes at `addr` with the same 1 MiB range cap
 as `disasm`/`ir` (empty and over-cap ranges error; unmapped ranges
 are `NotFound`): BSS/zero-fill tails read as zeros. `as` selects the
 typed `values` decoding (`u8` default; `u16`, `u32`, `u64`, `ptr`
@@ -664,7 +667,10 @@ bytes on every call and never persisted. Reads never save or create a
 sidecar. The top level carries `protocol`, the detected container
 `format` (`pe`/`elf`/`macho`/`coff`/`le`/`raw`), `size`, `sha256` (the
 project's content identity) and `md5` (hex, e.g. for VirusTotal
-lookups); exactly one of `pe`/`elf`/`macho` is non-null. Unknown
+lookups); exactly one of `pe`/`elf`/`macho` is non-null.
+`container` is null except for ZIP-class containers reachable
+through explicit-raw opens, where it carries a capped
+`{kind, members}` list. Unknown
 fields degrade to `null`/empty rather than erroring, and every string
 clips to 256 characters with per-list caps, so hostile headers cannot
 blow up the document (additive-only: the wire `protocol` is unchanged).
@@ -894,10 +900,11 @@ MCP tool `patch` (`binary`, `db`?, `raw`?, `addr`, `asm`?/`bytes`?,
 `out`?, `format`?). Assembles replacement bytes at one x86 or
 aarch64 address
 and exports the patch without writing the binary. Exactly one of
-`asm` (x86: one of `nop`, `ret`, `int3`, `jmp ADDR`, `call ADDR`;
-aarch64: one of `nop`, `ret`, `brk #IMM`, `b ADDR`, `bl ADDR`;
-encoded
-at the address so branch displacements are exact) or `bytes`
+`asm` (x86: general-purpose integer Intel syntax, `;`-separated
+for multiple instructions, including the legacy `nop`, `ret`,
+`int3`, `jmp ADDR`, `call ADDR` forms; aarch64: one of `nop`,
+`ret`, `brk #IMM`, `b ADDR`, `bl ADDR`; encoded at the address so
+branch displacements are exact) or `bytes`
 (whitespace-separated hex pairs) is required. The first decode at
 the address sets the instruction boundary: shorter replacements
 NOP-pad to it, longer ones report `size_ok: false`. Aarch64

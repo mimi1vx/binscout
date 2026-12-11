@@ -51,7 +51,9 @@ on the next `load`.
 
 `binscout stats <binary>` reports the binary size (`size`), the sidecar
 size (`db_size`, `0` before the first `load`), and the analysis counts
-(`functions`/`blocks`/`insns`/`xrefs`/`strings`/`annotations`), so the
+(`functions`/`blocks`/`insns`/`xrefs`/`strings`/`annotations`), plus
+`annotations_dropped`/`stale_warning` naming any unrelated sidecar
+lineage whose annotations were dropped on open, so the
 storage cost of a snapshot stays visible. Snapshots store block address
 ranges rather than rendered instructions, so sidecars stay proportional
 to the binary; CI caps the synthetic fixtures at 5 MiB to catch snapshot
