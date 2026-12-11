@@ -1,5 +1,7 @@
-//! binscout-mcp: MCP server over stdio (M6).
+//! binscout-mcp: MCP server over stdio (M6), plus `setup` registration.
 
+use anyhow::{Result, bail};
+use binscout::mcp::setup::{SetupEnvironment, USAGE, parse_args, run};
 use rmcp::ServiceExt;
 use rmcp::transport::async_rw::AsyncRwTransport;
 use rmcp::transport::io::stdio;
@@ -11,7 +13,36 @@ use rmcp::transport::io::stdio;
 const MAX_LINE_BYTES: usize = binscout::annotations::MAX_TRANSFER_BYTES + 1024 * 1024;
 
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    if args.first().map(String::as_str) == Some("--help")
+        || args.first().map(String::as_str) == Some("-h")
+    {
+        println!("{USAGE}");
+        return Ok(());
+    }
+    if args.first().map(String::as_str) == Some("setup") {
+        // Setup is plain text on stdout (not the MCP/JSON protocol):
+        // per-client failures print in the report and exit nonzero via
+        // anyhow, matching this binary's existing startup-error style.
+        if args[1..].iter().any(|arg| arg == "--help" || arg == "-h") {
+            println!("{USAGE}");
+            return Ok(());
+        }
+        let parsed = parse_args(&args[1..])?;
+        let env = SetupEnvironment::from_env()?;
+        let outcomes = run(&parsed, &env, &mut std::io::stdout())?;
+        if outcomes.iter().any(|(_, outcome)| outcome.is_failure()) {
+            bail!("setup failed for at least one client (see report above)");
+        }
+        return Ok(());
+    }
+    if !args.is_empty() {
+        bail!("unknown argument(s): {}\n{USAGE}", args.join(" "));
+    }
     let (stdin, stdout) = stdio();
     let transport =
         AsyncRwTransport::new_server(stdin, stdout).with_max_line_length(MAX_LINE_BYTES);
