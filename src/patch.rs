@@ -16,7 +16,7 @@ use std::sync::OnceLock;
 
 use serde::Serialize;
 
-use crate::disasm::Arch;
+use crate::arch::Arch;
 use crate::error::{Error, Result};
 
 /// Single-byte NOP used to pad short x86 replacements up to the

@@ -304,7 +304,7 @@ mod tests {
             &bytes,
             crate::loader::RawOptions {
                 base: 0x1000,
-                arch: crate::disasm::Arch::X86_64,
+                arch: crate::arch::Arch::X86_64,
                 entry: None,
             },
         )

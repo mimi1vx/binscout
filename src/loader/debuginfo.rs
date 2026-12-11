@@ -26,7 +26,7 @@ use super::{
     BinaryFormat, MAX_MAPPED_BYTES, MAX_NAME_BYTES, Section, Segment, account_meta,
     canonical_code_addr, decode_owned_name, demangle_bounded,
 };
-use crate::disasm::Arch;
+use crate::arch::Arch;
 use crate::error::{Error, Result};
 
 /// Cap on collected debug functions per binary.

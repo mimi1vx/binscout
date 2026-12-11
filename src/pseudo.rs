@@ -15,7 +15,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::analysis::Function;
-use crate::disasm::{Arch, Insn, resolve_const_pair};
+use crate::arch::Arch;
+use crate::disasm::{Insn, resolve_const_pair};
 use crate::ir::{IrInsn, IrOp};
 
 /// Approximate per-function pseudo-C warning.

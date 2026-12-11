@@ -331,12 +331,13 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+use crate::arch::Arch;
 use crate::disasm::{
-    ARM_CBRANCH, ARM_CONDS, ARM_RETURN, ARM32_STORE, Arch, ControlFlow, Insn, MIPS_CALL,
-    MIPS_CBRANCH, Operand, PPC_CBRANCH_BASES, RISCV_CALL, RISCV_CBRANCH, X86_CALL, X86_JCC,
-    X86_RETURN, control_flow, is_arm_call, is_arm_cbranch, is_arm_return, is_arm32_ldm,
-    is_arm32_store, is_mips_cbranch, is_riscv_cbranch, is_riscv_jump, is_x86_call, is_x86_jcc,
-    is_x86_return, mips_is_uncond_branch, ppc_is_branch, ppc_is_call, ppc_is_cbranch, ppc_is_ret,
+    ARM_CBRANCH, ARM_CONDS, ARM_RETURN, ARM32_STORE, ControlFlow, Insn, MIPS_CALL, MIPS_CBRANCH,
+    Operand, PPC_CBRANCH_BASES, RISCV_CALL, RISCV_CBRANCH, X86_CALL, X86_JCC, X86_RETURN,
+    control_flow, is_arm_call, is_arm_cbranch, is_arm_return, is_arm32_ldm, is_arm32_store,
+    is_mips_cbranch, is_riscv_cbranch, is_riscv_jump, is_x86_call, is_x86_jcc, is_x86_return,
+    mips_is_uncond_branch, ppc_is_branch, ppc_is_call, ppc_is_cbranch, ppc_is_ret,
     resolve_adrp_pair, resolve_auipc_pair, resolve_mips_pair, resolve_movw_pair,
 };
 

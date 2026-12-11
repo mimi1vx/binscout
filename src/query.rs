@@ -503,10 +503,10 @@ pub(crate) fn bytes_view_of(
         BytesAs::U32 => 4,
         BytesAs::U64 => 8,
         BytesAs::Ptr => match bin.arch {
-            crate::disasm::Arch::X86_64
-            | crate::disasm::Arch::Aarch64
-            | crate::disasm::Arch::Riscv64
-            | crate::disasm::Arch::Ppc64 => 8,
+            crate::arch::Arch::X86_64
+            | crate::arch::Arch::Aarch64
+            | crate::arch::Arch::Riscv64
+            | crate::arch::Arch::Ppc64 => 8,
             _ => 4,
         },
     };
@@ -1345,7 +1345,7 @@ impl Query<'_, Snapshot> {
                 size_ok,
             });
         }
-        if arch == crate::disasm::Arch::Aarch64 {
+        if arch == crate::arch::Arch::Aarch64 {
             if !va.is_multiple_of(4) {
                 return Err(Error::Invalid(format!(
                     "aarch64 patch address {va:#x} is not 4-byte aligned"
@@ -2115,7 +2115,7 @@ impl Query<'_, Snapshot> {
     /// architecture; same as [`Query::disasm_at`] otherwise.
     pub fn ir_coverage_at(
         &self,
-        arch: crate::disasm::Arch,
+        arch: crate::arch::Arch,
         addr: u64,
         len: usize,
     ) -> Result<serde_json::Value> {

@@ -220,7 +220,7 @@ pub(crate) fn scan(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::disasm::Arch;
+    use crate::arch::Arch;
     use crate::loader::{BinaryFormat, RawOptions, Section, Segment, load_raw};
 
     fn raw_bin(bytes: &[u8]) -> LoadedBinary {
