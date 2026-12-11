@@ -50,7 +50,7 @@ use xxhash_rust::xxh3::xxh3_64;
 use crate::analysis::{Analysis, FunctionLayout, Xref};
 use crate::arch::Arch;
 use crate::error::{Error, Result};
-use crate::loader::BinaryFormat;
+use crate::format::loader::BinaryFormat;
 use crate::scan::strings::StringHit;
 
 /// Schema version stored under `meta["version"]`.
@@ -265,7 +265,7 @@ pub enum StoredMapping {
     /// Opened with a fat Mach-O slice selection.
     Fat {
         /// Canonical slice arch name (see
-        /// [`crate::loader::load_with_slice`]).
+        /// [`crate::format::loader::load_with_slice`]).
         arch: String,
     },
 }
@@ -273,7 +273,7 @@ pub enum StoredMapping {
 impl StoredMapping {
     /// Mapping identity for an open request (`None` = auto detection).
     #[must_use]
-    pub fn for_request(raw: Option<crate::loader::RawOptions>) -> Self {
+    pub fn for_request(raw: Option<crate::format::loader::RawOptions>) -> Self {
         match raw {
             None => Self::Auto,
             Some(opts) => Self::Explicit {
@@ -289,14 +289,14 @@ impl StoredMapping {
     /// `arch` is the caller-supplied slice selector (the CLI `--fat-arch` /
     /// MCP `fat_arch` value the follow-up plumbing passes through
     /// unchanged); it canonicalizes through
-    /// [`crate::loader::normalize_fat_selector`] so aliases share one
+    /// [`crate::format::loader::normalize_fat_selector`] so aliases share one
     /// snapshot (`arm64` ≡ `aarch64`, `x86-64` ≡ `x86_64`,
     /// case-insensitively). Unknown spellings lowercase as before; the
     /// loader rejects them at open, so they never persist a snapshot.
     #[must_use]
     pub fn for_fat_slice(arch: &str) -> Self {
         Self::Fat {
-            arch: crate::loader::normalize_fat_selector(arch)
+            arch: crate::format::loader::normalize_fat_selector(arch)
                 .map(str::to_string)
                 .unwrap_or_else(|| arch.to_lowercase()),
         }
@@ -750,7 +750,7 @@ impl Loaded {
     /// [`Error::Storage`] on corrupt layouts (see
     /// [`rebuild`](crate::analysis::rebuild)), [`Error::Limit`] past
     /// analysis budgets.
-    pub fn rebuild(self, bin: &crate::loader::LoadedBinary) -> Result<Analysis> {
+    pub fn rebuild(self, bin: &crate::format::loader::LoadedBinary) -> Result<Analysis> {
         crate::analysis::rebuild(
             self.arch,
             bin,

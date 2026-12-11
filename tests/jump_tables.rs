@@ -22,7 +22,7 @@ use binscout::analysis::{
     analyze, analyze_raw,
 };
 use binscout::disasm::Arch;
-use binscout::loader::{BinaryFormat, LoadedBinary, RawOptions, Segment};
+use binscout::format::loader::{BinaryFormat, LoadedBinary, RawOptions, Segment};
 
 fn x32(bytes: &[u8], base: u64, entry: Option<u64>) -> Analysis {
     analyze_raw(bytes, base, Arch::X86_32, entry).expect("synthetic blob must analyze")

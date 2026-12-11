@@ -12,8 +12,8 @@ use std::process::{Command, Stdio};
 use serde_json::{Value, json};
 
 use binscout::disasm::Arch;
+use binscout::format::loader::RawOptions;
 use binscout::ir::{IrInsn, IrOp};
-use binscout::loader::RawOptions;
 use binscout::pseudo::{PSEUDO_WARNING, render_function, render_one, render_rows};
 
 use common::{binscout_bin, cleanup, mcp_bin, temp_db, tmpdir, write_bin};

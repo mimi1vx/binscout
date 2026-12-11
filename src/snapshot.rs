@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::analysis::{Analysis, AnalysisSummary, analyze_with_seeds};
 use crate::db::{Annotation, BinaryMeta};
 use crate::error::{Error, Result};
-use crate::loader::{LoadedBinary, RawOptions, load_raw_vec};
+use crate::format::loader::{LoadedBinary, RawOptions, load_raw_vec};
 use crate::scan::strings::StringHit;
 use crate::{
     DebugOptions, OpenDebug, OpenInputs, active_user_seeds, cache_sha256, db, load_or_raw,
@@ -150,7 +150,7 @@ impl Snapshot {
     /// explicit DB path.
     ///
     /// `fat_arch` is the caller-supplied slice selector, passed through
-    /// unchanged to [`crate::loader::load_with_slice`] (canonical names
+    /// unchanged to [`crate::format::loader::load_with_slice`] (canonical names
     /// `x86_64`/`x86_32`/`aarch64`/`arm32` case-insensitively, plus the
     /// `lipo` aliases); supplying it for thin input errors. The selection is
     /// part of the cache identity: each slice keeps its own snapshot, and
@@ -320,14 +320,17 @@ impl Snapshot {
             let mut loaded = load_raw_vec(bytes, opts)?;
             if let Some(ext) = &debug.inputs.external {
                 let mut meta_bytes: u64 = 0;
-                let funcs = crate::loader::debuginfo::dwarf_funcs(
+                let funcs = crate::format::loader::debuginfo::dwarf_funcs(
                     &ext.bytes,
                     &ext.label,
                     loaded.arch,
                     &mut meta_bytes,
                 )?;
-                loaded.debug_funcs =
-                    crate::loader::filter_debug_funcs(funcs, &loaded.sections, &loaded.segments);
+                loaded.debug_funcs = crate::format::loader::filter_debug_funcs(
+                    funcs,
+                    &loaded.sections,
+                    &loaded.segments,
+                );
             }
             loaded
         } else {

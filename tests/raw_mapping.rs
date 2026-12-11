@@ -9,7 +9,7 @@ use std::path::Path;
 use binscout::Project;
 use binscout::db::{self, StoredMapping};
 use binscout::disasm::Arch;
-use binscout::loader::RawOptions;
+use binscout::format::loader::RawOptions;
 use redb::ReadableTable;
 
 const META: redb::TableDefinition<&str, String> = redb::TableDefinition::new("meta");
@@ -633,7 +633,7 @@ fn raw_mapping_validation_fails_without_fallback() {
         (Arch::Thumb, 0x20000, 0x20001),
     ] {
         let bytes = arch_bytes(arch);
-        let err = binscout::loader::load_raw(
+        let err = binscout::format::loader::load_raw(
             &bytes,
             RawOptions {
                 base,
@@ -648,7 +648,7 @@ fn raw_mapping_validation_fails_without_fallback() {
         );
     }
     // Out-of-range entry.
-    let err = binscout::loader::load_raw(
+    let err = binscout::format::loader::load_raw(
         &nop_ret(),
         RawOptions {
             base: 0x1000,
@@ -662,7 +662,7 @@ fn raw_mapping_validation_fails_without_fallback() {
         "out-of-range entry must fail: {err:?}"
     );
     // Base-plus-length overflow.
-    let err = binscout::loader::load_raw(
+    let err = binscout::format::loader::load_raw(
         &nop_ret(),
         RawOptions {
             base: u64::MAX - 1,

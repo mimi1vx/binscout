@@ -164,7 +164,7 @@ fn assert_xrefs_match_oracle(a: &binscout::analysis::Analysis) {
 #[test]
 fn xref_ordering_kinds_targets_match_oracle_on_fixtures() {
     let bytes = common::fixture_bytes(builders::BASIC_NAME);
-    let bin = binscout::loader::load(&bytes).expect("synthetic PE32 must load");
+    let bin = binscout::format::loader::load(&bytes).expect("synthetic PE32 must load");
     let a = analyze(&bin).expect("PE32 analyzes");
     assert_xrefs_match_oracle(&a);
     assert!(

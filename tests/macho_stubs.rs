@@ -8,7 +8,7 @@ mod common;
 
 use binscout::analysis::{DiagnosticKind, XrefKind, analyze};
 use binscout::disasm::Arch;
-use binscout::loader::{
+use binscout::format::loader::{
     BinaryFormat, ExportRef, ImportRef, LoadedBinary, Segment, SymbolRef, load,
 };
 
@@ -421,7 +421,7 @@ fn import_json_pairs_address_with_hex() {
     assert_eq!(rows[1]["address_hex"], format!("{:#x}", STUB_ADDR + 6));
 
     // Legacy rows without `address` still decode, defaulting to `None`.
-    let legacy: binscout::loader::ImportRef = serde_json::from_value(serde_json::json!({
+    let legacy: binscout::format::loader::ImportRef = serde_json::from_value(serde_json::json!({
         "library": "", "name": "_a", "unresolved": false,
     }))
     .expect("legacy import decodes");

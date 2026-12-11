@@ -10,7 +10,7 @@ mod common;
 
 use binscout::analysis::{AnalyzeOptions, DiscoveryReason, analyze, analyze_with_options};
 use binscout::disasm::Arch;
-use binscout::loader::{BinaryFormat, LoadedBinary, Segment, load};
+use binscout::format::loader::{BinaryFormat, LoadedBinary, Segment, load};
 
 fn put16(v: &mut [u8], off: usize, x: u16) {
     v[off..off + 2].copy_from_slice(&x.to_le_bytes());

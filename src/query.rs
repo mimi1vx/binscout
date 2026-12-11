@@ -19,7 +19,7 @@ use crate::db::ProjectInfo;
 use crate::disasm::{Disassembler, Insn, PartialDisasm, resolve_const_pair};
 use crate::error::{Error, Result};
 use crate::flirt::FlirtHint;
-use crate::loader::LoadedBinary;
+use crate::format::loader::LoadedBinary;
 use crate::protocol::addr_pair;
 use crate::protocol::{
     Page, WIRE_PROTOCOL, clip_limit, mint_page_token, page_envelope, resolve_page_offset,
@@ -442,7 +442,7 @@ pub(crate) fn file_off_of_in(bin: &LoadedBinary, va: u64) -> Option<u64> {
             return sec.file_off.checked_add(d);
         }
     }
-    if bin.format == crate::loader::BinaryFormat::Raw {
+    if bin.format == crate::format::loader::BinaryFormat::Raw {
         for seg in &bin.segments {
             if va < seg.vaddr {
                 continue;
@@ -937,7 +937,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
     ///
     /// # Errors
     /// [`Error::Storage`] when the binary cannot be re-read, [`Error::Limit`]
-    /// past the input budget (see [`crate::loader::MAX_INPUT_BYTES`]).
+    /// past the input budget (see [`crate::format::loader::MAX_INPUT_BYTES`]).
     pub fn headers_json(&self) -> Result<serde_json::Value> {
         let bytes = read_input_bytes(self.source.path())?;
         let sha256 = self.source.sha256_for(&bytes)?;
@@ -950,7 +950,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
     /// Imports plus exports plus symbol-table code addresses for symbol views.
     ///
     /// Ordinal-only imports carry `ordinal` plus `unresolved: true`;
-    /// C++ imports/exports/symbols carry `demangled` when [`crate::loader::demangle_cpp`]
+    /// C++ imports/exports/symbols carry `demangled` when [`crate::format::loader::demangle_cpp`]
     /// recognizes the mangling. Resolved imports carry the call pointer in
     /// `address`/`address_hex`: the `__stubs`/`__auth_stubs` entry on
     /// Mach-O, the IAT slot on PE, the GOT slot on ELF; every other import
@@ -1142,7 +1142,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
                 return sec.vaddr.checked_add(d);
             }
         }
-        if self.source.binary().format == crate::loader::BinaryFormat::Raw {
+        if self.source.binary().format == crate::format::loader::BinaryFormat::Raw {
             for seg in &self.source.binary().segments {
                 if off < seg.data.len() as u64 {
                     return seg.vaddr.checked_add(off);

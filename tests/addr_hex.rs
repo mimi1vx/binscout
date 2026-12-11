@@ -382,7 +382,7 @@ fn legacy_rows_without_twins_still_decode() {
     let v = serde_json::to_value(&file_hit).expect("json");
     assert!(v["vaddr"].is_null() && v["vaddr_hex"].is_null());
 
-    let export: binscout::loader::ExportRef = serde_json::from_value(json!({
+    let export: binscout::format::loader::ExportRef = serde_json::from_value(json!({
         "name": "basic_entry", "address": 4198400,
     }))
     .expect("legacy export");

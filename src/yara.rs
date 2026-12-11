@@ -20,7 +20,7 @@ use std::path::Path;
 use std::collections::BTreeSet;
 
 use crate::error::{Error, Result};
-use crate::loader::LoadedBinary;
+use crate::format::loader::LoadedBinary;
 
 /// Cap on YARA rules-file bytes: read budget before parsing.
 pub const MAX_YARA_RULES_BYTES: usize = 1 << 20;
@@ -43,7 +43,7 @@ pub(crate) fn file_off_of(va: u64, binary: &LoadedBinary) -> Option<u64> {
             return sec.file_off.checked_add(d);
         }
     }
-    if binary.format == crate::loader::BinaryFormat::Raw {
+    if binary.format == crate::format::loader::BinaryFormat::Raw {
         for seg in &binary.segments {
             if va < seg.vaddr {
                 continue;
@@ -300,9 +300,9 @@ mod tests {
     #[cfg(not(feature = "yara"))]
     fn collect_raw_without_feature_is_unsupported() {
         let bytes = vec![0x90u8; 16];
-        let bin = crate::loader::load_raw(
+        let bin = crate::format::loader::load_raw(
             &bytes,
-            crate::loader::RawOptions {
+            crate::format::loader::RawOptions {
                 base: 0x1000,
                 arch: crate::arch::Arch::X86_64,
                 entry: None,

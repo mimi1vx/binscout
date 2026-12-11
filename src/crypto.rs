@@ -34,7 +34,7 @@
 //! actually uses the hit.
 
 use crate::error::{Error, Result};
-use crate::loader::LoadedBinary;
+use crate::format::loader::LoadedBinary;
 use crate::search::{ByteMatch, BytePattern};
 
 /// One static crypto constant: a leading table slice as hex tokens.
@@ -221,7 +221,7 @@ pub(crate) fn scan(
 mod tests {
     use super::*;
     use crate::arch::Arch;
-    use crate::loader::{BinaryFormat, RawOptions, Section, Segment, load_raw};
+    use crate::format::loader::{BinaryFormat, RawOptions, Section, Segment, load_raw};
 
     fn raw_bin(bytes: &[u8]) -> LoadedBinary {
         load_raw(
@@ -303,7 +303,7 @@ mod tests {
                 size: data.len() as u64,
                 file_off: 0,
                 file_size: data.len() as u64,
-                entropy: crate::loader::section_entropy(&data),
+                entropy: crate::format::loader::section_entropy(&data),
                 readable: true,
                 writable: false,
                 executable: false,

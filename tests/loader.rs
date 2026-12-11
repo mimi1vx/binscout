@@ -6,7 +6,7 @@ mod common;
 
 use binscout::disasm::{Arch, disasm_range};
 use binscout::error::Error;
-use binscout::loader::{BinaryFormat, RawOptions, load, load_raw};
+use binscout::format::loader::{BinaryFormat, RawOptions, load, load_raw};
 use binscout::scan::strings::{Encoding, extract, extract_page};
 use common::builders;
 
@@ -250,7 +250,7 @@ fn macho_lc_main_entryoff_translates_to_va() {
 
 #[test]
 fn coff_loads_section_at_synthetic_base_with_no_entry() {
-    use binscout::loader::RELOC_BASE;
+    use binscout::format::loader::RELOC_BASE;
     let bytes = common::fixture_bytes(builders::COFF_NAME);
     let bin = load(&bytes).expect("synthetic COFF must load");
     assert_eq!(bin.format, BinaryFormat::Coff);
@@ -329,7 +329,7 @@ fn coff_ppc_maps_to_ppc32() {
     // (rsdbg-9syq spike; was the unsupported-arch probe before PPC mapped).
     let mut bytes = common::fixture_bytes(builders::COFF_NAME);
     put16(&mut bytes, 0, 0x1F0);
-    assert!(binscout::loader::is_recognized(&bytes));
+    assert!(binscout::format::loader::is_recognized(&bytes));
     let bin = load(&bytes).expect("ppc COFF must load");
     assert_eq!(bin.format, BinaryFormat::Coff);
     assert_eq!(bin.arch, Arch::Ppc32);
@@ -343,7 +343,7 @@ fn coff_truncated_stays_invalid_at_project_level() {
     let dir = common::tmpdir("coff-truncated");
     let mut bytes = common::fixture_bytes(builders::COFF_NAME);
     bytes.truncate(30);
-    assert!(binscout::loader::is_recognized(&bytes));
+    assert!(binscout::format::loader::is_recognized(&bytes));
     let err = load(&bytes).unwrap_err();
     assert!(
         matches!(err, Error::Invalid(_)),
@@ -543,9 +543,9 @@ fn pe32_ordinals_carry_unresolved_and_demangled() {
 
 #[test]
 fn le_zero_module_and_object_do_not_panic() {
-    use binscout::loader::Segment;
-    use binscout::loader::convert_le;
-    use binscout::loader::le::{LeEntry, LeFixup, LeImage, LeObject, LeTarget};
+    use binscout::format::loader::Segment;
+    use binscout::format::loader::convert_le;
+    use binscout::format::loader::le::{LeEntry, LeFixup, LeImage, LeObject, LeTarget};
 
     let img = LeImage {
         page_size: 0x1000,
@@ -605,8 +605,8 @@ fn le_zero_module_and_object_do_not_panic() {
 #[test]
 fn zip_valid_is_unsupported_with_count_and_members() {
     let bytes = common::stored_zip(&[("a.txt", b"hello"), ("b.bin", &[0x90, 0x90, 0xC3])]);
-    assert!(binscout::loader::is_recognized(&bytes));
-    let info = binscout::loader::sniff_container(&bytes)
+    assert!(binscout::format::loader::is_recognized(&bytes));
+    let info = binscout::format::loader::sniff_container(&bytes)
         .expect("valid zip sniffs")
         .expect("zip kind");
     assert_eq!(info.kind, "zip");
@@ -649,7 +649,7 @@ fn zip_truncated_variants_are_invalid_never_raw() {
         ("bad-offset", bad_offset),
     ] {
         assert!(
-            binscout::loader::is_recognized(&bytes),
+            binscout::format::loader::is_recognized(&bytes),
             "{name} must stay recognized"
         );
         let err = load(&bytes).expect_err("truncated zip must error, never panic/raw");
@@ -669,7 +669,7 @@ fn gzip_dmg_img4_are_unsupported_named_containers() {
     let mut img4 = b"IMG4".to_vec();
     img4.extend_from_slice(&[0x30, 0x82, 0x90, 0x90, 0xC3]);
     for (bytes, kind) in [(&gzip, "gzip"), (&dmg, "dmg"), (&img4, "img4")] {
-        assert_eq!(binscout::loader::container_kind(bytes), Some(kind));
+        assert_eq!(binscout::format::loader::container_kind(bytes), Some(kind));
         let err = load(bytes).expect_err("container must not load as raw/binary");
         assert!(
             matches!(&err, Error::Unsupported(m) if m.contains(kind)),
@@ -734,18 +734,24 @@ fn container_member_scan_caps_count_and_name_bytes() {
         .collect();
     let refs: Vec<(&str, &[u8])> = owned.iter().map(|(n, d)| (n.as_str(), *d)).collect();
     let bytes = common::stored_zip(&refs);
-    let info = binscout::loader::sniff_container(&bytes)
+    let info = binscout::format::loader::sniff_container(&bytes)
         .expect("sniffs")
         .expect("zip");
     assert_eq!(info.entries, 200);
-    assert_eq!(info.members.len(), binscout::loader::MAX_CONTAINER_MEMBERS);
+    assert_eq!(
+        info.members.len(),
+        binscout::format::loader::MAX_CONTAINER_MEMBERS
+    );
     assert_eq!(info.members[0], "f000.txt");
     assert_eq!(info.members[127], "f127.txt");
 
     let long_name = "a".repeat(5000);
     let bytes = common::stored_zip(&[(&long_name, b"x")]);
-    let info = binscout::loader::sniff_container(&bytes)
+    let info = binscout::format::loader::sniff_container(&bytes)
         .expect("sniffs")
         .expect("zip");
-    assert_eq!(info.members[0].len(), binscout::loader::MAX_NAME_BYTES);
+    assert_eq!(
+        info.members[0].len(),
+        binscout::format::loader::MAX_NAME_BYTES
+    );
 }

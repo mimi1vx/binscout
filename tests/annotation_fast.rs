@@ -68,7 +68,7 @@ fn load_rebuilt(
     db::BinaryMeta,
 ) {
     let raw = std::fs::read(bin).expect("read bin");
-    let loaded_bin = binscout::loader::load(&raw).expect("reload bin");
+    let loaded_bin = binscout::format::loader::load(&raw).expect("reload bin");
     let handle = db::open_db(db_path).expect("open db");
     let loaded = db::load(&handle).expect("load").expect("snapshot");
     let annotations = loaded.annotations.clone();

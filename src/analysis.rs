@@ -36,7 +36,9 @@ use crate::disasm::{
     ControlFlow, Insn, arm_base_mnem, control_flow, resolve_const_pair, resolve_movw_pair,
 };
 use crate::error::{Error, Result};
-use crate::loader::{ArmHints, BinaryFormat, LoadedBinary, RawOptions, Section, Segment, load_raw};
+use crate::format::loader::{
+    ArmHints, BinaryFormat, LoadedBinary, RawOptions, Section, Segment, load_raw,
+};
 use crate::protocol::clip_limit;
 use crate::scan::strings::{self, Encoding, StringHit};
 
@@ -159,7 +161,7 @@ pub enum XrefKind {
     /// Import call-site reference: an indirect `call`/`jmp` through a PE
     /// IAT or ELF GOT slot, or a direct `call`/`jmp` to a PLT stub or
     /// import thunk. `to` is the import's slot address (see
-    /// [`ImportRef::address`](crate::loader::ImportRef::address)); the
+    /// [`ImportRef::address`](crate::format::loader::ImportRef::address)); the
     /// `Data` slot row (indirect sites) and the `Code` stub row (direct
     /// sites) are retained alongside, so import rows are purely additive.
     Import = 3,
@@ -4693,7 +4695,7 @@ impl StringSpanIndex {
 /// Import slot map: slot VA to `imports` index for PE/ELF binaries.
 ///
 /// Slots are the loader-resolved call pointers (PE IAT, ELF GOT; see
-/// [`ImportRef::address`](crate::loader::ImportRef::address)). Mach-O
+/// [`ImportRef::address`](crate::format::loader::ImportRef::address)). Mach-O
 /// addresses are code stubs rather than slots, so they stay out: a data
 /// reference can never legitimately target them.
 #[must_use]
@@ -5839,7 +5841,7 @@ mod tests {
 
     fn seed_test_binary(arch: Arch, entry: Option<u64>, segs: Vec<(u64, Vec<u8>)>) -> LoadedBinary {
         LoadedBinary {
-            format: crate::loader::BinaryFormat::Raw,
+            format: crate::format::loader::BinaryFormat::Raw,
             arch,
             entry,
             segments: segs

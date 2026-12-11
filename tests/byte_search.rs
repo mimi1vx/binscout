@@ -6,7 +6,7 @@ mod common;
 use binscout::Project;
 use binscout::disasm::Arch;
 use binscout::error::Error;
-use binscout::loader::RawOptions;
+use binscout::format::loader::RawOptions;
 
 use common::builders::{BASIC_STRING_RDATA_OFF, BASIC_STRING_VA, TEXT_VA};
 

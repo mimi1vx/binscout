@@ -290,7 +290,7 @@ fn query_pages_and_summary() {
 #[test]
 fn pe32_basic_absolute_imm32_recovers_data_and_string_xrefs() {
     let bytes = common::fixture_bytes(builders::BASIC_NAME);
-    let bin = binscout::loader::load(&bytes).expect("synthetic PE32 must load");
+    let bin = binscout::format::loader::load(&bytes).expect("synthetic PE32 must load");
     let text = common::section_bytes(&bin, 0);
     assert_eq!(bin.sections[0].vaddr, builders::TEXT_VA);
     let windows = common::le32_refs(text, builders::TEXT_VA, builders::BASIC_STRING_VA);
@@ -447,7 +447,7 @@ fn backward_jump_below_first_entry_stays_unowned() {
     let dir = common::tmpdir("owner-below-first");
     let bin = common::write_bin(&dir, "below.bin", &b);
     let db = common::temp_db(&dir, "below");
-    let opts = binscout::loader::RawOptions {
+    let opts = binscout::format::loader::RawOptions {
         base: 0x1000,
         arch: binscout::disasm::Arch::X86_64,
         entry: Some(0x1010),

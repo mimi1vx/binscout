@@ -11,7 +11,7 @@ mod common;
 use binscout::analysis::{DiscoveryReason, analyze};
 use binscout::disasm::Arch;
 use binscout::error::Error;
-use binscout::loader::{
+use binscout::format::loader::{
     BinaryFormat, ExportRef, ImportRef, LoadedBinary, MAX_SYMBOLS, Section, Segment, SymbolRef,
     canonical_code_addr, load,
 };
@@ -176,7 +176,7 @@ fn coff_static_case() -> Vec<u8> {
 
 #[test]
 fn static_symbol_seeds_unnamed_function() {
-    use binscout::loader::RELOC_BASE;
+    use binscout::format::loader::RELOC_BASE;
     let bin = load(&coff_static_case()).expect("symbol COFF must load");
     assert_eq!(bin.format, BinaryFormat::Coff);
     assert_eq!(bin.entry, None);
@@ -210,7 +210,7 @@ fn static_symbol_seeds_unnamed_function() {
 
 #[test]
 fn symbols_output_exposes_locals_with_hex_twins() {
-    use binscout::loader::RELOC_BASE;
+    use binscout::format::loader::RELOC_BASE;
     let dir = common::tmpdir("symbols-output");
     let path = common::write_bin(&dir, "sym.obj", &coff_static_case());
     let db = common::temp_db(&dir, "sym");
@@ -236,7 +236,7 @@ fn symbols_output_exposes_locals_with_hex_twins() {
 
 #[test]
 fn rename_still_wins_over_symbol_name() {
-    use binscout::loader::RELOC_BASE;
+    use binscout::format::loader::RELOC_BASE;
     let dir = common::tmpdir("symbols-rename");
     let path = common::write_bin(&dir, "sym.obj", &coff_static_case());
     let db = common::temp_db(&dir, "sym");
@@ -417,11 +417,14 @@ fn thumb_bit_masks_arm_symbol_addresses() {
     assert_eq!(bin.arch, Arch::Arm32);
     assert_eq!(bin.symbols.len(), 1);
     assert_eq!(bin.symbols[0].name, "tfunc");
-    assert_eq!(bin.symbols[0].address, binscout::loader::RELOC_BASE + 4);
+    assert_eq!(
+        bin.symbols[0].address,
+        binscout::format::loader::RELOC_BASE + 4
+    );
     let a = analyze(&bin).expect("ARM analysis must run");
     let f = a
         .functions
-        .get(&(binscout::loader::RELOC_BASE + 4))
+        .get(&(binscout::format::loader::RELOC_BASE + 4))
         .expect("masked entry must exist");
     assert_eq!(f.name.as_deref(), Some("tfunc"));
     assert_eq!(f.reason_list(), [DiscoveryReason::Symbol]);

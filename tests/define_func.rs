@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use binscout::analysis::{DiscoveryReason, SeedMode};
 use binscout::disasm::Arch;
-use binscout::loader::RawOptions;
+use binscout::format::loader::RawOptions;
 use common::{binscout_bin, cleanup, temp_db, tmpdir, write_bin};
 
 /// Raw x86-64 blob: `ret; nop; ret` at base 0. Only `0x0` seeds analysis

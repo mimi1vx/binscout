@@ -1,7 +1,7 @@
 //! LE import dedupe: `convert_le` keeps first-occurrence order while the
 //! identity index replaces the `Vec::contains` scan.
 
-use binscout::loader::{
+use binscout::format::loader::{
     ImportRef, MAX_IMPORTS, Segment, convert_le,
     le::{LeFixup, LeImage, LeObject, LeTarget},
     load,

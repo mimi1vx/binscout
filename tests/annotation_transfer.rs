@@ -15,7 +15,7 @@ use binscout::annotations::MAX_TRANSFER_BYTES;
 use binscout::db::{self, Annotation};
 use binscout::disasm::Arch;
 use binscout::error::Error;
-use binscout::loader::RawOptions;
+use binscout::format::loader::RawOptions;
 
 fn basic_pair(dir: &Path, db_name: &str) -> (PathBuf, PathBuf) {
     let bin = common::write_fixture(dir, common::builders::BASIC_NAME);

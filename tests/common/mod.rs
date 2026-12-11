@@ -217,7 +217,7 @@ pub fn le32_refs(code: &[u8], code_base: u64, target: u64) -> Vec<u64> {
 /// the covering segment's slice at the section's VA. Panics when no
 /// segment covers the section's file-backed range.
 #[must_use]
-pub fn section_bytes(bin: &binscout::loader::LoadedBinary, idx: usize) -> &[u8] {
+pub fn section_bytes(bin: &binscout::format::loader::LoadedBinary, idx: usize) -> &[u8] {
     let sec = &bin.sections[idx];
     let seg = bin
         .segments

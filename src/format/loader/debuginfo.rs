@@ -22,9 +22,9 @@ use std::collections::{HashMap, HashSet};
 use object::{Object, ObjectSection};
 use pdb::FallibleIterator as _;
 
+use super::names::{account_meta, decode_owned_name, demangle_bounded};
 use super::{
-    BinaryFormat, MAX_MAPPED_BYTES, MAX_NAME_BYTES, Section, Segment, account_meta,
-    canonical_code_addr, decode_owned_name, demangle_bounded,
+    BinaryFormat, MAX_MAPPED_BYTES, MAX_NAME_BYTES, Section, Segment, canonical_code_addr,
 };
 use crate::arch::Arch;
 use crate::error::{Error, Result};

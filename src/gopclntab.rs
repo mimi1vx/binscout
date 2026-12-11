@@ -34,7 +34,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
-use crate::loader::LoadedBinary;
+use crate::format::loader::LoadedBinary;
 
 /// `pclntab` magic for Go 1.2–1.15.
 pub const GO12_MAGIC: u32 = 0xfffffffb;

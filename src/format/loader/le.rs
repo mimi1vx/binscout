@@ -15,7 +15,14 @@
 
 use crate::arch::Arch;
 use crate::error::{Error, Result};
-use crate::loader::Segment;
+use crate::format::loader::Segment;
+
+use std::collections::HashSet;
+
+use super::{
+    ArmHints, BinaryFormat, ExportRef, ImportRef, LoadedBinary, MAX_EXPORTS, MAX_IMPORTS, Section,
+    section_entropy,
+};
 
 /// MZ magic (`MZ`).
 const MZ_MAGIC: u16 = 0x5A4D;
@@ -1064,6 +1071,142 @@ fn unsupported(msg: impl Into<String>) -> Error {
     Error::Unsupported(msg.into())
 }
 
+/// Identity key for LE import dedupe: the [`ImportRef`] fields compared by
+/// [`convert_le`]'s membership index, so index hits equal `Vec::contains`
+/// hits, including distinct module indices decoding to one `library` and
+/// real names colliding with the `mod#N` fallback.
+type LeImportKey = (String, String, Option<u32>, bool, Option<String>);
+
+/// Map a parsed LE image to [`LoadedBinary`].
+///
+/// Imports dedupe fixup targets (`Internal`/`Entry` fixups carry no import);
+/// name-table imports keep their table offset as `@0xoff` because [`LeImage`]
+/// retains decoded names without offsets. Exports resolve entry bundles to
+/// flat addresses, skipping bundles whose object index is out of range.
+/// Sections mirror objects as `objN` file-size metadata over each
+/// segment's bytes.
+/// `symbols` is empty: LE images carry no symbol table.
+/// LE owned names are budgeted at [`parse_le`] time (shared 16 MiB
+/// aggregate); this mapping only clones that bounded set plus small
+/// generated names (`objN`, `#n`, `@0x…`, `mod#N`, each under a dozen bytes
+/// and count-capped), so its output stays bounded without a second check.
+#[must_use]
+pub fn convert_le(img: LeImage) -> LoadedBinary {
+    let LeImage {
+        objects,
+        segments,
+        entry,
+        fixups,
+        entries,
+        import_modules,
+        ..
+    } = img;
+    let mut imports = Vec::new();
+    // Identity index over the resolved import fields. `Vec::contains` made
+    // U uniques cost U*(U-1)/2 comparisons; the default-hasher `HashSet`
+    // keeps membership O(1) without trusting hostile names to a fixed seed.
+    // (`demangled` is always `None` here; it rides along so the key stays
+    // a faithful image of the equality predicate.)
+    let mut seen: HashSet<LeImportKey> = HashSet::with_capacity(fixups.len().min(MAX_IMPORTS));
+    for fix in &fixups {
+        let imp = match &fix.target {
+            LeTarget::Internal { .. } | LeTarget::Entry { .. } => continue,
+            LeTarget::ImportOrdinal { module, ordinal } => ImportRef {
+                library: le_module(&import_modules, *module),
+                name: format!("#{ordinal}"),
+                ordinal: Some(*ordinal),
+                unresolved: true,
+                demangled: None,
+                address: None,
+            },
+            LeTarget::ImportName {
+                module,
+                name_offset,
+            } => ImportRef {
+                library: le_module(&import_modules, *module),
+                name: format!("@{name_offset:#x}"),
+                ordinal: None,
+                unresolved: false,
+                demangled: None,
+                address: None,
+            },
+        };
+        let key: LeImportKey = (
+            imp.library.clone(),
+            imp.name.clone(),
+            imp.ordinal,
+            imp.unresolved,
+            imp.demangled.clone(),
+        );
+        if seen.insert(key) {
+            imports.push(imp);
+        }
+        if imports.len() >= MAX_IMPORTS {
+            break;
+        }
+    }
+    let mut exports = Vec::new();
+    for e in &entries {
+        if exports.len() >= MAX_EXPORTS {
+            break;
+        }
+        let Some(obj) = e
+            .object
+            .checked_sub(1)
+            .and_then(|i| objects.get(i as usize))
+        else {
+            continue;
+        };
+        exports.push(ExportRef {
+            name: e.ordinal.to_string(),
+            address: Some(obj.reloc_base as u64 + e.offset as u64),
+            ordinal: Some(e.ordinal),
+            demangled: None,
+        });
+    }
+    let sections = objects
+        .iter()
+        .zip(segments.iter())
+        .map(|(o, s)| Section {
+            name: format!("obj{}", o.index),
+            vaddr: o.reloc_base as u64,
+            size: o.virtual_size as u64,
+            file_off: 0,
+            file_size: s.data.len() as u64,
+            entropy: section_entropy(&s.data),
+            readable: o.readable,
+            writable: o.writable,
+            executable: o.executable,
+        })
+        .collect();
+    LoadedBinary {
+        format: BinaryFormat::Le,
+        arch: Arch::X86_32,
+        entry,
+        segments,
+        sections,
+        imports,
+        exports,
+        symbols: Vec::new(),
+        pdata_funcs: Vec::new(),
+        tls_callbacks: Vec::new(),
+        init_funcs: Vec::new(),
+        func_starts: Vec::new(),
+        debug_funcs: Vec::new(),
+        relocatable: false,
+        arm_hints: ArmHints::default(),
+        rebase_xrefs: Vec::new(),
+    }
+}
+
+fn le_module(modules: &[String], module: u32) -> String {
+    module
+        .checked_sub(1)
+        .and_then(|i| modules.get(i as usize))
+        .cloned()
+        .unwrap_or_else(|| format!("mod#{module}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1294,5 +1437,77 @@ mod tests {
         assert_eq!(img.objects.len(), 1);
         assert_eq!(img.entry, Some(0x10000));
         assert_eq!(&img.segments[0].data[..4], &DOS_CODE);
+    }
+
+    #[test]
+    fn le_conversion_maps_entry_tables_and_sections() {
+        let img = LeImage {
+            page_size: 0x1000,
+            cpu: 2,
+            os: 3,
+            module_flags: 0,
+            objects: vec![LeObject {
+                index: 1,
+                virtual_size: 0x1000,
+                reloc_base: 0x10000,
+                flags: 0x2005,
+                readable: true,
+                writable: false,
+                executable: true,
+            }],
+            segments: vec![Segment {
+                vaddr: 0x10000,
+                mem_size: 0x1000,
+                data: vec![0x90, 0x90, 0xC3],
+                readable: true,
+                writable: false,
+                executable: true,
+            }],
+            entry: Some(0x10000),
+            fixups: vec![LeFixup {
+                page: 1,
+                sources: vec![0],
+                target: LeTarget::ImportOrdinal {
+                    module: 1,
+                    ordinal: 7,
+                },
+                additive: None,
+            }],
+            entries: vec![LeEntry {
+                ordinal: 1,
+                object: 1,
+                offset: 0,
+                exported: true,
+            }],
+            import_modules: vec!["KERNEL".to_string()],
+            import_procs: vec!["ExitProcess".to_string()],
+        };
+        let bin = convert_le(img);
+        assert_eq!(bin.format, BinaryFormat::Le);
+        assert_eq!(bin.arch, Arch::X86_32);
+        assert_eq!(bin.entry, Some(0x10000));
+        assert_eq!(
+            bin.imports,
+            [ImportRef {
+                library: "KERNEL".to_string(),
+                name: "#7".to_string(),
+                ordinal: Some(7),
+                unresolved: true,
+                demangled: None,
+                address: None,
+            }]
+        );
+        assert_eq!(
+            bin.exports,
+            [ExportRef {
+                name: "1".to_string(),
+                address: Some(0x10000),
+                ordinal: Some(1),
+                demangled: None,
+            }]
+        );
+        assert_eq!(bin.sections.len(), 1);
+        assert_eq!(bin.sections[0].name, "obj1");
+        assert_eq!(bin.sections[0].file_size, 3);
     }
 }

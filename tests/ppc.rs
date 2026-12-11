@@ -12,7 +12,7 @@ mod common;
 
 use binscout::analysis::{DiscoveryReason, analyze};
 use binscout::disasm::{Arch, disasm_range};
-use binscout::loader::{BinaryFormat, LoadedBinary, Segment, load};
+use binscout::format::loader::{BinaryFormat, LoadedBinary, Segment, load};
 
 fn text_seg(vaddr: u64, code: Vec<u8>) -> Segment {
     Segment {

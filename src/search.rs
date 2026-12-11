@@ -7,13 +7,13 @@
 //! match twice. Sections only attribute matches (name plus file offset).
 
 use crate::error::{Error, Result};
-use crate::loader::{BinaryFormat, LoadedBinary};
+use crate::format::loader::{BinaryFormat, LoadedBinary};
 use memchr::memchr;
 
 /// Cap on pattern length in bytes.
 pub const MAX_PATTERN_BYTES: usize = 4096;
 /// Cap on unique file-backed mapped bytes scanned per request.
-pub const MAX_SCAN_BYTES: u64 = crate::loader::MAX_MAPPED_BYTES;
+pub const MAX_SCAN_BYTES: u64 = crate::format::loader::MAX_MAPPED_BYTES;
 
 /// Expected-frequency cost per byte for anchor selection: higher means the
 /// byte is expected more often in mapped binaries, so the lowest-cost
@@ -382,7 +382,7 @@ fn attribute(binary: &LoadedBinary, addr: u64, seg_vaddr: u64) -> (Option<u64>, 
 mod tests {
     use super::*;
     use crate::arch::Arch;
-    use crate::loader::{BinaryFormat, RawOptions, Section, Segment, load_raw};
+    use crate::format::loader::{BinaryFormat, RawOptions, Section, Segment, load_raw};
 
     fn raw_bin(bytes: &[u8]) -> LoadedBinary {
         load_raw(

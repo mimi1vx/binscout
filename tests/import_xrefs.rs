@@ -8,7 +8,7 @@ use std::process::Command;
 
 use binscout::analysis::{DiagnosticKind, XrefKind, analyze};
 use binscout::disasm::Arch;
-use binscout::loader::{BinaryFormat, ImportRef, LoadedBinary, Segment, load};
+use binscout::format::loader::{BinaryFormat, ImportRef, LoadedBinary, Segment, load};
 use binscout::{Project, parse_xref_kind};
 
 use common::{binscout_bin, cleanup, temp_db, tmpdir, write_bin};

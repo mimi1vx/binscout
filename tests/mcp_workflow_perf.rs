@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 use binscout::Project;
 use binscout::analysis::StringsFilter;
 use binscout::disasm::Arch;
-use binscout::loader::RawOptions;
+use binscout::format::loader::RawOptions;
 
 /// Warm-up reps (discarded); measured reps per scenario (≥5 per the plan).
 const WARMUP: usize = 1;

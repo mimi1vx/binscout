@@ -14,7 +14,7 @@ use std::path::Path;
 use binscout::Project;
 use binscout::db::{self, Annotation};
 use binscout::disasm::Arch;
-use binscout::loader::RawOptions;
+use binscout::format::loader::RawOptions;
 use redb::ReadableTable;
 
 // Table handles for hand-crafted sidecars (mirror `binscout::db` layouts).
@@ -218,7 +218,7 @@ fn hit_loads_cached_snapshot() {
                 assert_eq!(hit.meta.content_sha256, sha256);
                 assert_eq!(hit.meta.size, size);
                 let raw = std::fs::read(&bin).expect("read");
-                let loaded = binscout::loader::load(&raw).expect("reload");
+                let loaded = binscout::format::loader::load(&raw).expect("reload");
                 let cached = binscout::analysis::rebuild(
                     hit.arch,
                     &loaded,
@@ -548,7 +548,7 @@ fn healthy_stale_carries_annotations_matches_fresh_and_never_saves() {
     let (stored_meta, stored_summary, stored_edges, stored_xrefs, stored_strings, stored_ann) = {
         let handle = db::open_db(&db).expect("open db");
         let stored = db::load(&handle).expect("load").expect("snapshot exists");
-        let loaded = binscout::loader::load(&bytes).expect("reload");
+        let loaded = binscout::format::loader::load(&bytes).expect("reload");
         let analysis = binscout::analysis::rebuild(
             stored.arch,
             &loaded,
@@ -613,7 +613,7 @@ fn healthy_stale_carries_annotations_matches_fresh_and_never_saves() {
             .expect("old snapshot intact");
         assert_eq!(stored.meta, stored_meta);
         assert_eq!(stored.annotations, stored_ann);
-        let old_bin = binscout::loader::load(&bytes).expect("reload");
+        let old_bin = binscout::format::loader::load(&bytes).expect("reload");
         let rebuilt = stored.rebuild(&old_bin).expect("rebuild");
         assert_eq!(rebuilt.summary(), stored_summary);
         assert_eq!(rebuilt.call_edges(), stored_edges);

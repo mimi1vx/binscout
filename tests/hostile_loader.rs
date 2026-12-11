@@ -4,7 +4,7 @@
 //! containers). Tests only: no production code is exercised beyond the
 //! public `loader::load` / `analysis::analyze` / `Project` surfaces.
 //!
-//! Caps the bounds derive from (all in `src/loader.rs`):
+//! Caps the bounds derive from (all in `src/format/loader/mod.rs`):
 //! `MAX_SEGMENTS` 256 (:24), `MAX_SECTIONS` 2048 (:26),
 //! `MAX_MAPPED_BYTES` 256 MiB (:29), `MAX_IMPORTS`/`MAX_EXPORTS` 100_000
 //! (:31/:33), `MAX_INPUT_BYTES` 512 MiB (:45), `MAX_METADATA_BYTES`
@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use binscout::analysis::analyze;
 use binscout::error::Error;
-use binscout::loader::{
+use binscout::format::loader::{
     MAX_EXPORTS, MAX_IMPORTS, MAX_MAPPED_BYTES, MAX_SECTIONS, MAX_SEGMENTS, is_recognized, load,
 };
 
@@ -844,7 +844,7 @@ fn fixture_sets() -> Vec<FixtureSet> {
     ]
 }
 
-/// LE fields the LE reader validates outright (`src/loader/le.rs`
+/// LE fields the LE reader validates outright (`src/format/loader/le.rs`
 /// `parse_le`): corruptions must be typed errors, never an Ok parse.
 /// Via `loader::load` unconditionally; the Project-open raw-fallback
 /// contract is asserted separately for recognized bytes.

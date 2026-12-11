@@ -230,7 +230,7 @@ fn resolve_db_str(db: &str) -> String {
 fn open_uncached(
     binary: &str,
     db: Option<&str>,
-    raw_opts: Option<crate::loader::RawOptions>,
+    raw_opts: Option<crate::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &crate::DebugOptions,
     import_root: Option<&Path>,
@@ -276,7 +276,9 @@ fn debug_options(pdb: Option<String>, debug_file: Option<String>) -> crate::Debu
 }
 
 /// Parse an MCP `raw` object through the shared CLI/MCP validator.
-fn raw_options(raw: Option<&RawParams>) -> Result<Option<crate::loader::RawOptions>, ErrorData> {
+fn raw_options(
+    raw: Option<&RawParams>,
+) -> Result<Option<crate::format::loader::RawOptions>, ErrorData> {
     let (present, arch, base, entry) = match raw {
         None => (false, None, None, None),
         Some(r) => (
@@ -1812,7 +1814,7 @@ impl BinscoutMcp {
     fn cache_key(
         binary: &str,
         db: Option<&str>,
-        raw_opts: Option<crate::loader::RawOptions>,
+        raw_opts: Option<crate::format::loader::RawOptions>,
         fat_arch: Option<&str>,
         debug: &crate::DebugOptions,
     ) -> Result<Option<(CacheKey, u64, SystemTime)>, ErrorData> {

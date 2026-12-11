@@ -6,7 +6,7 @@ mod common;
 
 use binscout::disasm::{Arch, disasm_range};
 use binscout::error::Error;
-use binscout::loader::le::{LeFixup, LeTarget, is_le, parse_le};
+use binscout::format::loader::le::{LeFixup, LeTarget, is_le, parse_le};
 
 const LE_OFF: usize = 0x40;
 const CODE: [u8; 4] = [0x55, 0x89, 0xE5, 0xC3]; // push ebp; mov ebp,esp; ret
@@ -259,7 +259,7 @@ fn dos4gw_project_analysis_finds_entry_function() {
     let p = binscout::Project::open_with_db(&bin, &db).expect("DOS4GW-style LE must open");
     assert_eq!(
         p.snapshot().binary().format,
-        binscout::loader::BinaryFormat::Le
+        binscout::format::loader::BinaryFormat::Le
     );
     assert_eq!(p.snapshot().binary().arch, binscout::disasm::Arch::X86_32);
     let funcs = p.query().functions_resolved(0, 100);

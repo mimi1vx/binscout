@@ -10,7 +10,7 @@ use serde_json::Value;
 use binscout::analysis::analyze_raw;
 use binscout::disasm::Arch;
 use binscout::flirt::{SIGNATURES, hints_for_analysis, match_leading};
-use binscout::loader::RawOptions;
+use binscout::format::loader::RawOptions;
 
 use common::{binscout_bin, cleanup, temp_db, tmpdir, write_bin};
 

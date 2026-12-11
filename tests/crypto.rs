@@ -8,7 +8,7 @@ use std::process::Command;
 use binscout::Project;
 use binscout::disasm::Arch;
 use binscout::error::Error;
-use binscout::loader::{RawOptions, section_entropy};
+use binscout::format::loader::{RawOptions, section_entropy};
 
 use common::{binscout_bin, builders, cleanup, temp_db, tmpdir, write_bin, write_fixture};
 

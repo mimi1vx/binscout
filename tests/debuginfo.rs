@@ -454,7 +454,7 @@ fn write_sh(f: &mut [u8], shoff: usize, s: ShSpec) {
 #[test]
 fn dwarf_loader_collects_subprogram_rows() {
     let elf = dwarf_elf(true);
-    let bin = binscout::loader::load(&elf).expect("fixture must load");
+    let bin = binscout::format::loader::load(&elf).expect("fixture must load");
     let funcs = &bin.debug_funcs;
     assert_eq!(funcs.len(), 4, "one row per subprogram: {funcs:?}");
     assert_eq!(funcs[0].address, 0x400000);
@@ -644,14 +644,18 @@ fn pdb_end_to_end_names_and_bounds() {
 #[test]
 fn pdb_funcs_map_procedures_to_bounds() {
     let pe = include_bytes!("fixtures/pdb-mini.exe");
-    let pdb = binscout::loader::debuginfo::DebugFile {
+    let pdb = binscout::format::loader::debuginfo::DebugFile {
         bytes: include_bytes!("fixtures/pdb-mini.pdb").to_vec(),
         label: "--pdb pdb-mini.pdb".to_string(),
     };
     let mut meta = 0u64;
-    let funcs =
-        binscout::loader::debuginfo::pdb_funcs(pe, &pdb, binscout::disasm::Arch::X86_64, &mut meta)
-            .expect("fixture pdb must parse");
+    let funcs = binscout::format::loader::debuginfo::pdb_funcs(
+        pe,
+        &pdb,
+        binscout::disasm::Arch::X86_64,
+        &mut meta,
+    )
+    .expect("fixture pdb must parse");
     // Two publics plus two procedures dedupe to two rows; the helper
     // public (no length) loses to the procedure (with length), so both
     // rows keep exact bounds.

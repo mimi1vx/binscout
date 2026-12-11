@@ -13,8 +13,8 @@
 
 use binscout::analysis::{DiscoveryReason, XrefKind, analyze};
 use binscout::disasm::Arch;
+use binscout::format::loader::{ArmHints, BinaryFormat, LoadedBinary, Segment, load};
 use binscout::ir::lift_range;
-use binscout::loader::{ArmHints, BinaryFormat, LoadedBinary, Segment, load};
 use binscout::pseudo::render_function;
 
 fn text_seg(vaddr: u64, code: Vec<u8>) -> Segment {

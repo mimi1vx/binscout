@@ -12,7 +12,7 @@ use binscout::flirt::{
     SIGNATURE_FILE_VERSION, crc32_ieee, generate_for_function, load_signature_file,
     match_leading_runtime,
 };
-use binscout::loader::RawOptions;
+use binscout::format::loader::RawOptions;
 
 use common::{binscout_bin, cleanup, temp_db, tmpdir, write_bin};
 

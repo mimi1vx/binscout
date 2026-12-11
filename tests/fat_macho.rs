@@ -8,7 +8,7 @@ mod common;
 use binscout::db::{self, StoredMapping};
 use binscout::disasm::Arch;
 use binscout::error::Error;
-use binscout::loader::{BinaryFormat, load, load_with_slice};
+use binscout::format::loader::{BinaryFormat, load, load_with_slice};
 
 const CPU_TYPE_X86_64: u32 = 0x0100_0007;
 const CPU_SUBTYPE_X86_64_ALL: u32 = 3;
@@ -138,7 +138,7 @@ fn two_slice_fat32() -> Vec<u8> {
 #[test]
 fn fat_without_selection_errors_listing_archs() {
     let fat = two_slice_fat32();
-    assert!(binscout::loader::is_recognized(&fat));
+    assert!(binscout::format::loader::is_recognized(&fat));
     let err = load(&fat).unwrap_err();
     assert!(
         matches!(err, Error::Invalid(_)),
@@ -518,7 +518,7 @@ fn fat_open_mapped_threads_selection_end_to_end() {
     assert_eq!(again.snapshot().binary().arch, Arch::Aarch64);
 
     // Explicit raw and fat selections are exclusive.
-    let raw = binscout::loader::RawOptions {
+    let raw = binscout::format::loader::RawOptions {
         base: 0x1000,
         arch: Arch::X86_64,
         entry: None,

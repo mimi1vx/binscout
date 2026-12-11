@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use binscout::analysis::{MAX_CALL_DEPTH, analyze_raw};
 use binscout::disasm::Arch;
-use binscout::loader::RawOptions;
+use binscout::format::loader::RawOptions;
 
 use common::{binscout_bin, cleanup, mcp_bin, temp_db, tmpdir, write_bin};
 

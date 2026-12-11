@@ -14,7 +14,7 @@ use binscout::analysis::{
 };
 use binscout::disasm::Arch;
 use binscout::error::Error;
-use binscout::loader::{BinaryFormat, ExportRef, LoadedBinary, RawOptions, Segment};
+use binscout::format::loader::{BinaryFormat, ExportRef, LoadedBinary, RawOptions, Segment};
 use redb::ReadableTable;
 
 fn x64(bytes: &[u8], base: u64, entry: Option<u64>) -> Analysis {

@@ -1,13 +1,13 @@
 //! Input plus aggregate metadata budgets (rsdbg-z5o.12).
 //!
 //! Policy under test (see rustdoc on the constants). Input
-//! [`binscout::loader::MAX_INPUT_BYTES`] (512 MiB, twice mapped) bounds the
+//! [`binscout::format::loader::MAX_INPUT_BYTES`] (512 MiB, twice mapped) bounds the
 //! pre-parse read; containers with unmapped overlays still open. Per-name
-//! [`binscout::loader::MAX_NAME_BYTES`] (4 KiB) bounds one decoded
+//! [`binscout::format::loader::MAX_NAME_BYTES`] (4 KiB) bounds one decoded
 //! section/library/symbol name, checked before copying and after the up to
 //! 3x replacement-character expansion. Demangled
-//! [`binscout::loader::MAX_DEMANGLED_BYTES`] (8 KiB) bounds one C++
-//! demangled output. Aggregate [`binscout::loader::MAX_METADATA_BYTES`]
+//! [`binscout::format::loader::MAX_DEMANGLED_BYTES`] (8 KiB) bounds one C++
+//! demangled output. Aggregate [`binscout::format::loader::MAX_METADATA_BYTES`]
 //! (16 MiB) bounds the sum of owned names plus demangled copies; sharing a
 //! long name across rows does not dodge it. Snapshot [`binscout::db`] row
 //! counts plus the 64 MiB aggregate and 8 KiB per annotation field bound
@@ -24,7 +24,7 @@ use std::process::{Command, Stdio};
 
 use binscout::db;
 use binscout::error::Error;
-use binscout::loader::{
+use binscout::format::loader::{
     MAX_DEMANGLED_BYTES, MAX_INPUT_BYTES, MAX_METADATA_BYTES, MAX_NAME_BYTES, load,
 };
 
@@ -434,7 +434,7 @@ fn small_unmapped_overlay_accepted() {
     let mut bytes = minimal_elf_code();
     bytes.extend(vec![0u8; 2 * 1024 * 1024]); // 2 MiB debug-style overlay
     let bin = load(&bytes).expect("2 MiB overlay under input cap passes");
-    assert_eq!(bin.format, binscout::loader::BinaryFormat::Elf);
+    assert_eq!(bin.format, binscout::format::loader::BinaryFormat::Elf);
     assert_eq!(bin.segments[0].data.len(), 3);
 }
 
@@ -445,7 +445,7 @@ fn overlay_past_mapped_cap_still_accepted_under_input_cap() {
     let mut bytes = minimal_elf_code();
     bytes.resize(260 * 1024 * 1024, 0);
     let bin = load(&bytes).expect("260 MiB overlay passes under 512 MiB input cap");
-    assert_eq!(bin.format, binscout::loader::BinaryFormat::Elf);
+    assert_eq!(bin.format, binscout::format::loader::BinaryFormat::Elf);
     assert_eq!(bin.segments[0].data.len(), 3);
 }
 
@@ -458,9 +458,9 @@ fn oversize_is_limit_not_invalid_never_raw_fallback() {
     let err = load(&over).unwrap_err();
     assert!(is_limit(&err));
     // A Limit must not be reinterpreted as garbage-then-raw.
-    let raw = binscout::loader::load_raw(
+    let raw = binscout::format::loader::load_raw(
         &over,
-        binscout::loader::RawOptions {
+        binscout::format::loader::RawOptions {
             base: 0,
             arch: binscout::disasm::Arch::X86_64,
             entry: None,

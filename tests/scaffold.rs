@@ -74,7 +74,7 @@ fn fixture_blobs_byte_identical() {
 #[test]
 fn pe32_basic_loads_with_expected_shape() {
     use binscout::disasm::Arch;
-    use binscout::loader::{BinaryFormat, load};
+    use binscout::format::loader::{BinaryFormat, load};
 
     let bytes = common::fixture_bytes(builders::BASIC_NAME);
     let bin = load(&bytes).expect("synthetic PE32 must load");
@@ -88,7 +88,7 @@ fn pe32_basic_loads_with_expected_shape() {
     assert_eq!(bin.sections[2].vaddr, builders::DATA_VA);
     assert_eq!(
         bin.exports,
-        [binscout::loader::ExportRef {
+        [binscout::format::loader::ExportRef {
             name: builders::BASIC_EXPORT.to_string(),
             address: Some(builders::BASIC_ENTRY_VA),
             ordinal: None,
@@ -136,7 +136,7 @@ fn pe32_basic_opens_end_to_end() {
 #[test]
 fn pe32_ordinals_loads_ordinal_and_mangled_imports() {
     use binscout::disasm::Arch;
-    use binscout::loader::{BinaryFormat, load};
+    use binscout::format::loader::{BinaryFormat, load};
 
     let bytes = common::fixture_bytes(builders::ORDINALS_NAME);
     let bin = load(&bytes).expect("ordinals PE32 must load");
@@ -161,7 +161,7 @@ fn pe32_ordinals_loads_ordinal_and_mangled_imports() {
 
 #[test]
 fn le_fixture_parses_as_le() {
-    use binscout::loader::{BinaryFormat, le, load};
+    use binscout::format::loader::{BinaryFormat, le, load};
 
     let bytes = common::fixture_bytes(builders::LE_NAME);
     assert!(le::is_le(&bytes));
@@ -177,7 +177,7 @@ fn le_fixture_opens_and_analyzes_as_x86_32() {
     let p = binscout::Project::open_with_db(&bin, &db).expect("synthetic LE must open");
     assert_eq!(
         p.snapshot().binary().format,
-        binscout::loader::BinaryFormat::Le
+        binscout::format::loader::BinaryFormat::Le
     );
     assert_eq!(p.snapshot().binary().arch, binscout::disasm::Arch::X86_32);
     assert_eq!(p.snapshot().binary().entry, Some(0x10000));
@@ -191,7 +191,7 @@ fn le_fixture_opens_and_analyzes_as_x86_32() {
 
 #[test]
 fn truncated_le_never_falls_back_to_raw() {
-    use binscout::loader::le::is_le;
+    use binscout::format::loader::le::is_le;
 
     let dir = common::tmpdir("l1-trunc");
     let mut bytes = common::fixture_bytes(builders::LE_NAME);
@@ -218,7 +218,7 @@ fn unrecognized_bytes_still_fall_back_to_raw() {
     let p = common::open_test_project(&dir, builders::GARBAGE_NAME);
     assert_eq!(
         p.snapshot().binary().format,
-        binscout::loader::BinaryFormat::Raw
+        binscout::format::loader::BinaryFormat::Raw
     );
     assert_eq!(p.snapshot().binary().arch, binscout::disasm::Arch::X86_64);
     common::cleanup(&dir);

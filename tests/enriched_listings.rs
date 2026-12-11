@@ -13,7 +13,7 @@ use std::process::Command;
 use serde_json::Value;
 
 use binscout::disasm::Arch;
-use binscout::loader::RawOptions;
+use binscout::format::loader::RawOptions;
 
 use common::{binscout_bin, cleanup, temp_db, tmpdir, write_bin};
 

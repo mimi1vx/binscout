@@ -531,7 +531,7 @@ fn open_raw_headers(bin: &std::path::Path, db: &std::path::Path) -> Value {
     let proj = binscout::Project::open_raw(
         bin,
         db,
-        binscout::loader::RawOptions {
+        binscout::format::loader::RawOptions {
             base: 0x1000,
             arch: binscout::disasm::Arch::X86_64,
             entry: None,
@@ -569,7 +569,10 @@ fn headers_container_members_capped_and_names_clipped() {
     let db = common::temp_db(&dir, "many");
     let v = open_raw_headers(&bin, &db);
     let members = v["container"]["members"].as_array().expect("members");
-    assert_eq!(members.len(), binscout::loader::MAX_CONTAINER_MEMBERS);
+    assert_eq!(
+        members.len(),
+        binscout::format::loader::MAX_CONTAINER_MEMBERS
+    );
     assert_eq!(members[0], "f000.txt");
     assert_eq!(members[127], "f127.txt");
 

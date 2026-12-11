@@ -150,7 +150,7 @@ fn bytes_view_ptr_width_follows_arch() {
     let p = Project::open_raw(
         &bin,
         &db,
-        binscout::loader::RawOptions {
+        binscout::format::loader::RawOptions {
             base: 0x1000,
             arch: binscout::disasm::Arch::X86_32,
             entry: None,

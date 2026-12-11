@@ -12,11 +12,11 @@ pub mod diff;
 pub mod disasm;
 pub mod error;
 pub mod flirt;
+pub mod format;
 pub mod gopclntab;
 pub mod headers;
 pub mod ident;
 pub mod ir;
-pub mod loader;
 pub mod mcp;
 pub mod patch;
 pub mod protocol;
@@ -37,7 +37,7 @@ use std::sync::OnceLock;
 use crate::analysis::{AnalysisSummary, DiagnosticKind, SeedMode, Xref, XrefKind};
 use crate::annotate::Annotate;
 use crate::error::{Error, Result};
-use crate::loader::{LoadedBinary, RawOptions, load_raw, load_raw_vec, load_with_debug};
+use crate::format::loader::{LoadedBinary, RawOptions, load_raw, load_raw_vec, load_with_debug};
 use crate::query::{BytesAs, BytesEndian, Query};
 use crate::scan::strings::StringHit;
 use crate::snapshot::{LoaderSnapshot, Snapshot, Source};
@@ -80,7 +80,7 @@ pub fn parse_raw_arch(s: &str) -> Result<crate::arch::Arch> {
 /// strings. Returns `None` for auto mode (unchanged container detection
 /// with raw x86-64-at-0 fallback) and `Some` for explicit raw. Entry
 /// range/alignment and base-plus-length overflow are validated later in
-/// [`crate::loader::load_raw`], so explicit failures error without falling
+/// [`crate::format::loader::load_raw`], so explicit failures error without falling
 /// back to another mode.
 ///
 /// # Errors
@@ -298,7 +298,7 @@ fn confine_open_inputs(
 /// Shared by the CLI and MCP so every binary-taking operation interprets
 /// options identically: `raw` `Some` opens the explicit mapping with no
 /// fallback, `fat_arch` `Some` analyzes that fat slice (passed through
-/// unchanged to [`crate::loader::load_with_slice`]; missing/unknown
+/// unchanged to [`crate::format::loader::load_with_slice`]; missing/unknown
 /// selections on fat input error listing the available archs, and any
 /// selection on thin input errors), `debug` attaches DWARF/PDB function
 /// rows (see [`DebugOptions`]), and `None` preserves auto detection
@@ -307,7 +307,7 @@ fn confine_open_inputs(
 ///
 /// # Errors
 /// Same as [`Project::open`] plus raw-mapping validation from
-/// [`crate::loader::load_raw`], plus [`Error::Invalid`] when raw and fat
+/// [`crate::format::loader::load_raw`], plus [`Error::Invalid`] when raw and fat
 /// selections are combined, plus [`Error::Io`]/[`Error::NotFound`] when a
 /// debug file cannot be read, plus [`Error::Invalid`] when the DB path
 /// resolves to the analyzed binary.
@@ -509,7 +509,7 @@ struct OpenInputs {
 /// once the open completes; the id always joins the cache identity.
 struct OpenDebug {
     id: db::DebugId,
-    inputs: crate::loader::debuginfo::DebugInputs,
+    inputs: crate::format::loader::debuginfo::DebugInputs,
 }
 
 /// Cheap snapshot identity without the wide hash: mirrors the
@@ -606,12 +606,12 @@ fn read_open_inputs(
 /// the input cap, [`Error::Io`] on I/O failure.
 fn read_debug_inputs(debug: &DebugOptions) -> Result<OpenDebug> {
     let mut id = db::DebugId::default();
-    let mut inputs = crate::loader::debuginfo::DebugInputs::none();
+    let mut inputs = crate::format::loader::debuginfo::DebugInputs::none();
     if let Some(path) = &debug.pdb {
         let bytes = read_input_bytes(path)?;
         id.pdb_hash = db::content_hash(&bytes);
         id.pdb_size = bytes.len() as u64;
-        inputs.pdb = Some(crate::loader::debuginfo::DebugFile {
+        inputs.pdb = Some(crate::format::loader::debuginfo::DebugFile {
             bytes,
             label: format!("--pdb {}", path.display()),
         });
@@ -620,7 +620,7 @@ fn read_debug_inputs(debug: &DebugOptions) -> Result<OpenDebug> {
         let bytes = read_input_bytes(path)?;
         id.dwarf_hash = db::content_hash(&bytes);
         id.dwarf_size = bytes.len() as u64;
-        inputs.external = Some(crate::loader::debuginfo::DebugFile {
+        inputs.external = Some(crate::format::loader::debuginfo::DebugFile {
             bytes,
             label: format!("--debug-file {}", path.display()),
         });
@@ -1057,21 +1057,21 @@ fn reload_binary(
     bytes: Vec<u8>,
     raw: Option<RawOptions>,
     fat_arch: Option<&str>,
-    debug: &crate::loader::debuginfo::DebugInputs,
+    debug: &crate::format::loader::debuginfo::DebugInputs,
 ) -> Result<LoadedBinary> {
     match raw {
         Some(opts) => {
             let mut bin = load_raw_vec(bytes, opts)?;
             if let Some(ext) = &debug.external {
                 let mut meta_bytes: u64 = 0;
-                let funcs = crate::loader::debuginfo::dwarf_funcs(
+                let funcs = crate::format::loader::debuginfo::dwarf_funcs(
                     &ext.bytes,
                     &ext.label,
                     bin.arch,
                     &mut meta_bytes,
                 )?;
                 bin.debug_funcs =
-                    crate::loader::filter_debug_funcs(funcs, &bin.sections, &bin.segments);
+                    crate::format::loader::filter_debug_funcs(funcs, &bin.sections, &bin.segments);
             }
             Ok(bin)
         }
@@ -1083,8 +1083,8 @@ fn reload_binary(
 ///
 /// Opens the path once and accumulates 64 KiB chunks with checked
 /// arithmetic, so `stat`-then-read races and mid-read growth cannot dodge
-/// [`crate::loader::MAX_INPUT_BYTES`]. Containers larger than
-/// [`crate::loader::MAX_MAPPED_BYTES`] still open when their mapped bytes
+/// [`crate::format::loader::MAX_INPUT_BYTES`]. Containers larger than
+/// [`crate::format::loader::MAX_MAPPED_BYTES`] still open when their mapped bytes
 /// fit: unmapped overlays/debug data are accepted up to the input cap.
 /// Oversize returns [`Error::Limit`] (never `Invalid`), so
 /// [`load_or_raw`] does not fall back to raw.
@@ -1108,7 +1108,7 @@ fn read_input_bytes(path: &Path) -> Result<Vec<u8>> {
         std::io::ErrorKind::NotFound => Error::NotFound(path.display().to_string()),
         _ => Error::Io(format!("read {}: {e}", path.display())),
     })?;
-    let cap = crate::loader::MAX_INPUT_BYTES;
+    let cap = crate::format::loader::MAX_INPUT_BYTES;
     // One allocation for the common case: the stat size is only a capacity
     // hint (a growing file still hits the checked cap chunk by chunk), and
     // sparse files merely reserve address space until bytes are written.
@@ -1152,7 +1152,7 @@ fn read_stream_capped(
 
 /// Container parse with raw x86-64 fallback for unrecognized bytes.
 ///
-/// `fat_arch` passes through to [`load_with_debug`](crate::loader::load_with_debug):
+/// `fat_arch` passes through to [`load_with_debug`](crate::format::loader::load_with_debug):
 /// it selects the slice for fat input (missing/unknown selections error
 /// listing the available archs) and errors for thin containers. An
 /// explicit selection also disables the raw fallback, so unrecognized
@@ -1169,12 +1169,14 @@ fn read_stream_capped(
 fn load_or_raw(
     bytes: &[u8],
     fat_arch: Option<&str>,
-    debug: &crate::loader::debuginfo::DebugInputs,
+    debug: &crate::format::loader::debuginfo::DebugInputs,
 ) -> Result<LoadedBinary> {
     match load_with_debug(bytes, fat_arch, debug) {
         Ok(bin) => Ok(bin),
         Err(Error::Invalid(_))
-            if fat_arch.is_none() && debug.is_empty() && !crate::loader::is_recognized(bytes) =>
+            if fat_arch.is_none()
+                && debug.is_empty()
+                && !crate::format::loader::is_recognized(bytes) =>
         {
             load_raw(
                 bytes,

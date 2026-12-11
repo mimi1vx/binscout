@@ -1138,7 +1138,7 @@ fn warn(msg: &str) {
 fn open(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1151,7 +1151,7 @@ fn open(
 fn open_loader(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1186,7 +1186,7 @@ fn opt_addr(s: Option<&str>) -> binscout::error::Result<Option<u64>> {
 fn load(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1244,7 +1244,7 @@ fn functions_filter(
 fn functions(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1265,7 +1265,7 @@ fn functions(
 fn func(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1283,7 +1283,7 @@ fn func(
 fn blocks(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1305,7 +1305,7 @@ fn blocks(
 fn block_insns(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1331,7 +1331,7 @@ fn block_insns(
 fn diagnostics(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1354,7 +1354,7 @@ fn diagnostics(
 fn disasm(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1373,7 +1373,7 @@ fn disasm(
 fn bytes(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1403,7 +1403,7 @@ fn bytes(
 fn type_hint(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1433,7 +1433,7 @@ fn type_hint(
 fn cfg(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1446,7 +1446,7 @@ fn cfg(
 fn structure(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1460,7 +1460,7 @@ fn structure(
 fn pseudo(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1477,7 +1477,7 @@ fn pseudo(
 fn callees(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1500,7 +1500,7 @@ fn callees(
 fn callers(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1523,7 +1523,7 @@ fn callers(
 fn slice(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1546,7 +1546,7 @@ fn slice(
 fn xrefs(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1574,7 +1574,7 @@ fn xrefs(
 fn strings(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1646,7 +1646,7 @@ fn strings_from_project(
 fn symbols(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1663,7 +1663,7 @@ fn symbols(
 fn stack_strings(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1681,7 +1681,7 @@ fn stack_strings(
 fn sections(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1698,7 +1698,7 @@ fn sections(
 fn ir(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1717,7 +1717,7 @@ fn ir_coverage(
     arch: &str,
     binary: Option<&std::path::Path>,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1741,7 +1741,7 @@ fn ir_coverage(
 fn stats(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1754,7 +1754,7 @@ fn stats(
 fn headers(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1771,7 +1771,7 @@ fn headers(
 fn flirt_hints(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1798,7 +1798,7 @@ fn flirt_hints(
 fn sig_gen(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1815,7 +1815,7 @@ fn sig_gen(
 fn go_funcs(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1833,7 +1833,7 @@ fn go_funcs(
 fn annotate(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1854,7 +1854,7 @@ fn annotate(
 fn define_func(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1871,7 +1871,7 @@ fn define_func(
 fn undefine_func(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1890,7 +1890,7 @@ fn undefine_func(
 fn search_bytes(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1925,7 +1925,7 @@ fn search_bytes(
 fn crypto_scan(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1946,7 +1946,7 @@ fn crypto_scan(
 fn scan_yara(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1965,7 +1965,7 @@ fn scan_yara(
 fn annotations_export(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -1984,7 +1984,7 @@ fn annotations_export(
 fn annotations_import(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -2016,7 +2016,7 @@ fn bindiff(
     global_db: Option<&std::path::Path>,
     db_a: Option<&std::path::Path>,
     db_b: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -2057,7 +2057,7 @@ fn diff_func(
     global_db: Option<&std::path::Path>,
     db_a: Option<&std::path::Path>,
     db_b: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
@@ -2094,7 +2094,7 @@ fn diff_func(
 fn patch(
     binary: &std::path::Path,
     db: Option<&std::path::Path>,
-    raw: Option<binscout::loader::RawOptions>,
+    raw: Option<binscout::format::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,

@@ -11,7 +11,7 @@ mod common;
 
 use binscout::Project;
 use binscout::disasm::Arch;
-use binscout::loader::RawOptions;
+use binscout::format::loader::RawOptions;
 
 const BASE: u64 = 0x1000;
 const FUNCTIONS: usize = 200;

@@ -8,7 +8,7 @@
 
 use binscout::analysis::{DiscoveryReason, analyze};
 use binscout::disasm::Arch;
-use binscout::loader::{BinaryFormat, LoadedBinary, Segment};
+use binscout::format::loader::{BinaryFormat, LoadedBinary, Segment};
 
 #[test]
 fn odd_arm_entry_seeds_thumb_mode() {

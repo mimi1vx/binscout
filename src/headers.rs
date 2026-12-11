@@ -23,7 +23,7 @@
 //! `[bans] multiple-versions` gate). `tlsh`/`ssdeep` stay out for the same
 //! reason: new deps need a `deny.toml` review first.
 
-use crate::loader::{BinaryFormat, ImportRef, LoadedBinary};
+use crate::format::loader::{BinaryFormat, ImportRef, LoadedBinary};
 
 /// Per-string clip in characters: long paths and dylib names stay bounded.
 pub const MAX_HEADER_STR: usize = 256;
@@ -189,7 +189,7 @@ fn md5_hex(data: &[u8]) -> String {
 ///
 /// ```
 /// use binscout::headers::imphash;
-/// use binscout::loader::ImportRef;
+/// use binscout::format::loader::ImportRef;
 /// let imports = vec![ImportRef {
 ///     library: "KERNEL32.dll".to_string(),
 ///     name: "CreateFileA".to_string(),
@@ -301,7 +301,7 @@ fn guid_dashed(b: &[u8; 16]) -> String {
 /// For NUL-terminated strings and blobs of unknown length use
 /// [`pe_rva_tail`], which returns the bounded tail instead.
 /// Exactly `len` file-backed bytes at `va` within one segment, if any.
-fn seg_bytes(segments: &[crate::loader::Segment], va: u64, len: usize) -> Option<&[u8]> {
+fn seg_bytes(segments: &[crate::format::loader::Segment], va: u64, len: usize) -> Option<&[u8]> {
     for seg in segments {
         let Some(off) = va.checked_sub(seg.vaddr) else {
             continue;
@@ -320,7 +320,7 @@ fn seg_bytes(segments: &[crate::loader::Segment], va: u64, len: usize) -> Option
 }
 
 /// File-backed tail at `va` within one segment, if any.
-fn seg_tail(segments: &[crate::loader::Segment], va: u64) -> Option<&[u8]> {
+fn seg_tail(segments: &[crate::format::loader::Segment], va: u64) -> Option<&[u8]> {
     for seg in segments {
         let Some(off) = va.checked_sub(seg.vaddr) else {
             continue;
@@ -1529,7 +1529,7 @@ fn fat_slice_for(bytes: &[u8], arch: crate::arch::Arch) -> Option<&[u8]> {
             )
         };
         let end = off.checked_add(size)?;
-        if size == 0 || size > crate::loader::MAX_INPUT_BYTES {
+        if size == 0 || size > crate::format::loader::MAX_INPUT_BYTES {
             return None;
         }
         return bytes
@@ -1694,7 +1694,7 @@ fn macho_headers(bytes: &[u8], arch: crate::arch::Arch) -> Option<serde_json::Va
 /// Falls back to the loader's format when the bytes carry no recognized
 /// magic (explicit-raw opens of arbitrary blobs).
 fn detect_format(bytes: &[u8], loaded: &LoadedBinary) -> &'static str {
-    if crate::loader::le::is_le(bytes) {
+    if crate::format::loader::le::is_le(bytes) {
         return "le";
     }
     match object::FileKind::parse(bytes) {
@@ -1742,7 +1742,7 @@ fn detect_format(bytes: &[u8], loaded: &LoadedBinary) -> &'static str {
 /// ```
 ///
 /// `container` is `{"kind": "zip", "members": [...]}` (member names
-/// capped at [`crate::loader::MAX_CONTAINER_MEMBERS`] and clipped to
+/// capped at [`crate::format::loader::MAX_CONTAINER_MEMBERS`] and clipped to
 /// [`MAX_HEADER_STR`] characters) when the bytes sniff as an archive
 /// container — reachable on explicit-raw opens, since auto opens fail
 /// `Unsupported` in the loader first — and `null` otherwise. Additive
@@ -1764,14 +1764,14 @@ pub fn headers_of(bytes: &[u8], loaded: &LoadedBinary, sha256: &str) -> serde_js
         "macho" => (None, None, macho_headers(bytes, loaded.arch)),
         _ => (None, None, None),
     };
-    let container = match crate::loader::sniff_container(bytes) {
+    let container = match crate::format::loader::sniff_container(bytes) {
         Ok(Some(info)) => Some(serde_json::json!({
             "kind": info.kind,
             "members": info.members.iter().map(|m| clip(m)).collect::<Vec<_>>(),
         })),
         Ok(None) => None,
         // Truncated ZIP under an explicit-raw open: still name the kind.
-        Err(_) => crate::loader::container_kind(bytes)
+        Err(_) => crate::format::loader::container_kind(bytes)
             .map(|kind| serde_json::json!({"kind": kind, "members": []})),
     };
     serde_json::json!({
@@ -1888,12 +1888,12 @@ mod tests {
     fn bin_at(image_base: u64, rva: u32, data: Vec<u8>) -> LoadedBinary {
         let vaddr = image_base + u64::from(rva);
         let file_size = data.len() as u64;
-        let entropy = crate::loader::section_entropy(&data);
+        let entropy = crate::format::loader::section_entropy(&data);
         LoadedBinary {
             format: BinaryFormat::Pe,
             arch: crate::arch::Arch::X86_32,
             entry: None,
-            segments: vec![crate::loader::Segment {
+            segments: vec![crate::format::loader::Segment {
                 vaddr,
                 mem_size: file_size,
                 data,
@@ -1901,7 +1901,7 @@ mod tests {
                 writable: false,
                 executable: false,
             }],
-            sections: vec![crate::loader::Section {
+            sections: vec![crate::format::loader::Section {
                 name: ".rsrc".to_string(),
                 vaddr,
                 size: file_size,
