@@ -318,6 +318,7 @@ mod tests {
             debug_funcs: Vec::new(),
             relocatable: false,
             arm_hints: Default::default(),
+            rebase_xrefs: Vec::new(),
         };
         let hits = scan(&bin, None, Some(".rodata")).expect("section scan");
         assert_eq!(hits.len(), 1, "only the sigma matches: {hits:?}");

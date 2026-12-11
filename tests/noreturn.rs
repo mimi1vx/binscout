@@ -61,6 +61,7 @@ fn image_with_import(format: BinaryFormat, name: &str, code: Vec<u8>) -> LoadedB
         debug_funcs: Vec::new(),
         relocatable: false,
         arm_hints: Default::default(),
+        rebase_xrefs: Vec::new(),
     }
 }
 

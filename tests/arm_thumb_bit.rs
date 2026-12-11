@@ -38,6 +38,7 @@ fn odd_arm_entry_seeds_thumb_mode() {
         debug_funcs: Vec::new(),
         relocatable: false,
         arm_hints: Default::default(),
+        rebase_xrefs: Vec::new(),
     };
     let a = analyze(&bin).expect("synthetic arm elf must analyze");
     assert!(

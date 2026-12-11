@@ -61,6 +61,7 @@ fn rv64_bin_segs(entry: Option<u64>, segments: Vec<Segment>) -> LoadedBinary {
         debug_funcs: Vec::new(),
         relocatable: false,
         arm_hints: Default::default(),
+        rebase_xrefs: Vec::new(),
     }
 }
 

@@ -479,6 +479,7 @@ fn stub_binary(stub_addrs: [Option<u64>; 2]) -> LoadedBinary {
         debug_funcs: Vec::new(),
         relocatable: false,
         arm_hints: Default::default(),
+        rebase_xrefs: Vec::new(),
     }
 }
 
@@ -849,6 +850,185 @@ fn macho_chained_x86_64() -> Vec<u8> {
     macho_chained(0x0100_0007, &text, &stubs, 6)
 }
 
+/// Generalized chained-fixups fixture for rebase tests, following the
+/// [`macho_chained`] layout with caller-chosen `__DATA` slot words,
+/// segment pointer format, import names, arch, text and stubs. The
+/// chain is a single page chain starting at `__got` offset 0, linked by
+/// each slot's `next` field (4-byte stride for `PTR_64`, 8 for arm64e).
+fn macho_chained_with(
+    cputype: u32,
+    text: &[u8; 8],
+    stubs: &[u8],
+    stride: u32,
+    data: &[u64],
+    pointer_format: u16,
+    imports: &[&str],
+) -> Vec<u8> {
+    assert_eq!(stubs.len() % stride as usize, 0);
+    let header = 32usize;
+    let text_seg = 72 + 2 * 80;
+    let data_seg = 72 + 80;
+    let link_seg = 72usize;
+    let dylib_cmd = 48usize;
+    let chained_cmd = 16usize;
+    let main_cmd = 24usize;
+    let ncmds = 6u32;
+    let sizeofcmds = (text_seg + data_seg + link_seg + dylib_cmd + chained_cmd + main_cmd) as u32;
+    let head_end = header + sizeofcmds as usize;
+
+    let stub_size = stubs.len();
+    let text_off = head_end;
+    let stub_off = text_off + text.len();
+    let data_off = stub_off + stub_size;
+    let link_off = data_off + data.len() * 8;
+
+    // Symbol pool: leading NUL, then each import name NUL-terminated.
+    let mut symbols: Vec<u8> = vec![0];
+    let mut name_offsets: Vec<u32> = Vec::new();
+    for name in imports {
+        name_offsets.push(symbols.len() as u32);
+        symbols.extend_from_slice(name.as_bytes());
+        symbols.push(0);
+    }
+
+    // Fixups payload: header (28) + starts image (4 + 3*4) + one starts
+    // segment (24 + 2) + imports (4 each) + symbol strings.
+    let starts_off = 28usize;
+    let segstarts_off = starts_off + 4 + 3 * 4;
+    let imports_off = segstarts_off + 24 + 2;
+    let symbols_off = imports_off + 4 * imports.len();
+    let payload_len = symbols_off + symbols.len();
+
+    let total = link_off + payload_len;
+    let mut f = vec![0u8; total];
+    put32(&mut f, 0, 0xFEED_FACF);
+    put32(&mut f, 4, cputype);
+    put32(&mut f, 8, 0);
+    put32(&mut f, 12, 2); // MH_EXECUTE
+    put32(&mut f, 16, ncmds);
+    put32(&mut f, 20, sizeofcmds);
+
+    // __TEXT with __text + __stubs.
+    let mut c = header;
+    put32(&mut f, c, 0x19); // LC_SEGMENT_64
+    put32(&mut f, c + 4, text_seg as u32);
+    f[c + 8..c + 14].copy_from_slice(b"__TEXT");
+    put64(&mut f, c + 24, CHAINED_TEXT);
+    put64(&mut f, c + 32, 0x1000);
+    put64(&mut f, c + 40, text_off as u64);
+    put64(&mut f, c + 48, (text.len() + stub_size) as u64);
+    put32(&mut f, c + 56, 5);
+    put32(&mut f, c + 60, 5);
+    put32(&mut f, c + 64, 2);
+    let mut s = c + 72;
+    f[s..s + 6].copy_from_slice(b"__text");
+    f[s + 16..s + 22].copy_from_slice(b"__TEXT");
+    put64(&mut f, s + 32, CHAINED_TEXT);
+    put64(&mut f, s + 40, text.len() as u64);
+    put32(&mut f, s + 48, text_off as u32);
+    put32(&mut f, s + 64, 0x8000_0400);
+    s += 80;
+    f[s..s + 7].copy_from_slice(b"__stubs");
+    f[s + 16..s + 22].copy_from_slice(b"__TEXT");
+    put64(&mut f, s + 32, CHAINED_STUBS);
+    put64(&mut f, s + 40, stub_size as u64);
+    put32(&mut f, s + 48, stub_off as u32);
+    put32(&mut f, s + 64, 0x8); // S_SYMBOL_STUBS
+    put32(&mut f, s + 68, 0);
+    put32(&mut f, s + 72, stride);
+
+    // __DATA with __got.
+    c += text_seg;
+    put32(&mut f, c, 0x19);
+    put32(&mut f, c + 4, data_seg as u32);
+    f[c + 8..c + 14].copy_from_slice(b"__DATA");
+    put64(&mut f, c + 24, CHAINED_GOT);
+    put64(&mut f, c + 32, 0x1000);
+    put64(&mut f, c + 40, data_off as u64);
+    put64(&mut f, c + 48, (data.len() * 8) as u64);
+    put32(&mut f, c + 56, 3);
+    put32(&mut f, c + 60, 3);
+    put32(&mut f, c + 64, 1);
+    s = c + 72;
+    f[s..s + 5].copy_from_slice(b"__got");
+    f[s + 16..s + 22].copy_from_slice(b"__DATA");
+    put64(&mut f, s + 32, CHAINED_GOT);
+    put64(&mut f, s + 40, (data.len() * 8) as u64);
+    put32(&mut f, s + 48, data_off as u32);
+
+    // __LINKEDIT carrying the fixups payload.
+    c += data_seg;
+    put32(&mut f, c, 0x19);
+    put32(&mut f, c + 4, link_seg as u32);
+    f[c + 8..c + 18].copy_from_slice(b"__LINKEDIT");
+    put64(&mut f, c + 24, 0x1_2000);
+    put64(&mut f, c + 32, 0x1000);
+    put64(&mut f, c + 40, link_off as u64);
+    put64(&mut f, c + 48, payload_len as u64);
+    put32(&mut f, c + 56, 1);
+    put32(&mut f, c + 60, 1);
+    put32(&mut f, c + 64, 0);
+
+    // One provider library for the import table's dylib ordinal 1.
+    c += link_seg;
+    put32(&mut f, c, 0xC); // LC_LOAD_DYLIB
+    put32(&mut f, c + 4, dylib_cmd as u32);
+    put32(&mut f, c + 8, 24);
+    let lib = b"libSystem.B.dylib\0";
+    f[c + 24..c + 24 + lib.len()].copy_from_slice(lib);
+
+    // LC_DYLD_CHAINED_FIXUPS pointing at the payload.
+    c += dylib_cmd;
+    put32(&mut f, c, 0x8000_0034);
+    put32(&mut f, c + 4, chained_cmd as u32);
+    put32(&mut f, c + 8, link_off as u32);
+    put32(&mut f, c + 12, payload_len as u32);
+
+    // LC_MAIN so the image has an entry point at __text.
+    c += chained_cmd;
+    put32(&mut f, c, 0x8000_0028);
+    put32(&mut f, c + 4, main_cmd as u32);
+    put64(&mut f, c + 8, text_off as u64);
+    put64(&mut f, c + 16, 0);
+
+    // Bodies.
+    f[text_off..text_off + 8].copy_from_slice(text);
+    f[stub_off..stub_off + stub_size].copy_from_slice(stubs);
+    for (i, slot) in data.iter().enumerate() {
+        f[data_off + i * 8..data_off + i * 8 + 8].copy_from_slice(&slot.to_le_bytes());
+    }
+
+    // Payload.
+    let p = link_off;
+    put32(&mut f, p, 0); // fixups_version
+    put32(&mut f, p + 4, starts_off as u32);
+    put32(&mut f, p + 8, imports_off as u32);
+    put32(&mut f, p + 12, symbols_off as u32);
+    put32(&mut f, p + 16, imports.len() as u32);
+    put32(&mut f, p + 20, 1); // DYLD_CHAINED_IMPORT
+    put32(&mut f, p + 24, 0); // uncompressed symbols
+    // Starts image: 3 segments, only __DATA (index 1) has fixups.
+    put32(&mut f, p + starts_off, 3);
+    put32(&mut f, p + starts_off + 4, 0);
+    put32(&mut f, p + starts_off + 8, 16);
+    put32(&mut f, p + starts_off + 12, 0);
+    // Starts segment: one 4K page, chain at offset 0.
+    let g = p + segstarts_off;
+    put32(&mut f, g, 26);
+    f[g + 4..g + 6].copy_from_slice(&0x1000u16.to_le_bytes());
+    f[g + 6..g + 8].copy_from_slice(&pointer_format.to_le_bytes());
+    put64(&mut f, g + 8, 0);
+    put32(&mut f, g + 16, 0);
+    f[g + 20..g + 22].copy_from_slice(&1u16.to_le_bytes());
+    f[g + 22..g + 24].copy_from_slice(&0u16.to_le_bytes());
+    // Imports: library ordinal 1, names at pool offsets.
+    for (i, name_offset) in name_offsets.iter().enumerate() {
+        put32(&mut f, p + imports_off + i * 4, (name_offset << 9) | 1);
+    }
+    f[symbols_off + p..symbols_off + p + symbols.len()].copy_from_slice(&symbols);
+    f
+}
+
 #[test]
 fn chained_arm64_stubs_map_with_data_bind_unmapped() {
     let bin = load(&macho_chained_arm64()).expect("chained arm64 must load");
@@ -952,6 +1132,158 @@ fn chained_unknown_pointer_format_maps_nothing() {
     assert!(bin.imports.iter().all(|i| i.address.is_none()));
 }
 
+/// x86-64 `PTR_64` fixture: bind slot, plain rebase to `0x10010`
+/// (inside `__TEXT`), bind slot, and an out-of-image rebase that must
+/// be dropped at collection. Stub 1 loads the rebase slot, so only
+/// `_foo` maps.
+fn macho_chained_ptr64_rebase() -> Vec<u8> {
+    let text = [0xE8, 0x03, 0x00, 0x00, 0x00, 0xC3, 0x90, 0x90];
+    let mut stubs = vec![0xFF, 0x25];
+    stubs.extend_from_slice(&0xFF2u32.to_le_bytes()); // -> 0x11000
+    stubs.extend_from_slice(&[0xFF, 0x25]);
+    stubs.extend_from_slice(&0xFF4u32.to_le_bytes()); // -> 0x11008
+    // PTR_64 slots (4-byte stride units; next=2 steps one 8-byte slot).
+    let bind = 1u64 << 63;
+    let next2 = 2u64 << 51;
+    let data: [u64; 4] = [
+        bind | next2,     // bind ordinal 0
+        next2 | 0x1_0010, // plain rebase -> 0x10010
+        bind | next2 | 1, // bind ordinal 1
+        0x7_7770,         // plain rebase, out of image; dropped
+    ];
+    macho_chained_with(0x0100_0007, &text, &stubs, 6, &data, 2, &["_foo", "_bar"])
+}
+
+#[test]
+fn chained_ptr64_plain_rebase_emits_exact_data_xref() {
+    let bin = load(&macho_chained_ptr64_rebase()).expect("rebase fixture must load");
+    // Binds/stubs behave as before: stub 0 loads the bind slot, stub 1
+    // loads the rebase slot and stays unmapped.
+    assert_eq!(
+        bin.imports.iter().map(|i| i.address).collect::<Vec<_>>(),
+        [Some(CHAINED_STUBS), None]
+    );
+    // Exactly one collected rebase: the in-image plain one. The
+    // out-of-image rebase is dropped at collection, never fabricated.
+    assert_eq!(bin.rebase_xrefs, vec![(CHAINED_GOT + 8, 0x1_0010)]);
+    let analysis = analyze(&bin).expect("rebase fixture must analyze");
+    let data_rows: Vec<(u64, u64)> = analysis
+        .xrefs
+        .iter()
+        .filter(|x| x.kind == XrefKind::Data)
+        .map(|x| (x.from, x.to))
+        .collect();
+    // Stub 0 loads its bind slot as a Data row (stub 1's import is
+    // unmapped, so analysis never seeds it and it contributes no row);
+    // the rebase slot references its target. Nothing else decodes to a
+    // data reference.
+    assert_eq!(
+        data_rows,
+        vec![(CHAINED_STUBS, CHAINED_GOT), (CHAINED_GOT + 8, 0x1_0010)]
+    );
+    assert!(
+        analysis.xrefs.iter().all(|x| x.to != 0x7_7770),
+        "out-of-image rebase target fabricated an xref"
+    );
+}
+
+/// arm64e `ARM64E` fixture: plain bind, plain rebase, authenticated
+/// rebase (runtime offset would resolve to the same `0x10010` target
+/// if mis-decoded), and authenticated bind. Both stubs map (binds,
+/// plain and authenticated, are unchanged); only the plain rebase
+/// produces a rebase pair.
+fn macho_chained_arm64e_auth() -> Vec<u8> {
+    let text = [0x02, 0x00, 0x00, 0x94, 0xC0, 0x03, 0x5F, 0xD6];
+    let adrp = [0x10u8, 0x00, 0x00, 0xB0];
+    let br = [0x00u8, 0x02, 0x1F, 0xD6];
+    let mut stubs = Vec::new();
+    stubs.extend_from_slice(&adrp);
+    stubs.extend_from_slice(&[0x10u8, 0x02, 0x40, 0xF9]); // ldr x16, [x16]
+    stubs.extend_from_slice(&br);
+    stubs.extend_from_slice(&adrp);
+    stubs.extend_from_slice(&[0x10u8, 0x0E, 0x40, 0xF9]); // ldr x16, [x16, #24]
+    stubs.extend_from_slice(&br);
+    // ARM64E slots (8-byte stride units; next=1 steps one slot).
+    let next1 = 1u64 << 51;
+    let data: [u64; 4] = [
+        (1 << 62) | next1,         // plain bind ordinal 0
+        next1 | 0x1_0010,          // plain rebase -> 0x10010
+        (1 << 63) | next1 | 0x10,  // auth rebase, runtime offset 0x10
+        (1 << 63) | (1 << 62) | 1, // auth bind ordinal 1
+    ];
+    macho_chained_with(0x0100_000C, &text, &stubs, 12, &data, 1, &["_foo", "_bar"])
+}
+
+#[test]
+fn chained_arm64e_auth_rebase_skipped_plain_kept() {
+    let bin = load(&macho_chained_arm64e_auth()).expect("arm64e fixture must load");
+    assert_eq!(
+        bin.imports.iter().map(|i| i.address).collect::<Vec<_>>(),
+        [Some(CHAINED_STUBS), Some(CHAINED_STUBS + 12)]
+    );
+    // Only the plain rebase is collected; the authenticated slot at
+    // CHAINED_GOT+16 yields nothing.
+    assert_eq!(bin.rebase_xrefs, vec![(CHAINED_GOT + 8, 0x1_0010)]);
+    let analysis = analyze(&bin).expect("arm64e fixture must analyze");
+    assert!(
+        analysis
+            .xrefs
+            .iter()
+            .any(|x| x.from == CHAINED_GOT + 8 && x.to == 0x1_0010 && x.kind == XrefKind::Data),
+        "plain rebase Data xref present"
+    );
+    assert!(
+        analysis.xrefs.iter().all(|x| x.from != CHAINED_GOT + 16),
+        "authenticated rebase slot fabricated an xref: {:?}",
+        analysis
+            .xrefs
+            .iter()
+            .filter(|x| x.from == CHAINED_GOT + 16)
+            .collect::<Vec<_>>()
+    );
+    // Data rows originating in __DATA are exactly the plain rebase.
+    let got_rows: Vec<(u64, u64)> = analysis
+        .xrefs
+        .iter()
+        .filter(|x| x.kind == XrefKind::Data && x.from >= CHAINED_GOT)
+        .map(|x| (x.from, x.to))
+        .collect();
+    assert_eq!(got_rows, vec![(CHAINED_GOT + 8, 0x1_0010)]);
+}
+
+#[test]
+fn chained_corrupt_next_keeps_exact_prefix_no_panic() {
+    let mut f = macho_chained_ptr64_rebase();
+    // Builder layout (x86-64): headers end at 32 + 544 = 576, __text is
+    // 8 bytes and the two 6-byte stubs 12, so __DATA starts at 596 and
+    // the rebase slot (second slot) at 604.
+    let s1_off = 596 + 8;
+    let raw = u64::from_le_bytes(f[s1_off..s1_off + 8].try_into().unwrap());
+    let corrupted = (raw & !(0xFFFu64 << 51)) | (0xFFFu64 << 51);
+    f[s1_off..s1_off + 8].copy_from_slice(&corrupted.to_le_bytes());
+    // The chain now jumps past the segment after the rebase slot. The
+    // walker keeps the exact prefix (bind + rebase already walked) and
+    // the image still loads and analyzes; nothing past the corruption
+    // is fabricated. (Loader errors stay reserved for structural
+    // failure, matching `chained_unknown_pointer_format_maps_nothing`.)
+    let bin = load(&f).expect("corrupt-next image must still load");
+    assert_eq!(bin.rebase_xrefs, vec![(CHAINED_GOT + 8, 0x1_0010)]);
+    assert_eq!(bin.imports[0].address, Some(CHAINED_STUBS));
+    assert_eq!(bin.imports[1].address, None);
+    let analysis = analyze(&bin).expect("corrupt-next image must analyze");
+    assert!(
+        analysis
+            .xrefs
+            .iter()
+            .any(|x| x.from == CHAINED_GOT + 8 && x.to == 0x1_0010 && x.kind == XrefKind::Data),
+        "prefix rebase Data xref present"
+    );
+    assert!(
+        analysis.xrefs.iter().all(|x| x.to != 0x7_7770),
+        "no xref fabricated past the corrupt link"
+    );
+}
+
 #[test]
 fn macho_stub_jumps_are_not_unresolved() {
     let mut bad_all: Vec<(u64, u64)> = Vec::new();
@@ -1022,6 +1354,7 @@ fn macho_header_symbol_is_not_seeded() {
         debug_funcs: Vec::new(),
         relocatable: false,
         arm_hints: Default::default(),
+        rebase_xrefs: Vec::new(),
     };
     assert!(bin.exports.iter().any(|e| e.name == "__mh_execute_header"));
     assert!(bin.symbols.iter().any(|s| s.name == "__mh_execute_header"));

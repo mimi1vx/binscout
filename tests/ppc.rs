@@ -42,6 +42,7 @@ fn ppc_bin(arch: Arch, entry: Option<u64>, code: Vec<u8>) -> LoadedBinary {
         debug_funcs: Vec::new(),
         relocatable: false,
         arm_hints: Default::default(),
+        rebase_xrefs: Vec::new(),
     }
 }
 

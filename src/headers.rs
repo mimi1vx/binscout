@@ -1509,6 +1509,7 @@ mod tests {
             debug_funcs: Vec::new(),
             relocatable: false,
             arm_hints: Default::default(),
+            rebase_xrefs: Vec::new(),
         };
         assert_eq!(elf_headers(b"MZ garbage"), None);
         let v = headers_of(b"nope", &loaded, "00");
@@ -1565,6 +1566,7 @@ mod tests {
             debug_funcs: Vec::new(),
             relocatable: false,
             arm_hints: Default::default(),
+            rebase_xrefs: Vec::new(),
         }
     }
 

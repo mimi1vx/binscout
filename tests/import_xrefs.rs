@@ -280,6 +280,7 @@ fn stub_binary(prefix: &[u8]) -> LoadedBinary {
         debug_funcs: Vec::new(),
         relocatable: false,
         arm_hints: Default::default(),
+        rebase_xrefs: Vec::new(),
     }
 }
 

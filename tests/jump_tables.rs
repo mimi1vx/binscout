@@ -250,6 +250,7 @@ fn non_executable_target_stays_unresolved() {
         debug_funcs: Vec::new(),
         relocatable: false,
         arm_hints: Default::default(),
+        rebase_xrefs: Vec::new(),
     };
     let a = analyze(&bin).expect("synthetic segments must analyze");
     assert_eq!(
@@ -553,6 +554,7 @@ fn non_executable_table_entry_stays_unresolved() {
         debug_funcs: Vec::new(),
         relocatable: false,
         arm_hints: Default::default(),
+        rebase_xrefs: Vec::new(),
     };
     let a = analyze(&bin).expect("synthetic segments must analyze");
     assert_eq!(
@@ -644,6 +646,7 @@ fn cross_function_table_entry_stays_unresolved() {
         debug_funcs: Vec::new(),
         relocatable: false,
         arm_hints: Default::default(),
+        rebase_xrefs: Vec::new(),
     };
     let a = analyze(&bin).expect("synthetic segments must analyze");
     assert_eq!(
@@ -747,6 +750,7 @@ fn container_absolute_table_resolves_like_raw() {
         debug_funcs: Vec::new(),
         relocatable: false,
         arm_hints: Default::default(),
+        rebase_xrefs: Vec::new(),
     };
     let a = analyze(&bin).expect("synthetic container must analyze");
     assert!(a.diagnostics.records.is_empty());
@@ -823,6 +827,7 @@ fn container_format_stays_unresolved_by_design() {
         debug_funcs: Vec::new(),
         relocatable: false,
         arm_hints: Default::default(),
+        rebase_xrefs: Vec::new(),
     };
     let a = analyze(&bin).expect("synthetic container must analyze");
     assert_eq!(
@@ -1192,6 +1197,7 @@ fn pe_container(bytes: Vec<u8>, base: u64, arch: Arch) -> Analysis {
         debug_funcs: Vec::new(),
         relocatable: false,
         arm_hints: Default::default(),
+        rebase_xrefs: Vec::new(),
     };
     analyze(&bin).expect("synthetic container must analyze")
 }
