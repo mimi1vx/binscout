@@ -18,6 +18,13 @@ document as text; failures are tool errors. Attach it to any MCP client:
 }
 ```
 
+Or run `binscout-mcp setup [--print] [--force] [--client NAME]` to register
+the absolute path of the current `binscout-mcp` executable with detected
+Claude Code, Claude Desktop, and Cursor configuration under `$HOME` (merge
+preserves other servers/settings; a changed existing file is backed up to
+`<file>.binscout-backup`; a differing existing `binscout` entry needs
+`--force`; `--print` writes nothing).
+
 | Tool | Parameters | Does |
 |---|---|---|
 | `project_info` | binary | Open a binary and report arch, format, entry, mapping (`mode`, `base`), diagnostic totals, and `analysis_revision`; read-only, never saves the snapshot — call `load` once to persist the sidecar so later opens replay it instead of re-analyzing |
@@ -61,7 +68,7 @@ document as text; failures are tool errors. Attach it to any MCP client:
 | `annotations_import` | binary, document, overwrite? | Atomically merge a document; returns row/change counts, default fails on conflicts |
 | `diff` | binary_a, binary_b, db_a?/db_b?, raw?/fat_arch?, offset?/limit?, transfer_renames? | Function-level diff between two binaries (`matched`/`added`/`removed`/`changed` with match reason, plus BinDiff-style neighbour propagation); each list pages under the protocol-1 envelope; `transfer_renames` embeds the side-B rename document for `annotations_import`; both projects open read-only, never creating or modifying a sidecar; the shared `raw`/`fat_arch` selection (if any) applies to both |
 | `diff_func` | binary_a, binary_b, addr_a, addr_b, db_a?/db_b?, raw?/fat_arch? | Block- and instruction-level delta between two functions (blocks match by hash then by position, each matched block carries a bounded edit script); addresses snap to their containing entries; read-only like `diff` |
-| `patch` | binary, addr, asm?/bytes?, out?/format? | Assemble replacement bytes at one x86 or aarch64 address and export the patch (`va`/`va_hex`, `file_off` null when not file-backed, `old_hex`, `new_hex`, `size_ok`) without writing the binary; exactly one of `asm` (x86: one of `nop`, `ret`, `int3`, `jmp ADDR`, `call ADDR`; aarch64: one of `nop`, `ret`, `brk #IMM`, `b ADDR`, `bl ADDR`, at a 4-aligned address with a byte count that is a multiple of 4, encoded at the address) or `bytes` (whitespace-separated hex pairs); shorter replacements NOP-pad to the instruction boundary (x86), longer ones report `size_ok:false`; `out` writes a `json` (default) or `ips` patch file that must differ from the binary; overflowing or non-file-backed patches refuse the file write; rejected in `batch` |
+| `patch` | binary, addr, asm?/bytes?, out?/format? | Assemble replacement bytes at one x86 or aarch64 address and export the patch (`va`/`va_hex`, `file_off` null when not file-backed, `old_hex`, `new_hex`, `size_ok`) without writing the binary; exactly one of `asm` (x86: general-purpose integer Intel syntax, `;`-separated for multiple instructions, including the legacy `nop`, `ret`, `int3`, `jmp ADDR`, `call ADDR` forms; aarch64: one of `nop`, `ret`, `brk #IMM`, `b ADDR`, `bl ADDR`, at a 4-aligned address with a byte count that is a multiple of 4; encoded at the address) or `bytes` (whitespace-separated hex pairs); shorter replacements NOP-pad to the instruction boundary (x86), longer ones report `size_ok:false`; `out` writes a `json` (default) or `ips` patch file that must differ from the binary; overflowing or non-file-backed patches refuse the file write; rejected in `batch` |
 | `batch` | binary, db?/raw?/fat_arch?/pdb?/debug_file?, ops (1–32) | Up to 32 read-only ops over one open project, run in order; returns `{"results": [{"ok"} \| {"error"}]}` with per-op limits unchanged and total output capped at 1 MiB (see below) |
 
 Addresses are `0x`-hex or decimal strings. `kind` filters accept

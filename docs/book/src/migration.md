@@ -28,7 +28,7 @@ sidecar-warming counterpart of the CLI `load`.
 
 Three versions move independently:
 
-- Crate `version` (e.g. `"0.10.0"`): the shipped software.
+- Crate `version` (e.g. `"0.10.1"`): the shipped software.
 - Wire `protocol` (currently `1`): the JSON shape contract. It
   appears in `project_info`, `stats`, and every page envelope.
 - Sidecar schema and analysis revision: internal storage details; the analysis
@@ -44,7 +44,7 @@ full graph explicitly with `cfg` (which can still be large):
 
 ```sh
 $ binscout --raw --arch x86_64 --base 0x400000 func blob.bin --db /tmp/blob.redb 0x400000
-{"blocks":2,"calls":0,"entry":4194304,"entry_hex":"0x400000","id":"func@0x400000","inferred_edges":1,"insns":4,"name":null,"reasons":["entry"]}
+{"blocks":2,"calls":0,"entry":4194304,"entry_hex":"0x400000","id":"func@0x400000","inferred_edges":1,"insns":4,"name":null,"noreturn":false,"reasons":["entry"]}
 $ binscout --raw --arch x86_64 --base 0x400000 blocks blob.bin --db /tmp/blob.redb 0x400000
 {"items":[{"end":4194310,"end_hex":"0x400006","id":"block@0x400000+0x400000","insns":1,"start":4194304,"start_hex":"0x400000","succs":[]},{"end":4194325,"end_hex":"0x400015","id":"block@0x400000+0x400012","insns":3,"start":4194322,"start_hex":"0x400012","succs":[]}],"limit":50,"next_offset":null,"offset":0,"protocol":1,"total":2}
 $ binscout --raw --arch x86_64 --base 0x400000 block-insns blob.bin --db /tmp/blob.redb 0x400000 0x400000
@@ -66,7 +66,7 @@ binary-taking command (CLI flags or the MCP `raw` object):
 
 ```sh
 $ binscout --raw --arch x86_64 --base 0x400000 load tests/fixtures/raw-x64.bin --db /tmp/blob.redb
-{"analysis_revision":…,"annotations":0,"arch":"x86_64","base":4194304,"base_hex":"0x400000","binary":"tests/fixtures/raw-x64.bin","blocks":1,"content_hash":3978597713856454298,"content_hash_hex":"0x3736d18a8e985e9a","db_path":"/tmp/blob.redb","debug_funcs":0,"diagnostics":0,"diagnostics_omitted":0,"diagnostics_truncated":false,"entry":null,"entry_hex":null,"format":"raw","functions":1,"inferred_omitted":0,"inferred_truncated":false,"insns":3,"mode":"raw","protocol":1,"reason":null,"size":3,"strings":0,"supported":true,"version":"0.10.0","xrefs":0}
+{"analysis_revision":…,"annotations":0,"arch":"x86_64","base":4194304,"base_hex":"0x400000","binary":"tests/fixtures/raw-x64.bin","blocks":1,"content_hash":3978597713856454298,"content_hash_hex":"0x3736d18a8e985e9a","db_path":"/tmp/blob.redb","debug_funcs":0,"diagnostics":0,"diagnostics_omitted":0,"diagnostics_truncated":false,"entry":null,"entry_hex":null,"format":"raw","functions":1,"inferred_omitted":0,"inferred_truncated":false,"insns":3,"mode":"raw","protocol":1,"reason":null,"size":3,"strings":0,"supported":true,"version":"0.10.1","xrefs":0}
 ```
 
 `arch` is one of `x86_64`, `x86_32`, `aarch64`, `arm32`, `thumb`,

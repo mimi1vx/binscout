@@ -95,8 +95,8 @@ $ binscout callers fw.exe 0x401000 --depth 5
 `slice` returns every instruction that can reach `ADDR` via xref edges
 (any kind) plus intra-function CFG predecessors, out to `--depth`
 hops (direct predecessors are depth 1), ordered by address with
-shortest distance under the page envelope. Any address is a valid
-root — data and string targets lie in no function. `callers` climbs
+shortest distance under the page envelope. Any mapped address is a
+valid root — data and string targets lie in no function. `callers` climbs
 from the sink function toward its callers out to `--depth` hops.
 Depth past the 64-hop cap is an `Invalid` error; zero yields an
 empty page.
