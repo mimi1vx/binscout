@@ -1080,7 +1080,8 @@ fn pe_headers(bytes: &[u8], loaded: &LoadedBinary) -> Option<serde_json::Value> 
     let pdb = debug_dir.and_then(|(rva, size)| {
         let count = (size / 28).min(MAX_DEBUG_ENTRIES as u32);
         (0..count).find_map(|i| {
-            pe_rva(loaded, image_base, rva + 28 * i, 28).and_then(|e| pe_pdb(loaded, image_base, e))
+            let entry_rva = rva.checked_add(28 * i)?;
+            pe_rva(loaded, image_base, entry_rva, 28).and_then(|e| pe_pdb(loaded, image_base, e))
         })
     });
     let (ver_present, ver_version) = resource_dir

@@ -852,3 +852,19 @@ fn pe_resources_corrupt_leaf_is_partial_not_panic() {
     assert_eq!(find(10)["count"], 1, "RCDATA leaf survives: {res}");
     cleanup(&dir);
 }
+
+#[test]
+fn pe_debug_dir_hostile_rva_does_not_overflow() {
+    let dir = tmpdir("headers-debug-overflow");
+    let mut bytes = common::builders::pe32_basic();
+    // PE32 optional header at 0x98; data directories start at +96 (0xF8),
+    // debug (index 6) RVA/size at 0x128/0x12C.
+    put32(&mut bytes, 0x128, 0xFFFF_FFF0);
+    put32(&mut bytes, 0x12C, 0x100);
+    let bin = write_bin(&dir, "debug-overflow.exe", &bytes);
+    let db = common::temp_db(&dir, "debug");
+    let v = headers_of(&bin, &db);
+    assert_eq!(v["format"], "pe");
+    assert!(v["pe"]["pdb"].is_null(), "hostile debug dir yields no pdb");
+    cleanup(&dir);
+}
