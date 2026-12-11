@@ -554,3 +554,67 @@ fn batch_range_names_carry_semantics() {
     }
     cleanup(&dir);
 }
+
+#[test]
+fn batch_xrefs_page_token_round_trip_and_stale() {
+    let dir = tmpdir("mcp-batch-xref-token");
+    let bin = write_fixture(&dir, "pe32-basic.exe").display().to_string();
+    let db = temp_db(&dir, "basic").display().to_string();
+    let to = format!("{:#x}", common::builders::BASIC_STRING_VA);
+
+    // Batch page 1 mints the token; batch page 2 continues on it and
+    // matches the untokened offset-1 page in the same batch.
+    let ops = vec![
+        op("xrefs", json!({"to": to, "kind": "string", "limit": 1})),
+        op(
+            "xrefs",
+            json!({"to": to, "kind": "string", "limit": 1, "offset": 1}),
+        ),
+    ];
+    let batch = tool_once(10, "batch", json!({"binary": bin, "db": db, "ops": ops}));
+    let results = batch["results"].as_array().expect("results array");
+    assert_eq!(results.len(), 2);
+    assert!(results[0].get("ok").is_some(), "{}", results[0]);
+    let token = results[0]["ok"]["page_token"]
+        .as_str()
+        .expect("batch xrefs page 1 mints a page_token")
+        .to_string();
+    assert!(token.ends_with(":1"), "token binds offset 1: {token}");
+    let plain2 = results[1]["ok"].clone();
+
+    // Token-only batch page 2, plus tampered and malformed ops keep
+    // their positions as per-op errors.
+    let mut tampered: Vec<char> = token.chars().collect();
+    tampered[3] = if tampered[3] == '0' { '1' } else { '0' };
+    let tampered: String = tampered.into_iter().collect();
+    let ops = vec![
+        op(
+            "xrefs",
+            json!({"to": to, "kind": "string", "limit": 1, "page_token": token}),
+        ),
+        op("xrefs", json!({"limit": 1, "page_token": tampered})),
+        op("xrefs", json!({"limit": 1, "page_token": "garbage"})),
+    ];
+    let batch = tool_once(11, "batch", json!({"binary": bin, "db": db, "ops": ops}));
+    let results = batch["results"].as_array().expect("results array");
+    assert_eq!(results.len(), 3);
+    let pinned2 = &results[0]["ok"];
+    assert!(pinned2.get("items").is_some(), "{pinned2}");
+    assert_eq!(pinned2["offset"], 1, "{pinned2}");
+    assert_eq!(pinned2["items"], plain2["items"], "{pinned2} vs {plain2}");
+    assert!(
+        results[1]["error"]
+            .as_str()
+            .is_some_and(|m| m.contains("stale page token")),
+        "{}",
+        results[1]
+    );
+    assert!(
+        results[2]["error"]
+            .as_str()
+            .is_some_and(|m| m.contains("malformed page token")),
+        "{}",
+        results[2]
+    );
+    cleanup(&dir);
+}

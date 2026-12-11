@@ -652,6 +652,11 @@ pub struct XrefsParams {
     pub offset: Option<usize>,
     /// Max rows (capped at [`crate::protocol::MAX_ROWS`]).
     pub limit: Option<usize>,
+    /// Pinned-pagination token from a previous page's `page_token`
+    /// field: continues that page on the same snapshot identity
+    /// (stale tokens fail `invalid`); `offset`, if given, must repeat
+    /// the token's offset.
+    pub page_token: Option<String>,
 }
 
 /// Parameters for the `ir_coverage` tool: arch-only coverage, or coverage
@@ -1182,6 +1187,7 @@ struct BatchXrefs {
     kind: Option<String>,
     offset: Option<usize>,
     limit: Option<usize>,
+    page_token: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -1506,14 +1512,18 @@ fn run_batch_op(
                 .map(|v| parse_addr(&v))
                 .transpose()
                 .map_err(|e| e.to_string())?;
-            Ok(serde_json::to_value(proj.query().xref_rows_envelope(
-                to,
-                from,
-                kind,
-                a.offset.unwrap_or(0),
-                a.limit.unwrap_or(50),
-            ))
-            .expect("xrefs page serializes"))
+            let page = proj
+                .query()
+                .xref_rows_envelope_pinned(
+                    to,
+                    from,
+                    kind,
+                    a.offset,
+                    a.limit.unwrap_or(50),
+                    a.page_token.as_deref(),
+                )
+                .map_err(invalid_msg)?;
+            Ok(serde_json::to_value(page).expect("xrefs page serializes"))
         }
         "strings" => {
             let a: BatchStrings = parse_op(tool, params)?;
@@ -2418,16 +2428,17 @@ impl BinscoutMcp {
 
     #[tool(
         name = "xrefs",
-        description = "Cross-references filtered by to/from address and kind, under the protocol-1 page envelope; rows carry the containing function (from_func/from_func_name), the target display name (to_name), and the string preview for string-kind rows (to_string)"
+        description = "Cross-references filtered by to/from address and kind, under the protocol-1 page envelope; rows carry the containing function (from_func/from_func_name), the target display name (to_name), and the string preview for string-kind rows (to_string). Pass a previous page's page_token to continue on the same snapshot (stale tokens are invalid; offset, if given, must repeat the token's)"
     )]
     async fn xrefs(&self, p: Parameters<XrefsParams>) -> Result<String, ErrorData> {
         let p = all_params(p);
-        let (kind_s, to_s, from_s, offset, limit) = (
+        let (kind_s, to_s, from_s, offset, limit, page_token) = (
             p.kind.clone(),
             p.to.clone(),
             p.from.clone(),
             p.offset,
             p.limit,
+            p.page_token.clone(),
         );
         let entry = self
             .open_owned(
@@ -2445,14 +2456,18 @@ impl BinscoutMcp {
             .transpose()
             .map_err(error_data)?;
         let (to, from) = (opt_addr(to_s)?, opt_addr(from_s)?);
-        ok(serde_json::to_value(proj.query().xref_rows_envelope(
-            to,
-            from,
-            kind,
-            offset.unwrap_or(0),
-            limit.unwrap_or(50),
-        ))
-        .expect("xrefs page serializes"))
+        let page = proj
+            .query()
+            .xref_rows_envelope_pinned(
+                to,
+                from,
+                kind,
+                offset,
+                limit.unwrap_or(50),
+                page_token.as_deref(),
+            )
+            .map_err(error_data)?;
+        ok(serde_json::to_value(page).expect("xrefs page serializes"))
     }
 
     #[tool(
