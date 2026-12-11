@@ -109,6 +109,119 @@ fn patch_asm_branches_encode_relative_and_overflow() {
     cleanup(&dir);
 }
 
+/// Raw `mov eax, 1; ret` at `0x400000`: the 5-byte first instruction is
+/// the boundary multi-instruction previews pad or overflow against.
+fn mov_case(tag: &str) -> (String, String, std::path::PathBuf) {
+    let dir = tmpdir(tag);
+    let bin = write_bin(&dir, "m.bin", &[0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3]);
+    let db = temp_db(&dir, "m");
+    (bin.display().to_string(), db.display().to_string(), dir)
+}
+
+#[test]
+fn patch_asm_multi_instruction_x86_64() {
+    let (bin, db, dir) = mov_case("patch-multi64");
+    // `xor eax, eax; ret` (31 c0 c3) pads to the 5-byte boundary.
+    let (ok, v) = run(&patch_args(
+        &bin,
+        &db,
+        "0x400000",
+        &["--asm", "xor eax, eax; ret"],
+    ));
+    assert!(ok, "{v}");
+    assert_eq!(v["old_hex"], "b801000000");
+    assert_eq!(v["new_hex"], "31c0c39090");
+    assert_eq!(v["size_ok"], true);
+    // `mov eax, 1; ret` is 6 bytes into a 5-byte boundary: overflow is
+    // reported in the preview, byte-exact and unpadded.
+    let (ok, v) = run(&patch_args(
+        &bin,
+        &db,
+        "0x400000",
+        &["--asm", "mov eax, 1; ret"],
+    ));
+    assert!(ok, "{v}");
+    assert_eq!(v["new_hex"], "b801000000c3");
+    assert_eq!(v["size_ok"], false);
+    // RIP-relative memory at a non-zero VA: `mov rax, [rip+0x10]` is
+    // 48 8b 05 10 00 00 00 (disp32 relative to the next instruction).
+    let (ok, v) = run(&patch_args(
+        &bin,
+        &db,
+        "0x400000",
+        &["--asm", "mov rax, qword ptr [rip+0x10]"],
+    ));
+    assert!(ok, "{v}");
+    assert_eq!(v["new_hex"], "488b0510000000");
+    assert_eq!(v["size_ok"], false);
+    cleanup(&dir);
+}
+
+#[test]
+fn patch_asm_multi_instruction_x86_32() {
+    let (bin, db, dir) = mov_case("patch-multi32");
+    let args32 = |extra: &[&str]| -> Vec<String> {
+        let mut args = vec![
+            "--db".to_string(),
+            db.clone(),
+            "--raw".to_string(),
+            "--arch".to_string(),
+            "x86_32".to_string(),
+            "--base".to_string(),
+            "0x400000".to_string(),
+            "patch".to_string(),
+            bin.clone(),
+            "0x400000".to_string(),
+        ];
+        args.extend(extra.iter().map(|s| s.to_string()));
+        args
+    };
+    // `push ebp; mov ebp, esp; pop ebp; ret` = 55 89 e5 5d c3, exactly the
+    // 5-byte boundary.
+    let (ok, v) = run(&args32(&["--asm", "push ebp; mov ebp, esp; pop ebp; ret"]));
+    assert!(ok, "{v}");
+    assert_eq!(v["old_hex"], "b801000000");
+    assert_eq!(v["new_hex"], "5589e55dc3");
+    assert_eq!(v["size_ok"], true);
+    // A 64-bit register is not encodable in 32-bit mode.
+    let (ok, v) = run(&args32(&["--asm", "mov rax, 1"]));
+    assert!(!ok && v.get("error").is_some(), "{v}");
+    assert_eq!(v["kind"], "invalid", "{v}");
+    cleanup(&dir);
+}
+
+#[test]
+fn patch_asm_invalid_text_is_typed_invalid() {
+    let (bin, db, dir) = jcc_case("patch-asm-invalid");
+    for asm in ["mov eax,", "mov eax, zz", "frobnicate eax", "mov [rax], 1"] {
+        let (ok, v) = run(&patch_args(&bin, &db, "0x400000", &["--asm", asm]));
+        assert!(!ok && v.get("error").is_some(), "{asm:?}: {v}");
+        assert_eq!(v["kind"], "invalid", "{asm:?}: {v}");
+    }
+    cleanup(&dir);
+}
+
+#[test]
+fn patch_asm_overflow_with_out_writes_no_file() {
+    let (bin, db, dir) = jcc_case("patch-asm-overflow-out");
+    let out = dir.join("q.json").display().to_string();
+    // `mov eax, 1` (5 bytes) into the 2-byte `jz` boundary, with --out:
+    // typed error, no partial patch file.
+    let (ok, v) = run(&patch_args(
+        &bin,
+        &db,
+        "0x400000",
+        &["--asm", "mov eax, 1", "--out", &out],
+    ));
+    assert!(!ok && v.get("error").is_some(), "{v}");
+    assert!(
+        v["error"].as_str().expect("message").contains("exceed"),
+        "{v}"
+    );
+    assert!(!Path::new(&out).exists(), "no partial patch file");
+    cleanup(&dir);
+}
+
 #[test]
 fn patch_bytes_overflow_reports_not_ok() {
     let (bin, db, dir) = jcc_case("patch-overflow");
@@ -311,7 +424,7 @@ fn patch_rejects_malformed_sources() {
         assert!(!ok && v.get("error").is_some(), "{bytes:?}: {v}");
         assert_eq!(v["kind"], "invalid", "{bytes:?}: {v}");
     }
-    for asm in ["mov eax, 1", "jmp", "jmp 0x1 0x2", "nop 5", "jecxz 0x10"] {
+    for asm in ["mov eax,", "jmp", "jmp 0x1 0x2", "nop 5", "jecxz 0x10"] {
         let (ok, v) = run(&patch_args(&bin, &db, "0x400000", &["--asm", asm]));
         assert!(!ok && v.get("error").is_some(), "{asm:?}: {v}");
         assert_eq!(v["kind"], "invalid", "{asm:?}: {v}");
