@@ -1,6 +1,6 @@
 # binscout — agent instructions
 
-Rust crate `binscout` (edition 2024). Two binaries: `binscout` (JSON CLI, `src/main.rs` → `src/cli.rs`) and `binscout-mcp` (`src/bin/binscout-mcp.rs` → `src/mcp.rs`). Core API is `Project` in `src/lib.rs` (thin wrapper over one `Snapshot`); reads go through `Query` (`p.query()`), writes through `Annotate` (`p.annotate()`), diffs through `src/diff.rs` over `Query`; modules: `analysis`, `db` (redb sidecar), `disasm`, `ir`, `loader` (+ `loader/le`, `loader/strings`), `snapshot`, `query`, `annotate`, `protocol`, `error`, `mcp`.
+Rust crate `binscout` (edition 2024). Two binaries: `binscout` (JSON CLI, `src/main.rs` → `src/cli.rs`) and `binscout-mcp` (`src/bin/binscout-mcp.rs` → `src/mcp.rs`). Core API is `Project` in `src/lib.rs` (thin wrapper over one `Snapshot`); reads go through `Query` (`p.query()`), writes through `Annotate` (`p.annotate()`), diffs through `src/diff.rs` over `Query`; modules: `analysis`, `db` (redb sidecar), `disasm`, `ir`, `loader` (+ `loader/le`, `loader/strings`), `snapshot`, `query`, `annotate`, `protocol`, `error`, `mcp`, `annotations`, `arch`, `crypto`, `demangle_swift`, `diff`, `flirt`, `gopclntab`, `headers`, `ident`, `patch`, `pseudo`, `search`, `stackstrings`, `yara`.
 
 ## Gate (in this order)
 

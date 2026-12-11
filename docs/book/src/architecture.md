@@ -1,8 +1,14 @@
 # Architecture
 
-One engine, two interfaces. Data flows one way — loader, disassembler,
-IR, analysis, database — and both the CLI (`binscout`) and the MCP server
-(`binscout-mcp`) are thin adapters over it.
+One engine, two interfaces. The pipeline runs loader → disasm →
+{ir ∥ analysis} → snapshot/db → query/annotate → diff/transports, and
+both the CLI (`binscout`) and the MCP server (`binscout-mcp`) are thin
+adapters over it. The `ir` and `analysis` branches are parallel, both
+off `disasm`: analysis consumes decoded `Insn`s and loader output
+directly (plus `protocol::clip_limit`), never IR lifts, while `ir` is
+lifted on demand by `query` (ir view), `pseudo`, `stackstrings`, and
+`diff`. `protocol` and `error` are leaf kernels the other modules
+depend on.
 
 - **Loader** (`loader`): sniffs ELF, PE, Mach-O, COFF, and LE, falling back to
   flat raw bytes when nothing matches: unrecognized input opens as
@@ -38,7 +44,9 @@ IR, analysis, database — and both the CLI (`binscout`) and the MCP server
   the pointer stored there.
 - **IR** (`ir`): lifts one instruction to one P-code-inspired `IrInsn`
   (`COPY`, `LOAD`, `BRANCH`, `CALL`, ...). Unknown mnemonics become `NOP`
-  with a warning instead of failing, so analysis proceeds over partial
+  with a warning instead of failing; a partial lift affects only the
+  IR-derived views that consume it (`query`'s ir view, `pseudo`,
+  `stackstrings`, `diff`), never analysis, which does not consume
   lifts. `ir_coverage` reports the implemented opcode families,
   explicit partial mappings, and limits (operand strings, flags,
   stack/calling-convention effects, no SSA/PHI) without opening a
