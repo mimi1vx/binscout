@@ -74,6 +74,27 @@ depend on.
   instruction also carries a `Data` xref at the final address alongside
   the page-base row. The analysis revision is a build-derived hash of the engine source tree and
   locked dependency versions, so any engine change re-analyzes older snapshots.
+
+  **User seeds: two-phase incorporation (intentional feedback).**
+  Phase 1 is seed-free discovery: `analyze` runs this same descent over
+  loader-derived seeds alone — entry, exports, symbols, Mach-O stubs,
+  debug info, `.pdata`, TLS/init/function-starts tables, and the like.
+  Phase 2 merges in the sidecar's user seeds: at open they join that
+  loader seed set (on a cache hit the persisted analysis over the same
+  seeds is replayed instead), and on every seed write the merged set is
+  re-hashed and re-analyzed before saving when it diverges from the set
+  the in-memory analysis was taken over. The persisted snapshot is
+  therefore always taken over an identified seed set, recorded as
+  `seeds_hash` over the non-excluded rows in the snapshot metadata
+  (part of cache identity; see [Sidecar format](sidecar-format.md)).
+  Renaming, commenting, and type hints never re-analyze on their own:
+  they change no seeds, type hints travel as ordinary comments, and the
+  annotation overlay is applied at query time. Only seed writes —
+  `define-func`, `undefine-func`, and annotation imports carrying seed
+  rows — trigger re-analysis. Ordering: loader seeds → analysis →
+  persist (store seeds) → annotate (edit seeds) → re-analysis. This is
+  a deliberate cycle at the system level, decoupled when seen as two
+  FRs: discover (phase 1), then incorporate-user-seeds (phase 2).
 - **Search** (`search`): bounded literal/`??`-wildcard scan over mapped
   file-backed bytes (pattern cap 4096 bytes, 256 MiB scan cap,
   1024-row pages; gaps never bridged, BSS never materialized).
