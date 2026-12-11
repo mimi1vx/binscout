@@ -26,7 +26,7 @@ use crate::protocol::{
     Page, WIRE_PROTOCOL, clip_limit, mint_page_token, page_envelope, resolve_page_offset,
 };
 use crate::search::{ByteMatch, BytePattern};
-use crate::snapshot::{Snapshot, Source};
+use crate::snapshot::{LoaderSnapshot, Snapshot, Source};
 use crate::{EnrichCtx, FunctionFilter, db, read_input_bytes, version};
 
 /// Compact function metadata: entry, rename-resolved name, and counts.
@@ -1177,6 +1177,22 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
             None => Ok(None),
             Some(text) => crate::annotations::parse_type_hint(text),
         }
+    }
+}
+
+impl Snapshot {
+    /// Borrow the read-only query view over this snapshot.
+    #[must_use]
+    pub fn query(&self) -> Query<'_, Snapshot> {
+        Query::new(self)
+    }
+}
+
+impl LoaderSnapshot {
+    /// Borrow the read-only query view over this cache-hit snapshot.
+    #[must_use]
+    pub fn query(&self) -> Query<'_, LoaderSnapshot> {
+        Query::new(self)
     }
 }
 

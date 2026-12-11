@@ -14,7 +14,6 @@ use crate::db::{Annotation, BinaryMeta};
 use crate::error::{Error, Result};
 use crate::loader::strings::StringHit;
 use crate::loader::{LoadedBinary, RawOptions, load_raw_vec};
-use crate::query::Query;
 use crate::{
     DebugOptions, OpenDebug, OpenInputs, active_user_seeds, cache_sha256, db, load_or_raw,
     mapping_for, read_input_bytes, read_open_inputs, reload_binary,
@@ -485,12 +484,6 @@ impl Snapshot {
         self.snapshot_fresh.load(Ordering::Relaxed)
     }
 
-    /// Borrow the read-only query view over this snapshot.
-    #[must_use]
-    pub fn query(&self) -> Query<'_, Snapshot> {
-        Query::new(self)
-    }
-
     /// Path of the analyzed binary.
     #[must_use]
     pub fn path(&self) -> &Path {
@@ -512,7 +505,7 @@ impl Snapshot {
     /// Hex SHA-256 of the binary bytes the analysis was taken over.
     ///
     /// Cryptographic identity for portable annotation interchange (see
-    /// [`Query::export_annotations`]); the 64-bit
+    /// [`super::query::Query::export_annotations`]); the 64-bit
     /// [`Snapshot::content_hash`] only detects "binary changed, re-analyze".
     /// Together with [`Snapshot::size`] it gates the snapshot cache in
     /// [`db::load_cached`], so a hash collision cannot replay another
@@ -871,11 +864,5 @@ impl LoaderSnapshot {
     #[must_use]
     pub fn is_fresh(&self) -> bool {
         true
-    }
-
-    /// Borrow the read-only query view over this cache-hit snapshot.
-    #[must_use]
-    pub fn query(&self) -> Query<'_, LoaderSnapshot> {
-        Query::new(self)
     }
 }
