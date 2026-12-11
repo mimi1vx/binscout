@@ -13,8 +13,8 @@ mod common;
 use binscout::decode::disasm::{Arch, disasm_range};
 use binscout::decode::ir::lift_range;
 use binscout::engine::analysis::{DiscoveryReason, XrefKind, analyze};
+use binscout::engine::pseudo::render_function;
 use binscout::format::loader::{BinaryFormat, LoadedBinary, Segment, load};
-use binscout::pseudo::render_function;
 
 fn text_seg(vaddr: u64, code: Vec<u8>) -> Segment {
     Segment {

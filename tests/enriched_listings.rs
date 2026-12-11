@@ -179,7 +179,10 @@ fn pseudo_renders_callee_names_and_string_literals() {
     );
     assert!(mov.get("target_name").is_none(), "{mov}");
 
-    assert_eq!(v["pseudo"]["warning"], binscout::pseudo::PSEUDO_WARNING);
+    assert_eq!(
+        v["pseudo"]["warning"],
+        binscout::engine::pseudo::PSEUDO_WARNING
+    );
     let _ = b;
     cleanup(&dir);
 }
@@ -195,7 +198,7 @@ fn legacy_rows_without_new_keys_still_decode() {
     assert_eq!(insn.comment, None);
     assert_eq!(insn.string, None);
 
-    let line: binscout::pseudo::PseudoLine = serde_json::from_value(serde_json::json!({
+    let line: binscout::engine::pseudo::PseudoLine = serde_json::from_value(serde_json::json!({
         "addr": 4096, "text": "return;", "warning": null,
     }))
     .expect("legacy pseudo line");

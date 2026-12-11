@@ -10,18 +10,14 @@ pub mod decode;
 pub mod diff;
 pub mod engine;
 pub mod error;
-pub mod flirt;
 pub mod format;
-pub mod ident;
 pub mod mcp;
 pub mod patch;
 pub mod protocol;
-pub mod pseudo;
 pub mod query;
 pub mod scan;
 pub mod search;
 pub mod snapshot;
-pub mod stackstrings;
 pub mod yara;
 
 pub use crate::protocol::{WIRE_PROTOCOL, addr_hex, addr_pair, opt_addr_pair, parse_addr};

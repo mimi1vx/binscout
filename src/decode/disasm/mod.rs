@@ -281,7 +281,7 @@ pub const STRING_PREVIEW_MAX_CHARS: usize = 64;
 ///
 /// Backslash and double quote are backslash-escaped, newline/carriage
 /// return/tab become `\\n`/`\\r`/`\\t`, and any other character that
-/// [`crate::ident::hides_text`] (controls, bidirectional marks, invisible
+/// [`crate::decode::ident::hides_text`] (controls, bidirectional marks, invisible
 /// format characters) becomes `\\u{...}`; printable text passes through
 /// untouched. Clipping counts escaped characters, so the result is always
 /// one line of at most [`STRING_PREVIEW_MAX_CHARS`] characters.
@@ -295,7 +295,7 @@ pub fn string_preview(value: &str) -> String {
             '\n' => "\\n".to_string(),
             '\r' => "\\r".to_string(),
             '\t' => "\\t".to_string(),
-            c if crate::ident::hides_text(c) => format!("\\u{{{:x}}}", c as u32),
+            c if crate::decode::ident::hides_text(c) => format!("\\u{{{:x}}}", c as u32),
             c => c.to_string(),
         };
         if out.chars().count() + escaped.chars().count() > STRING_PREVIEW_MAX_CHARS {

@@ -17,8 +17,8 @@ use crate::engine::analysis::{
     Analysis, BlockSummary, DiagnosticKind, DiagnosticRow, StringsFilter, Xref, XrefKind,
     diagnostic_detail, import_index, import_slots,
 };
+use crate::engine::flirt::FlirtHint;
 use crate::error::{Error, Result};
-use crate::flirt::FlirtHint;
 use crate::format::loader::LoadedBinary;
 use crate::protocol::addr_pair;
 use crate::protocol::{
@@ -1837,12 +1837,12 @@ impl Query<'_, Snapshot> {
     /// preview as `// "..."`, and annotations append as `// ...`. The
     /// preview is escaped by [`crate::decode::disasm::string_preview`] and hidden
     /// characters in the annotation suffix by
-    /// [`crate::ident::display_text`], so neither survives raw into line
+    /// [`crate::decode::ident::display_text`], so neither survives raw into line
     /// text; plain text renders byte-identical. Lines
     /// also carry the additive `target_name`/`comment`/`string` fields
     /// (`comment` is the raw annotation copy).
     /// The top-level `warning` is always
-    /// [`PSEUDO_WARNING`](crate::pseudo::PSEUDO_WARNING). Read-only: never
+    /// [`PSEUDO_WARNING`](crate::engine::pseudo::PSEUDO_WARNING). Read-only: never
     /// writes the binary or the sidecar.
     ///
     /// # Errors
@@ -1859,7 +1859,7 @@ impl Query<'_, Snapshot> {
             .functions
             .get(&entry)
             .ok_or_else(|| Error::NotFound(format!("function {addr:#x}")))?;
-        let mut pseudo = crate::pseudo::render_function(self.source.binary().arch, func);
+        let mut pseudo = crate::engine::pseudo::render_function(self.source.binary().arch, func);
         let by_addr: BTreeMap<u64, &String> = func
             .blocks
             .values()
@@ -1868,7 +1868,7 @@ impl Query<'_, Snapshot> {
             .collect();
         for line in &mut pseudo.lines {
             if let Some(name) = by_addr.get(&line.addr) {
-                line.import = Some(crate::ident::display(name.as_str()).into_owned());
+                line.import = Some(crate::decode::ident::display(name.as_str()).into_owned());
             }
         }
         let ctx = self.enrich_ctx();
@@ -1943,7 +1943,7 @@ impl Query<'_, Snapshot> {
                 // Render-only: the `comment` field above stays raw; bidi,
                 // format and other hidden characters are escaped only in
                 // the free-text suffix. Plain comments pass through.
-                let shown = crate::ident::display_text(&flat);
+                let shown = crate::decode::ident::display_text(&flat);
                 line.text.push_str(&format!(" // {shown}"));
             }
         }
@@ -2430,12 +2430,12 @@ impl Query<'_, Snapshot> {
     }
     /// Recovered stack-constructed strings: runs of
     /// `mov [rsp/rbp+off], imm` within one block, reassembled with
-    /// function and address (see [`crate::stackstrings::recover`]).
+    /// function and address (see [`crate::engine::stackstrings::recover`]).
     /// A separate surface from [`Query::strings`]: read-only,
     /// never writes the binary or the sidecar.
     #[must_use]
-    pub fn stack_strings(&self) -> Vec<crate::stackstrings::StackString> {
-        crate::stackstrings::recover(self.source.analysis())
+    pub fn stack_strings(&self) -> Vec<crate::engine::stackstrings::StackString> {
+        crate::engine::stackstrings::recover(self.source.analysis())
     }
     /// Recovered stack-constructed strings, paged under the protocol-1 envelope; read-only.
     ///
@@ -2447,10 +2447,10 @@ impl Query<'_, Snapshot> {
         &self,
         offset: usize,
         limit: usize,
-    ) -> Page<crate::stackstrings::StackString> {
-        let all = crate::stackstrings::recover(self.source.analysis());
+    ) -> Page<crate::engine::stackstrings::StackString> {
+        let all = crate::engine::stackstrings::recover(self.source.analysis());
         let total = all.len();
-        let items: Vec<crate::stackstrings::StackString> = all
+        let items: Vec<crate::engine::stackstrings::StackString> = all
             .into_iter()
             .skip(offset)
             .take(clip_limit(limit))
@@ -2644,7 +2644,7 @@ impl Query<'_, Snapshot> {
         self.flirt_hints_with(addr, offset, limit, &[])
     }
     /// [`Query::flirt_hints`] plus `extra` user signatures (see
-    /// [`crate::flirt::load_signature_file`): builtin hints come first
+    /// [`crate::engine::flirt::load_signature_file`): builtin hints come first
     /// per function (longest first), then user matches (longest first).
     ///
     /// Read-only like the base query: user files never reach the binary
@@ -2657,7 +2657,7 @@ impl Query<'_, Snapshot> {
         addr: Option<u64>,
         offset: usize,
         limit: usize,
-        extra: &[crate::flirt::RuntimeSignature],
+        extra: &[crate::engine::flirt::RuntimeSignature],
     ) -> Result<Page<FlirtHint>> {
         let entry = addr
             .map(|a| {
@@ -2675,9 +2675,13 @@ impl Query<'_, Snapshot> {
                     .functions
                     .get(&e)
                     .ok_or_else(|| Error::NotFound(format!("function {e:#x}")))?;
-                crate::flirt::hints_for_function_with(self.source.analysis().arch, func, extra)
+                crate::engine::flirt::hints_for_function_with(
+                    self.source.analysis().arch,
+                    func,
+                    extra,
+                )
             }
-            None => crate::flirt::hints_for_analysis_with(self.source.analysis(), extra),
+            None => crate::engine::flirt::hints_for_analysis_with(self.source.analysis(), extra),
         };
         let total = matched.len();
         let items = matched
@@ -2688,16 +2692,16 @@ impl Query<'_, Snapshot> {
         Ok(page_envelope(total, offset, limit, items))
     }
     /// Emit a JSON signature document for the project's named functions
-    /// (see [`crate::flirt::SignatureFile`]): the `sig-gen` output that
+    /// (see [`crate::engine::flirt::SignatureFile`]): the `sig-gen` output that
     /// `--sigs` reads back.
     ///
     /// Each rename-resolved named function contributes its masked
-    /// leading bytes ([`crate::flirt::generate_for_function`]); unnamed,
+    /// leading bytes ([`crate::engine::flirt::generate_for_function`]); unnamed,
     /// too-short, or too-masked functions are skipped, and identical
     /// `(arch, bytes)` shapes keep only the lowest entry's name.
     /// Read-only: never writes the binary or the sidecar.
     #[must_use]
-    pub fn generate_signatures(&self) -> crate::flirt::SignatureFile {
+    pub fn generate_signatures(&self) -> crate::engine::flirt::SignatureFile {
         let is_mapped = |va: u64| {
             self.source
                 .binary()
@@ -2712,7 +2716,8 @@ impl Query<'_, Snapshot> {
                 continue;
             };
             let arch = func.decode_arch.unwrap_or(self.source.analysis().arch);
-            let Some(row) = crate::flirt::generate_for_function(arch, func, &name, is_mapped)
+            let Some(row) =
+                crate::engine::flirt::generate_for_function(arch, func, &name, is_mapped)
             else {
                 continue;
             };
@@ -2720,8 +2725,8 @@ impl Query<'_, Snapshot> {
                 signatures.push(row);
             }
         }
-        crate::flirt::SignatureFile {
-            version: crate::flirt::SIGNATURE_FILE_VERSION,
+        crate::engine::flirt::SignatureFile {
+            version: crate::engine::flirt::SIGNATURE_FILE_VERSION,
             signatures,
         }
     }
@@ -2804,18 +2809,18 @@ impl Query<'_, Snapshot> {
     /// targets (and known function entries) degrade to `func@0x...`;
     /// unresolvable data targets report `None` rather than inventing a
     /// name. Names are escaped with
-    /// [`crate::ident::display`] so hostile names stay one token in
+    /// [`crate::decode::ident::display`] so hostile names stay one token in
     /// rendered listing/pseudo text; plain names pass through unchanged.
     /// Pure read-only lookup for listings.
     fn target_name_in(&self, ctx: &EnrichCtx, target: u64, is_code: bool) -> Option<String> {
         if let Some(name) = self.source.function_name(target) {
-            return Some(crate::ident::display(&name).into_owned());
+            return Some(crate::decode::ident::display(&name).into_owned());
         }
         if let Some(name) = ctx.symbols.get(&target) {
-            return Some(crate::ident::display(name).into_owned());
+            return Some(crate::decode::ident::display(name).into_owned());
         }
         if let Some(name) = ctx.imports.get(&target) {
-            return Some(crate::ident::display(name).into_owned());
+            return Some(crate::decode::ident::display(name).into_owned());
         }
         if is_code || self.source.analysis().functions.contains_key(&target) {
             return Some(format!("func@{target:#x}"));
@@ -2854,7 +2859,7 @@ impl Query<'_, Snapshot> {
             )
             && let Some(imp) = self.source.binary().imports.get(i)
         {
-            insn.import = Some(crate::ident::display(&imp.name).into_owned());
+            insn.import = Some(crate::decode::ident::display(&imp.name).into_owned());
         }
         let resolved_mem = prev
             .and_then(|p| resolve_const_pair(p, insn))

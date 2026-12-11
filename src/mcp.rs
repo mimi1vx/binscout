@@ -1645,7 +1645,7 @@ fn run_batch_op(
                 .map_err(invalid_msg)?;
             let extra = sigs_confined
                 .as_deref()
-                .map(crate::flirt::load_signature_file)
+                .map(crate::engine::flirt::load_signature_file)
                 .transpose()
                 .map_err(|e| e.to_string())?
                 .unwrap_or_default();
@@ -3085,7 +3085,7 @@ impl BinscoutMcp {
             .transpose()?;
         let extra = sigs_confined
             .as_deref()
-            .map(crate::flirt::load_signature_file)
+            .map(crate::engine::flirt::load_signature_file)
             .transpose()
             .map_err(error_data)?
             .unwrap_or_default();

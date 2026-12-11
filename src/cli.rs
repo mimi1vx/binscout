@@ -1785,7 +1785,7 @@ fn flirt_hints(
         .transpose()?;
     let extra = sigs_confined
         .as_deref()
-        .map(binscout::flirt::load_signature_file)
+        .map(binscout::engine::flirt::load_signature_file)
         .transpose()?
         .unwrap_or_default();
     let p = open(binary, db, raw, fat_arch, debug, import_root)?;
