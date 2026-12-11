@@ -64,17 +64,32 @@ pub struct Page<T> {
     pub items: Vec<T>,
 }
 
+/// Clip a requested `limit` to the [`MAX_ROWS`] cap.
+///
+/// The single home for the wire paging bound: every paged surface
+/// clips through here before slicing rows, and [`page_envelope`]
+/// clips through here before deriving `next_offset`, so the sliced
+/// rows and the envelope's effective limit cannot drift apart.
+/// Pure `min`: `0` stays `0`, values at or below the cap pass
+/// through, anything above (including `usize::MAX`) becomes
+/// [`MAX_ROWS`].
+#[must_use]
+pub(crate) fn clip_limit(limit: usize) -> usize {
+    limit.min(MAX_ROWS)
+}
+
 /// Wrap `items` in the protocol-1 [`Page`] envelope.
 ///
-/// `limit` is clipped to [`MAX_ROWS`]; `next_offset` uses the effective
-/// limit with saturating arithmetic, so extreme offsets cannot wrap.
+/// `limit` is clipped to [`MAX_ROWS`] via [`clip_limit`]; `next_offset`
+/// uses the effective limit with saturating arithmetic, so extreme
+/// offsets cannot wrap.
 pub(crate) fn page_envelope<T>(
     total: usize,
     offset: usize,
     limit: usize,
     items: Vec<T>,
 ) -> Page<T> {
-    let effective = limit.min(MAX_ROWS);
+    let effective = clip_limit(limit);
     let end = offset.saturating_add(effective);
     let next_offset = if effective == 0 || end >= total {
         None
@@ -223,4 +238,18 @@ pub struct StringsRequest {
     pub offset: Option<usize>,
     /// Max rows (capped at [`MAX_ROWS`]).
     pub limit: Option<usize>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_ROWS, clip_limit};
+
+    #[test]
+    fn clip_limit_caps_at_max_rows() {
+        assert_eq!(clip_limit(0), 0);
+        assert_eq!(clip_limit(50), 50);
+        assert_eq!(clip_limit(MAX_ROWS), MAX_ROWS);
+        assert_eq!(clip_limit(MAX_ROWS + 1), MAX_ROWS);
+        assert_eq!(clip_limit(usize::MAX), MAX_ROWS);
+    }
 }
