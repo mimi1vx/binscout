@@ -89,10 +89,16 @@ pub enum Cmd {
         /// Keep functions with entry in LO..=HI (`0x`-hex or decimal).
         #[arg(long, num_args = 2, value_names = ["LO", "HI"])]
         range: Option<Vec<String>>,
-        #[arg(long, default_value_t = 0)]
-        offset: usize,
+        #[arg(long)]
+        offset: Option<usize>,
         #[arg(long, default_value_t = 50)]
         limit: usize,
+        /// Pinned-pagination token from a previous page's `page_token`
+        /// field: continues that page on the same snapshot identity
+        /// (stale tokens fail `invalid`); `--offset`, if given, must
+        /// repeat the token's offset.
+        #[arg(long)]
+        page_token: Option<String>,
         /// Deprecated, ignored: output is always the page envelope.
         #[arg(long, hide = true)]
         envelope: bool,
@@ -274,6 +280,12 @@ pub enum Cmd {
         /// never writes the binary.
         #[arg(long)]
         decode: Option<String>,
+        /// Pinned-pagination token from a previous page's `page_token`
+        /// field: continues that page on the same snapshot identity
+        /// (stale tokens fail `invalid`); `--start`/`--offset`, if
+        /// given, must repeat the token's offset.
+        #[arg(long)]
+        page_token: Option<String>,
         /// Deprecated, ignored: output is always the page envelope.
         #[arg(long, hide = true)]
         envelope: bool,
@@ -567,6 +579,7 @@ impl Cli {
                 range,
                 offset,
                 limit,
+                page_token,
                 envelope,
             } => functions_filter(query, caller, callee, range).and_then(|filter| {
                 functions(
@@ -579,6 +592,7 @@ impl Cli {
                     &filter,
                     offset,
                     limit,
+                    page_token.as_deref(),
                     envelope,
                 )
             }),
@@ -761,6 +775,7 @@ impl Cli {
                 include_code,
                 with_xrefs,
                 decode,
+                page_token,
                 envelope,
             } => {
                 if offset.is_some() {
@@ -793,6 +808,7 @@ impl Cli {
                     },
                     with_xrefs,
                     decode,
+                    page_token.as_deref(),
                     envelope,
                 )
             }
@@ -1217,15 +1233,17 @@ fn functions(
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
     filter: &binscout::FunctionFilter,
-    offset: usize,
+    offset: Option<usize>,
     limit: usize,
+    page_token: Option<&str>,
     _envelope: bool,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug, import_root)?;
-    Ok(
-        serde_json::to_value(p.query().functions_envelope(filter, offset, limit))
-            .expect("functions envelope serializes"),
+    Ok(serde_json::to_value(
+        p.query()
+            .functions_envelope_pinned(filter, offset, limit, page_token)?,
     )
+    .expect("functions envelope serializes"))
 }
 
 fn func(
@@ -1544,15 +1562,18 @@ fn strings(
     filter: &binscout::protocol::StringsRequest,
     with_xrefs: bool,
     decode: Option<binscout::loader::strings::DecodeSpec>,
+    page_token: Option<&str>,
     _envelope: bool,
 ) -> binscout::error::Result<serde_json::Value> {
     if with_xrefs {
         let p = open(binary, db, raw, fat_arch, debug, import_root)?;
-        return strings_from_project(&p, filter, decode, true);
+        return strings_from_project(&p, filter, decode, true, page_token);
     }
     match open_loader(binary, db, raw, fat_arch, debug, import_root)? {
-        binscout::LoaderOpened::Cached(p) => strings_from_loader(&p, filter, decode),
-        binscout::LoaderOpened::Fresh(p) => strings_from_project(&p, filter, decode, false),
+        binscout::LoaderOpened::Cached(p) => strings_from_loader(&p, filter, decode, page_token),
+        binscout::LoaderOpened::Fresh(p) => {
+            strings_from_project(&p, filter, decode, false, page_token)
+        }
     }
 }
 
@@ -1560,11 +1581,18 @@ fn strings_from_loader(
     p: &binscout::snapshot::LoaderSnapshot,
     filter: &binscout::protocol::StringsRequest,
     decode: Option<binscout::loader::strings::DecodeSpec>,
+    page_token: Option<&str>,
 ) -> binscout::error::Result<serde_json::Value> {
+    let requested_start = filter.start.or(filter.offset);
     let filter = filter.clone().into();
     let page = match decode {
-        Some(spec) => p.query().strings_decoded_envelope(&filter, spec)?,
-        None => p.query().strings_envelope(&filter)?,
+        Some(spec) => {
+            p.query()
+                .strings_decoded_envelope_pinned(&filter, spec, requested_start, page_token)?
+        }
+        None => p
+            .query()
+            .strings_envelope_pinned(&filter, requested_start, page_token)?,
     };
     Ok(serde_json::to_value(page).expect("strings envelope serializes"))
 }
@@ -1574,13 +1602,24 @@ fn strings_from_project(
     filter: &binscout::protocol::StringsRequest,
     decode: Option<binscout::loader::strings::DecodeSpec>,
     with_xrefs: bool,
+    page_token: Option<&str>,
 ) -> binscout::error::Result<serde_json::Value> {
+    let requested_start = filter.start.or(filter.offset);
     let filter = filter.clone().into();
     let page = match decode {
-        Some(spec) => p
-            .query()
-            .strings_decoded_rows_envelope(&filter, spec, with_xrefs)?,
-        None => p.query().strings_rows_envelope(&filter, with_xrefs)?,
+        Some(spec) => p.query().strings_decoded_rows_envelope_pinned(
+            &filter,
+            spec,
+            with_xrefs,
+            requested_start,
+            page_token,
+        )?,
+        None => p.query().strings_rows_envelope_pinned(
+            &filter,
+            with_xrefs,
+            requested_start,
+            page_token,
+        )?,
     };
     Ok(serde_json::to_value(page).expect("strings envelope serializes"))
 }

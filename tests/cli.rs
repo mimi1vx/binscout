@@ -2452,3 +2452,186 @@ fn import_root_confines_annotations_input() {
     assert!(ok, "{v}");
     cleanup(&base);
 }
+
+#[test]
+fn page_token_round_trip_stale_and_malformed() {
+    let dir = tmpdir("page-token-cli");
+    let bin = write_bin(&dir, "two.bin", &two_func_blob())
+        .display()
+        .to_string();
+    let db = temp_db(&dir, "two").display().to_string();
+
+    // Untokened page 1 mints the token binding page 2 on this snapshot.
+    let (ok, page1) = run(&["--db", &db, "functions", &bin, "--limit", "1"]);
+    assert!(ok, "{page1}");
+    assert_eq!(page1["total"], 2);
+    let token = page1["page_token"]
+        .as_str()
+        .expect("page 1 mints a page_token")
+        .to_string();
+    assert!(token.starts_with("v1:"), "{token}");
+    assert!(token.ends_with(":1"), "token binds offset 1: {token}");
+
+    // Untokened page 2 baseline: rows and envelope fields.
+    let (ok, plain2) = run(&[
+        "--db",
+        &db,
+        "functions",
+        &bin,
+        "--limit",
+        "1",
+        "--offset",
+        "1",
+    ]);
+    assert!(ok, "{plain2}");
+
+    // Token-only page 2 (separate CLI process): identical slice and
+    // pre-existing envelope fields — untokened behavior is unchanged.
+    let (ok, pinned2) = run(&[
+        "--db",
+        &db,
+        "functions",
+        &bin,
+        "--limit",
+        "1",
+        "--page-token",
+        &token,
+    ]);
+    assert!(ok, "{pinned2}");
+    assert_eq!(pinned2["offset"], 1);
+    assert_eq!(pinned2["items"], plain2["items"]);
+    for field in ["protocol", "total", "offset", "limit", "next_offset"] {
+        assert_eq!(pinned2[field], plain2[field], "{field}");
+    }
+
+    // Token plus its matching offset works too.
+    let (ok, both) = run(&[
+        "--db",
+        &db,
+        "functions",
+        &bin,
+        "--limit",
+        "1",
+        "--offset",
+        "1",
+        "--page-token",
+        &token,
+    ]);
+    assert!(ok, "{both}");
+    assert_eq!(both["items"], plain2["items"]);
+
+    // Token plus a mismatched offset fails typed-invalid, no fallback.
+    let (ok, v) = run(&[
+        "--db",
+        &db,
+        "functions",
+        &bin,
+        "--limit",
+        "1",
+        "--offset",
+        "0",
+        "--page-token",
+        &token,
+    ]);
+    assert!(!ok, "{v}");
+    assert_eq!(v["kind"], "invalid", "{v}");
+    assert!(
+        v["error"]
+            .as_str()
+            .is_some_and(|m| m.contains("does not match")),
+        "{v}"
+    );
+
+    // Tampered content hash: stale, typed-invalid.
+    let mut tampered: Vec<char> = token.chars().collect();
+    tampered[3] = if tampered[3] == '0' { '1' } else { '0' };
+    let tampered: String = tampered.into_iter().collect();
+    let (ok, v) = run(&[
+        "--db",
+        &db,
+        "functions",
+        &bin,
+        "--limit",
+        "1",
+        "--page-token",
+        &tampered,
+    ]);
+    assert!(!ok, "{v}");
+    assert_eq!(v["kind"], "invalid", "{v}");
+    assert!(
+        v["error"]
+            .as_str()
+            .is_some_and(|m| m.contains("stale page token")),
+        "{v}"
+    );
+
+    // Malformed tokens fail typed-invalid, never panic or fall back.
+    for bad in ["garbage", "v1::1", "v2:00:00:1", "v1:zz:00:1"] {
+        let (ok, v) = run(&[
+            "--db",
+            &db,
+            "functions",
+            &bin,
+            "--limit",
+            "1",
+            "--page-token",
+            bad,
+        ]);
+        assert!(!ok, "{bad}: {v}");
+        assert_eq!(v["kind"], "invalid", "{bad}: {v}");
+        assert!(
+            v["error"]
+                .as_str()
+                .is_some_and(|m| m.contains("malformed page token")),
+            "{bad}: {v}"
+        );
+    }
+
+    // A token minted on one binary is stale on another.
+    let other = write_fixture(&dir, "pe32-basic.exe").display().to_string();
+    let db_other = temp_db(&dir, "other").display().to_string();
+    let (ok, v) = run(&[
+        "--db",
+        &db_other,
+        "functions",
+        &other,
+        "--limit",
+        "1",
+        "--page-token",
+        &token,
+    ]);
+    assert!(!ok, "{v}");
+    assert_eq!(v["kind"], "invalid", "{v}");
+    assert!(
+        v["error"]
+            .as_str()
+            .is_some_and(|m| m.contains("stale page token")),
+        "{v}"
+    );
+
+    // Strings round-trip: token-only page 2 equals untokened --start 1.
+    let (ok, spage1) = run(&["--db", &db_other, "strings", &other, "--limit", "1"]);
+    assert!(ok, "{spage1}");
+    let stoken = spage1["page_token"]
+        .as_str()
+        .expect("strings page 1 mints a page_token")
+        .to_string();
+    let (ok, splain) = run(&[
+        "--db", &db_other, "strings", &other, "--limit", "1", "--start", "1",
+    ]);
+    assert!(ok, "{splain}");
+    let (ok, spinned) = run(&[
+        "--db",
+        &db_other,
+        "strings",
+        &other,
+        "--limit",
+        "1",
+        "--page-token",
+        &stoken,
+    ]);
+    assert!(ok, "{spinned}");
+    assert_eq!(spinned["offset"], 1);
+    assert_eq!(spinned["items"], splain["items"]);
+    cleanup(&dir);
+}
