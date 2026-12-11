@@ -603,3 +603,151 @@ fn le_zero_module_and_object_do_not_panic() {
     assert_eq!(bin.imports[0].library, "mod#0");
     assert!(bin.exports.is_empty());
 }
+
+#[test]
+fn zip_valid_is_unsupported_with_count_and_members() {
+    let bytes = common::stored_zip(&[("a.txt", b"hello"), ("b.bin", &[0x90, 0x90, 0xC3])]);
+    assert!(binscout::loader::is_recognized(&bytes));
+    let info = binscout::loader::sniff_container(&bytes)
+        .expect("valid zip sniffs")
+        .expect("zip kind");
+    assert_eq!(info.kind, "zip");
+    assert_eq!(info.entries, 2);
+    assert_eq!(info.members, ["a.txt", "b.bin"]);
+    let err = load(&bytes).expect_err("zip must not load as a binary");
+    assert!(
+        matches!(&err, Error::Unsupported(m) if m.contains("zip") && m.contains("2 entries")),
+        "got {err:?}"
+    );
+}
+
+#[test]
+fn zip_empty_archive_is_unsupported_zero() {
+    let bytes = common::stored_zip(&[]);
+    assert_eq!(bytes.len(), 22, "empty zip is EOCD only");
+    let err = load(&bytes).expect_err("empty zip must not load");
+    assert!(
+        matches!(&err, Error::Unsupported(m) if m.contains("zip") && m.contains("0 entries")),
+        "got {err:?}"
+    );
+}
+
+#[test]
+fn zip_truncated_variants_are_invalid_never_raw() {
+    let valid = common::stored_zip(&[("a.txt", b"hello"), ("b.bin", b"world")]);
+    // Truncated EOCD: last 10 bytes chopped.
+    let mut cut_eocd = valid.clone();
+    cut_eocd.truncate(valid.len() - 10);
+    // Truncated before the EOCD entirely: keep local entries only.
+    let eocd_at = valid.len() - 22;
+    let mut cut_cd = valid.clone();
+    cut_cd.truncate(eocd_at - 10);
+    // EOCD intact but declared CD offset runs past EOF.
+    let mut bad_offset = valid.clone();
+    put32(&mut bad_offset, eocd_at + 16, u32::MAX);
+    for (name, bytes) in [
+        ("cut-eocd", cut_eocd),
+        ("cut-cd", cut_cd),
+        ("bad-offset", bad_offset),
+    ] {
+        assert!(
+            binscout::loader::is_recognized(&bytes),
+            "{name} must stay recognized"
+        );
+        let err = load(&bytes).expect_err("truncated zip must error, never panic/raw");
+        assert!(
+            matches!(&err, Error::Invalid(m) if m.contains("truncated zip central directory")),
+            "{name}: got {err:?}"
+        );
+    }
+}
+
+#[test]
+fn gzip_dmg_img4_are_unsupported_named_containers() {
+    let mut gzip = vec![0x1F, 0x8B, 0x08, 0, 0, 0, 0, 0, 0, 255];
+    gzip.extend_from_slice(&[0x90, 0x90, 0xC3]);
+    let mut dmg = vec![0x90u8; 1024];
+    dmg[512..516].copy_from_slice(b"koly"); // trailer block starts mid-file end
+    let mut img4 = b"IMG4".to_vec();
+    img4.extend_from_slice(&[0x30, 0x82, 0x90, 0x90, 0xC3]);
+    for (bytes, kind) in [(&gzip, "gzip"), (&dmg, "dmg"), (&img4, "img4")] {
+        assert_eq!(binscout::loader::container_kind(bytes), Some(kind));
+        let err = load(bytes).expect_err("container must not load as raw/binary");
+        assert!(
+            matches!(&err, Error::Unsupported(m) if m.contains(kind)),
+            "{kind}: got {err:?}"
+        );
+    }
+}
+
+#[test]
+fn container_project_open_is_typed_unsupported_no_sidecar() {
+    // No raw function rows: the open itself fails before analysis.
+    let dir = common::tmpdir("container-open");
+    let bytes = common::stored_zip(&[("a.txt", b"hello"), ("b.bin", b"world")]);
+    let bin = common::write_bin(&dir, "sample.zip", &bytes);
+    let db = common::temp_db(&dir, "sample");
+    let err = binscout::Project::open_with_db(&bin, &db).expect_err("zip open must fail");
+    assert!(
+        matches!(&err, Error::Unsupported(m) if m.contains("zip") && m.contains("2 entries")),
+        "got {err:?}"
+    );
+    assert_eq!(err.kind(), "unsupported");
+    assert!(!db.exists(), "failed open must not create a sidecar");
+    common::cleanup(&dir);
+}
+
+#[test]
+fn explicit_raw_bypasses_container_sniff() {
+    let bytes = common::stored_zip(&[("a.txt", b"hello"), ("b.bin", b"world")]);
+    let raw = load_raw(
+        &bytes,
+        RawOptions {
+            base: 0x1000,
+            arch: Arch::X86_64,
+            entry: None,
+        },
+    )
+    .expect("explicit raw mapping must bypass the container sniff");
+    assert_eq!(raw.format, BinaryFormat::Raw);
+    assert_eq!(raw.segments[0].data, bytes);
+
+    let dir = common::tmpdir("container-raw-bypass");
+    let bin = common::write_bin(&dir, "sample.zip", &bytes);
+    let db = common::temp_db(&dir, "sample");
+    let p = binscout::Project::open_raw(
+        &bin,
+        &db,
+        RawOptions {
+            base: 0x1000,
+            arch: Arch::X86_64,
+            entry: None,
+        },
+    )
+    .expect("explicit --raw open of zip bytes still raw-maps");
+    assert_eq!(p.snapshot().binary().format, BinaryFormat::Raw);
+    common::cleanup(&dir);
+}
+
+#[test]
+fn container_member_scan_caps_count_and_name_bytes() {
+    let owned: Vec<(String, &[u8])> = (0..200)
+        .map(|i| (format!("f{i:03}.txt"), b"x".as_slice()))
+        .collect();
+    let refs: Vec<(&str, &[u8])> = owned.iter().map(|(n, d)| (n.as_str(), *d)).collect();
+    let bytes = common::stored_zip(&refs);
+    let info = binscout::loader::sniff_container(&bytes)
+        .expect("sniffs")
+        .expect("zip");
+    assert_eq!(info.entries, 200);
+    assert_eq!(info.members.len(), binscout::loader::MAX_CONTAINER_MEMBERS);
+    assert_eq!(info.members[0], "f000.txt");
+    assert_eq!(info.members[127], "f127.txt");
+
+    let long_name = "a".repeat(5000);
+    let bytes = common::stored_zip(&[(&long_name, b"x")]);
+    let info = binscout::loader::sniff_container(&bytes)
+        .expect("sniffs")
+        .expect("zip");
+    assert_eq!(info.members[0].len(), binscout::loader::MAX_NAME_BYTES);
+}
