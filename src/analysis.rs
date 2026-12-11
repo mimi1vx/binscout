@@ -4813,6 +4813,11 @@ pub fn analyze(bin: &LoadedBinary) -> Result<Analysis> {
 /// Pointer-scan seeds stay off: use [`analyze_with_options`] with
 /// [`AnalyzeOptions::pointer_scan`] to opt in.
 ///
+/// Two phases share this entry: [`analyze`] is phase 1 (loader-derived
+/// seeds alone, `user` empty); phase 2 is the [`crate::snapshot`] open
+/// path merging stored sidecar seeds into `user` here, persisting the
+/// result under its [`crate::db::seeds_hash`].
+///
 /// # Errors
 /// [`Error::Limit`] when instruction, function, or seed caps are exceeded.
 pub fn analyze_with_seeds(bin: &LoadedBinary, user: &[UserSeed]) -> Result<Analysis> {
