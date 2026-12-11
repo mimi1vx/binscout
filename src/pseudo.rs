@@ -84,7 +84,7 @@ impl Serialize for PseudoLine {
         }
         let mut st = serializer.serialize_struct("PseudoLine", len)?;
         st.serialize_field("addr", &self.addr)?;
-        st.serialize_field("addr_hex", &crate::addr_hex(self.addr))?;
+        st.serialize_field("addr_hex", &crate::protocol::addr_hex(self.addr))?;
         st.serialize_field("text", &self.text)?;
         st.serialize_field("warning", &self.warning)?;
         if self.import.is_some() {
@@ -230,7 +230,7 @@ pub fn render_function(arch: Arch, func: &Function) -> PseudoRender {
                 let mut line = render_one(&row);
                 if let Some(addr) = resolved {
                     line.text
-                        .push_str(&format!(" // => {}", crate::addr_hex(addr)));
+                        .push_str(&format!(" // => {}", crate::protocol::addr_hex(addr)));
                 }
                 lines.push(line);
             }

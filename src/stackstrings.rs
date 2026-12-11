@@ -63,9 +63,9 @@ impl Serialize for StackString {
         let mut st = serializer.serialize_struct("StackString", 6)?;
         st.serialize_field("id", &self.id())?;
         st.serialize_field("func", &self.func)?;
-        st.serialize_field("func_hex", &crate::addr_hex(self.func))?;
+        st.serialize_field("func_hex", &crate::protocol::addr_hex(self.func))?;
         st.serialize_field("addr", &self.addr)?;
-        st.serialize_field("addr_hex", &crate::addr_hex(self.addr))?;
+        st.serialize_field("addr_hex", &crate::protocol::addr_hex(self.addr))?;
         st.serialize_field("value", &self.value)?;
         st.end()
     }
@@ -105,7 +105,7 @@ fn parse_stack_mem(dst: &str) -> Option<(StackBase, i64, usize)> {
             let (Some(sign), Some(mag)) = (off.get(..1), off.get(1..)) else {
                 return None;
             };
-            let mag = crate::parse_addr(mag).ok()?;
+            let mag = crate::protocol::parse_addr(mag).ok()?;
             let mag = i64::try_from(mag).ok()?;
             let off = match sign {
                 "+" => mag,
@@ -138,7 +138,7 @@ pub fn recover(analysis: &Analysis) -> Vec<StackString> {
                     let Some((base, off, width)) = parse_stack_mem(&row.outputs[0]) else {
                         continue;
                     };
-                    let Ok(imm) = crate::parse_addr(&row.inputs[0]) else {
+                    let Ok(imm) = crate::protocol::parse_addr(&row.inputs[0]) else {
                         continue;
                     };
                     for (k, b) in imm.to_le_bytes().iter().take(width).enumerate() {

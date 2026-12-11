@@ -173,7 +173,7 @@ impl serde::Serialize for CryptoHit {
         use serde::ser::SerializeStruct;
         let mut st = serializer.serialize_struct("CryptoHit", 7)?;
         st.serialize_field("addr", &self.addr)?;
-        st.serialize_field("addr_hex", &crate::addr_hex(self.addr))?;
+        st.serialize_field("addr_hex", &crate::protocol::addr_hex(self.addr))?;
         st.serialize_field("name", &self.name)?;
         st.serialize_field("file_off", &self.file_off)?;
         st.serialize_field("section", &self.section)?;

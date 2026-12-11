@@ -10,7 +10,6 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::addr_pair;
 use crate::analysis::{
     Analysis, BlockSummary, DiagnosticKind, DiagnosticRow, StringsFilter, Xref, XrefKind,
     diagnostic_detail, import_index, import_slots,
@@ -22,10 +21,13 @@ use crate::error::{Error, Result};
 use crate::flirt::FlirtHint;
 use crate::loader::LoadedBinary;
 use crate::loader::strings::{Encoding, StringHit};
-use crate::protocol::{Page, clip_limit, mint_page_token, page_envelope, resolve_page_offset};
+use crate::protocol::addr_pair;
+use crate::protocol::{
+    Page, WIRE_PROTOCOL, clip_limit, mint_page_token, page_envelope, resolve_page_offset,
+};
 use crate::search::{ByteMatch, BytePattern};
 use crate::snapshot::{Snapshot, Source};
-use crate::{EnrichCtx, FunctionFilter, WIRE_PROTOCOL, db, read_input_bytes, version};
+use crate::{EnrichCtx, FunctionFilter, db, read_input_bytes, version};
 
 /// Compact function metadata: entry, rename-resolved name, and counts.
 ///
@@ -81,7 +83,7 @@ impl Serialize for FuncMeta {
         let mut st = serializer.serialize_struct("FuncMeta", 10)?;
         st.serialize_field("id", &self.id)?;
         st.serialize_field("entry", &self.entry)?;
-        st.serialize_field("entry_hex", &crate::addr_hex(self.entry))?;
+        st.serialize_field("entry_hex", &crate::protocol::addr_hex(self.entry))?;
         st.serialize_field("name", &self.name)?;
         st.serialize_field("blocks", &self.blocks)?;
         st.serialize_field("insns", &self.insns)?;
@@ -121,7 +123,7 @@ impl Serialize for CallNode {
         let mut st = serializer.serialize_struct("CallNode", 5)?;
         st.serialize_field("id", &format!("func@{:#x}", self.entry))?;
         st.serialize_field("entry", &self.entry)?;
-        st.serialize_field("entry_hex", &crate::addr_hex(self.entry))?;
+        st.serialize_field("entry_hex", &crate::protocol::addr_hex(self.entry))?;
         st.serialize_field("depth", &self.depth)?;
         st.serialize_field("name", &self.name)?;
         st.end()
@@ -159,10 +161,10 @@ impl Serialize for SliceNode {
         let mut st = serializer.serialize_struct("SliceNode", 6)?;
         st.serialize_field("id", &format!("addr@{:#x}", self.addr))?;
         st.serialize_field("addr", &self.addr)?;
-        st.serialize_field("addr_hex", &crate::addr_hex(self.addr))?;
+        st.serialize_field("addr_hex", &crate::protocol::addr_hex(self.addr))?;
         st.serialize_field("depth", &self.depth)?;
         st.serialize_field("func", &self.func)?;
-        st.serialize_field("func_hex", &self.func.map(crate::addr_hex))?;
+        st.serialize_field("func_hex", &self.func.map(crate::protocol::addr_hex))?;
         st.serialize_field("name", &self.name)?;
         st.end()
     }
@@ -212,12 +214,15 @@ impl Serialize for XrefRow {
         use serde::ser::SerializeStruct;
         let mut st = serializer.serialize_struct("XrefRow", 10)?;
         st.serialize_field("from", &self.from)?;
-        st.serialize_field("from_hex", &crate::addr_hex(self.from))?;
+        st.serialize_field("from_hex", &crate::protocol::addr_hex(self.from))?;
         st.serialize_field("to", &self.to)?;
-        st.serialize_field("to_hex", &crate::addr_hex(self.to))?;
+        st.serialize_field("to_hex", &crate::protocol::addr_hex(self.to))?;
         st.serialize_field("kind", &self.kind)?;
         st.serialize_field("from_func", &self.from_func)?;
-        st.serialize_field("from_func_hex", &self.from_func.map(crate::addr_hex))?;
+        st.serialize_field(
+            "from_func_hex",
+            &self.from_func.map(crate::protocol::addr_hex),
+        )?;
         st.serialize_field("from_func_name", &self.from_func_name)?;
         st.serialize_field("to_name", &self.to_name)?;
         st.serialize_field("to_string", &self.to_string)?;
@@ -253,10 +258,13 @@ impl Serialize for StringXref {
         use serde::ser::SerializeStruct;
         let mut st = serializer.serialize_struct("StringXref", 6)?;
         st.serialize_field("from", &self.from)?;
-        st.serialize_field("from_hex", &crate::addr_hex(self.from))?;
+        st.serialize_field("from_hex", &crate::protocol::addr_hex(self.from))?;
         st.serialize_field("kind", &self.kind)?;
         st.serialize_field("from_func", &self.from_func)?;
-        st.serialize_field("from_func_hex", &self.from_func.map(crate::addr_hex))?;
+        st.serialize_field(
+            "from_func_hex",
+            &self.from_func.map(crate::protocol::addr_hex),
+        )?;
         st.serialize_field("from_func_name", &self.from_func_name)?;
         st.end()
     }
@@ -372,7 +380,7 @@ impl serde::Serialize for BytesView {
         use serde::ser::SerializeStruct;
         let mut st = serializer.serialize_struct("BytesView", 8)?;
         st.serialize_field("addr", &self.addr)?;
-        st.serialize_field("addr_hex", &crate::addr_hex(self.addr))?;
+        st.serialize_field("addr_hex", &crate::protocol::addr_hex(self.addr))?;
         st.serialize_field("file_off", &self.file_off)?;
         st.serialize_field("section", &self.section)?;
         st.serialize_field("len", &self.bytes.len())?;
@@ -508,7 +516,7 @@ pub(crate) fn bytes_view_of(
             let ints: Vec<u64> = bytes.iter().map(|&b| u64::from(b)).collect();
             (
                 ints.iter().map(|&n| serde_json::Value::from(n)).collect(),
-                Some(ints.iter().map(|&n| crate::addr_hex(n)).collect()),
+                Some(ints.iter().map(|&n| crate::protocol::addr_hex(n)).collect()),
             )
         }
         BytesAs::U16 | BytesAs::U32 | BytesAs::U64 | BytesAs::Ptr => {
@@ -518,7 +526,7 @@ pub(crate) fn bytes_view_of(
                 .collect();
             (
                 ints.iter().map(|&n| serde_json::Value::from(n)).collect(),
-                Some(ints.iter().map(|&n| crate::addr_hex(n)).collect()),
+                Some(ints.iter().map(|&n| crate::protocol::addr_hex(n)).collect()),
             )
         }
         BytesAs::CStr => {
@@ -610,7 +618,7 @@ pub(crate) fn bytes_view_as_type_of(
                 let n = decode_int(bytes, le);
                 (
                     serde_json::Value::from(n),
-                    serde_json::Value::from(crate::addr_hex(n)),
+                    serde_json::Value::from(crate::protocol::addr_hex(n)),
                 )
             } else {
                 (serde_json::Value::Null, serde_json::Value::Null)
@@ -873,13 +881,16 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
         let s = self.source.summary();
         let db_size = db::db_file_size(self.source.db_path())?;
         let (mode, (base, base_hex)) = match self.source.mapping() {
-            db::StoredMapping::Auto => ("auto".to_string(), crate::opt_addr_pair(None)),
-            db::StoredMapping::Explicit { base, .. } => {
-                ("raw".to_string(), crate::opt_addr_pair(Some(*base)))
+            db::StoredMapping::Auto => ("auto".to_string(), crate::protocol::opt_addr_pair(None)),
+            db::StoredMapping::Explicit { base, .. } => (
+                "raw".to_string(),
+                crate::protocol::opt_addr_pair(Some(*base)),
+            ),
+            db::StoredMapping::Fat { .. } => {
+                ("fat".to_string(), crate::protocol::opt_addr_pair(None))
             }
-            db::StoredMapping::Fat { .. } => ("fat".to_string(), crate::opt_addr_pair(None)),
         };
-        let (entry, entry_hex) = crate::opt_addr_pair(self.source.binary().entry);
+        let (entry, entry_hex) = crate::protocol::opt_addr_pair(self.source.binary().entry);
         Ok(serde_json::json!({
             "binary": self.source.path().display().to_string(),
             "db_path": self.source.db_path().display().to_string(),
@@ -893,7 +904,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
             "entry": entry,
             "entry_hex": entry_hex,
             "content_hash": self.source.content_hash(),
-            "content_hash_hex": crate::addr_hex(self.source.content_hash()),
+            "content_hash_hex": crate::protocol::addr_hex(self.source.content_hash()),
             "content_sha256": self.source.ensure_sha256()?,
             "size": self.source.size(),
             "db_size": db_size,

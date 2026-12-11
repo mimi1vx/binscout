@@ -152,7 +152,7 @@ impl Serialize for FlirtHint {
         let mut st = serializer.serialize_struct("FlirtHint", 6)?;
         st.serialize_field("id", &format!("func@{:#x}", self.entry))?;
         st.serialize_field("entry", &self.entry)?;
-        st.serialize_field("entry_hex", &crate::addr_hex(self.entry))?;
+        st.serialize_field("entry_hex", &crate::protocol::addr_hex(self.entry))?;
         st.serialize_field("signature", &self.signature)?;
         st.serialize_field("suggested_name", &self.suggested_name)?;
         st.serialize_field("reason", &self.reason)?;

@@ -77,7 +77,7 @@ impl Serialize for PatchPreview {
         use serde::ser::SerializeStruct;
         let mut st = serializer.serialize_struct("PatchPreview", 6)?;
         st.serialize_field("va", &self.addr)?;
-        st.serialize_field("va_hex", &crate::addr_hex(self.addr))?;
+        st.serialize_field("va_hex", &crate::protocol::addr_hex(self.addr))?;
         st.serialize_field("file_off", &self.file_off)?;
         st.serialize_field("old_hex", &self.old_hex())?;
         st.serialize_field("new_hex", &self.new_hex())?;
@@ -185,11 +185,11 @@ pub fn assemble_x86(arch: Arch, va: u64, text: &str) -> Result<Vec<u8>> {
         "ret" if tail.is_empty() => asm.ret(),
         "int3" if tail.is_empty() => asm.int3(),
         "jmp" if !tail.is_empty() && !tail.contains(char::is_whitespace) => {
-            let target = crate::parse_addr(&tail)?;
+            let target = crate::protocol::parse_addr(&tail)?;
             asm.jmp(target)
         }
         "call" if !tail.is_empty() && !tail.contains(char::is_whitespace) => {
-            let target = crate::parse_addr(&tail)?;
+            let target = crate::protocol::parse_addr(&tail)?;
             asm.call(target)
         }
         _ => {
@@ -225,7 +225,7 @@ pub fn assemble_aarch64(va: u64, text: &str) -> Result<Vec<u8>> {
         "ret" if tail.is_empty() => 0xD65F_03C0u32,
         "brk" if !tail.is_empty() && !tail.contains(char::is_whitespace) => {
             let imm_text = tail.strip_prefix('#').unwrap_or(&tail);
-            let imm = crate::parse_addr(imm_text)?;
+            let imm = crate::protocol::parse_addr(imm_text)?;
             if imm > 0xFFFF {
                 return Err(Error::Invalid(format!(
                     "brk immediate {imm_text:?} out of range (expected 0..=0xFFFF)"
@@ -234,7 +234,7 @@ pub fn assemble_aarch64(va: u64, text: &str) -> Result<Vec<u8>> {
             0xD420_0000u32 | ((imm as u32) << 5)
         }
         "b" | "bl" if !tail.is_empty() && !tail.contains(char::is_whitespace) => {
-            let target = crate::parse_addr(&tail)?;
+            let target = crate::protocol::parse_addr(&tail)?;
             let off = target as i64 - va as i64;
             if off % 4 != 0 {
                 return Err(Error::Invalid(format!(

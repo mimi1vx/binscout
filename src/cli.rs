@@ -1171,7 +1171,7 @@ fn confine_path_arg(
 }
 
 fn opt_addr(s: Option<&str>) -> binscout::error::Result<Option<u64>> {
-    s.map(binscout::parse_addr).transpose()
+    s.map(binscout::protocol::parse_addr).transpose()
 }
 
 fn load(
@@ -1208,11 +1208,18 @@ fn functions_filter(
 ) -> binscout::error::Result<binscout::FunctionFilter> {
     Ok(binscout::FunctionFilter {
         query,
-        caller: caller.map(|s| binscout::parse_addr(&s)).transpose()?,
-        callee: callee.map(|s| binscout::parse_addr(&s)).transpose()?,
+        caller: caller
+            .map(|s| binscout::protocol::parse_addr(&s))
+            .transpose()?,
+        callee: callee
+            .map(|s| binscout::protocol::parse_addr(&s))
+            .transpose()?,
         range: range
             .map(|pair| match &pair[..] {
-                [lo, hi] => Ok((binscout::parse_addr(lo)?, binscout::parse_addr(hi)?)),
+                [lo, hi] => Ok((
+                    binscout::protocol::parse_addr(lo)?,
+                    binscout::protocol::parse_addr(hi)?,
+                )),
                 _ => Err(binscout::error::Error::Invalid(
                     "--range takes LO HI".to_string(),
                 )),
@@ -1256,7 +1263,7 @@ fn func(
     addr: &str,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug, import_root)?;
-    let meta = p.query().func_meta(binscout::parse_addr(addr)?)?;
+    let meta = p.query().func_meta(binscout::protocol::parse_addr(addr)?)?;
     Ok(serde_json::to_value(meta).expect("func_meta serializes"))
 }
 
@@ -1278,7 +1285,7 @@ fn blocks(
     let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let page = p
         .query()
-        .func_blocks_page(binscout::parse_addr(addr)?, offset, limit)?;
+        .func_blocks_page(binscout::protocol::parse_addr(addr)?, offset, limit)?;
     Ok(serde_json::to_value(page).expect("blocks page serializes"))
 }
 
@@ -1300,8 +1307,8 @@ fn block_insns(
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let page = p.query().func_block_insns_page(
-        binscout::parse_addr(addr)?,
-        binscout::parse_addr(block)?,
+        binscout::protocol::parse_addr(addr)?,
+        binscout::protocol::parse_addr(block)?,
         offset,
         limit,
     )?;
@@ -1346,7 +1353,7 @@ fn disasm(
     len: usize,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug, import_root)?;
-    let addr = binscout::parse_addr(addr)?;
+    let addr = binscout::protocol::parse_addr(addr)?;
     Ok(serde_json::to_value(p.query().disasm_at(addr, len)?).expect("partial disasm serializes"))
 }
 
@@ -1367,8 +1374,8 @@ fn bytes(
     endian: &str,
     as_type: Option<&str>,
 ) -> binscout::error::Result<serde_json::Value> {
-    let addr = binscout::parse_addr(addr)?;
-    let as_type = as_type.map(binscout::parse_addr).transpose()?;
+    let addr = binscout::protocol::parse_addr(addr)?;
+    let as_type = as_type.map(binscout::protocol::parse_addr).transpose()?;
     let as_ = binscout::parse_bytes_as(as_view)?;
     let endian = binscout::parse_bytes_endian(endian)?;
     let opened = open_loader(binary, db, raw, fat_arch, debug, import_root)?;
@@ -1401,12 +1408,12 @@ fn type_hint(
         ));
     }
     let mut p = open(binary, db, raw, fat_arch, debug, import_root)?;
-    let addr = binscout::parse_addr(addr)?;
+    let addr = binscout::protocol::parse_addr(addr)?;
     if let Some(json) = json {
         p.annotate().set_type_hint_json(addr, json)?;
     }
     let hint = p.query().type_hint_at(addr)?;
-    let (addr_json, addr_hex) = binscout::addr_pair(addr);
+    let (addr_json, addr_hex) = binscout::protocol::addr_pair(addr);
     Ok(serde_json::json!({
         "addr": addr_json,
         "addr_hex": addr_hex,
@@ -1424,7 +1431,7 @@ fn cfg(
     addr: &str,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug, import_root)?;
-    p.query().cfg_of(binscout::parse_addr(addr)?)
+    p.query().cfg_of(binscout::protocol::parse_addr(addr)?)
 }
 
 fn structure(
@@ -1437,7 +1444,8 @@ fn structure(
     addr: &str,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug, import_root)?;
-    p.query().structure_of(binscout::parse_addr(addr)?)
+    p.query()
+        .structure_of(binscout::protocol::parse_addr(addr)?)
 }
 
 fn pseudo(
@@ -1450,7 +1458,7 @@ fn pseudo(
     addr: &str,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug, import_root)?;
-    p.query().pseudo_of(binscout::parse_addr(addr)?)
+    p.query().pseudo_of(binscout::protocol::parse_addr(addr)?)
 }
 
 #[allow(
@@ -1470,9 +1478,9 @@ fn callees(
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug, import_root)?;
-    let page = p
-        .query()
-        .callees_page(binscout::parse_addr(addr)?, depth, offset, limit)?;
+    let page =
+        p.query()
+            .callees_page(binscout::protocol::parse_addr(addr)?, depth, offset, limit)?;
     Ok(serde_json::to_value(page).expect("callees page serializes"))
 }
 
@@ -1493,9 +1501,9 @@ fn callers(
     limit: usize,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug, import_root)?;
-    let page = p
-        .query()
-        .callers_page(binscout::parse_addr(addr)?, depth, offset, limit)?;
+    let page =
+        p.query()
+            .callers_page(binscout::protocol::parse_addr(addr)?, depth, offset, limit)?;
     Ok(serde_json::to_value(page).expect("callers page serializes"))
 }
 
@@ -1518,7 +1526,7 @@ fn slice(
     let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let page = p
         .query()
-        .slice_page(binscout::parse_addr(addr)?, depth, offset, limit)?;
+        .slice_page(binscout::protocol::parse_addr(addr)?, depth, offset, limit)?;
     Ok(serde_json::to_value(page).expect("slice page serializes"))
 }
 
@@ -1687,7 +1695,7 @@ fn ir(
     len: usize,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug, import_root)?;
-    p.query().ir_at(binscout::parse_addr(addr)?, len)
+    p.query().ir_at(binscout::protocol::parse_addr(addr)?, len)
 }
 
 #[allow(
@@ -1711,7 +1719,7 @@ fn ir_coverage(
         (Some(binary), Some(addr), Some(len)) => {
             open(binary, db, raw, fat_arch, debug, import_root)?
                 .query()
-                .ir_coverage_at(arch, binscout::parse_addr(addr)?, len)
+                .ir_coverage_at(arch, binscout::protocol::parse_addr(addr)?, len)
         }
         _ => Err(binscout::error::Error::Invalid(
             "ir-coverage range needs BINARY ADDR LEN together".to_string(),
@@ -1823,7 +1831,7 @@ fn annotate(
     comment: Option<&str>,
 ) -> binscout::error::Result<serde_json::Value> {
     let mut p = open(binary, db, raw, fat_arch, debug, import_root)?;
-    let addr = binscout::parse_addr(addr)?;
+    let addr = binscout::protocol::parse_addr(addr)?;
     p.annotate().set(addr, rename, comment)?;
     Ok(p.query().annotation_json(addr))
 }
@@ -1843,7 +1851,7 @@ fn define_func(
     mode: Option<&str>,
 ) -> binscout::error::Result<serde_json::Value> {
     let mut p = open(binary, db, raw, fat_arch, debug, import_root)?;
-    let addr = binscout::parse_addr(addr)?;
+    let addr = binscout::protocol::parse_addr(addr)?;
     let mode = mode.map(binscout::parse_seed_mode).transpose()?;
     p.annotate().define_func(addr, mode)?;
     Ok(p.query().seed_json(addr))
@@ -1859,7 +1867,7 @@ fn undefine_func(
     addr: &str,
 ) -> binscout::error::Result<serde_json::Value> {
     let mut p = open(binary, db, raw, fat_arch, debug, import_root)?;
-    let addr = binscout::parse_addr(addr)?;
+    let addr = binscout::protocol::parse_addr(addr)?;
     p.annotate().undefine_func(addr)?;
     Ok(p.query().seed_json(addr))
 }
@@ -1884,7 +1892,10 @@ fn search_bytes(
     let opened = open_loader(binary, db, raw, fat_arch, debug, import_root)?;
     let range = range
         .map(|pair| match &pair[..] {
-            [lo, hi] => Ok((binscout::parse_addr(lo)?, binscout::parse_addr(hi)?)),
+            [lo, hi] => Ok((
+                binscout::protocol::parse_addr(lo)?,
+                binscout::protocol::parse_addr(hi)?,
+            )),
             _ => Err(binscout::error::Error::Invalid(
                 "--range takes LO HI".to_string(),
             )),
@@ -2051,9 +2062,9 @@ fn diff_func(
         binscout::open_mapped_with_import_root(binary_b, db_b, raw, fat_arch, debug, import_root)?;
     let report = binscout::diff::diff_func(
         &a.query(),
-        binscout::parse_addr(addr_a)?,
+        binscout::protocol::parse_addr(addr_a)?,
         &b.query(),
-        binscout::parse_addr(addr_b)?,
+        binscout::protocol::parse_addr(addr_b)?,
     )?;
     Ok(serde_json::to_value(report).expect("func diff report serializes"))
 }
@@ -2109,7 +2120,7 @@ fn patch(
     };
     let preview = p
         .query()
-        .patch_preview(binscout::parse_addr(addr)?, &input)?;
+        .patch_preview(binscout::protocol::parse_addr(addr)?, &input)?;
     let mut value = serde_json::to_value(&preview).expect("patch preview serializes");
     if let Some(out) = out_confined.as_deref() {
         let fmt = match format {

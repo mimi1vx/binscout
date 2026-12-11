@@ -71,7 +71,7 @@ use crate::analysis::{BasicBlock, Function};
 use crate::disasm::{Arch, Insn};
 use crate::error::{Error, Result};
 use crate::ir::IrOp;
-use crate::{addr_hex, query::Query};
+use crate::{protocol::addr_hex, query::Query};
 
 /// Minimum IR-op multiset Jaccard similarity for a fuzzy `changed` pair.
 ///

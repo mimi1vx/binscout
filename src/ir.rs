@@ -327,7 +327,7 @@
 //! never as control flow.
 //!
 //! JSON pairs `addr` with `addr_hex` and `target` with `target_hex`
-//! (see [`crate::addr_hex`]).
+//! (see [`crate::protocol::addr_hex`]).
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -471,7 +471,7 @@ pub struct IrEffects {
 /// One lifted IR operation.
 ///
 /// JSON pairs `addr` with `addr_hex` and `target` with `target_hex`
-/// (see [`crate::addr_hex`]); old rows without the twins still
+/// (see [`crate::protocol::addr_hex`]); old rows without the twins still
 /// deserialize. Rows written before effects existed (no `effects` key)
 /// also still deserialize, defaulting to no modeled effects. Rows
 /// written before structured operands existed (no `operands` key) still
@@ -517,12 +517,12 @@ impl Serialize for IrInsn {
         }
         let mut st = serializer.serialize_struct("IrInsn", len)?;
         st.serialize_field("addr", &self.addr)?;
-        st.serialize_field("addr_hex", &crate::addr_hex(self.addr))?;
+        st.serialize_field("addr_hex", &crate::protocol::addr_hex(self.addr))?;
         st.serialize_field("op", &self.op)?;
         st.serialize_field("inputs", &self.inputs)?;
         st.serialize_field("outputs", &self.outputs)?;
         st.serialize_field("target", &self.target)?;
-        st.serialize_field("target_hex", &self.target.map(crate::addr_hex))?;
+        st.serialize_field("target_hex", &self.target.map(crate::protocol::addr_hex))?;
         st.serialize_field("warning", &self.warning)?;
         st.serialize_field("effects", &self.effects)?;
         if !self.operands.is_empty() {
@@ -2035,7 +2035,7 @@ fn unlifted(insn: &Insn) -> Vec<IrInsn> {
 /// propagation: the `call`/`jmp` at `addr` reads `reg`, which held
 /// `value` when the scan reached it.
 ///
-/// JSON pairs `addr` with `addr_hex` (see [`crate::addr_hex`]).
+/// JSON pairs `addr` with `addr_hex` (see [`crate::protocol::addr_hex`]).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ConstTarget {
     /// Address of the indirect `call`/`jmp`.
@@ -2054,7 +2054,7 @@ impl Serialize for ConstTarget {
         use serde::ser::SerializeStruct;
         let mut st = serializer.serialize_struct("ConstTarget", 4)?;
         st.serialize_field("addr", &self.addr)?;
-        st.serialize_field("addr_hex", &crate::addr_hex(self.addr))?;
+        st.serialize_field("addr_hex", &crate::protocol::addr_hex(self.addr))?;
         st.serialize_field("reg", &self.reg)?;
         st.serialize_field("value", &self.value)?;
         st.end()

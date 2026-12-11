@@ -175,7 +175,7 @@ impl serde::Serialize for ByteMatch {
         use serde::ser::SerializeStruct;
         let mut st = serializer.serialize_struct("ByteMatch", 5)?;
         st.serialize_field("addr", &self.addr)?;
-        st.serialize_field("addr_hex", &crate::addr_hex(self.addr))?;
+        st.serialize_field("addr_hex", &crate::protocol::addr_hex(self.addr))?;
         st.serialize_field("file_off", &self.file_off)?;
         st.serialize_field("section", &self.section)?;
         st.serialize_field("len", &self.len)?;

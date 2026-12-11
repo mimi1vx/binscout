@@ -287,7 +287,7 @@ impl Serialize for ImportRef {
             st.skip_field("demangled")?;
         }
         st.serialize_field("address", &self.address)?;
-        st.serialize_field("address_hex", &self.address.map(crate::addr_hex))?;
+        st.serialize_field("address_hex", &self.address.map(crate::protocol::addr_hex))?;
         st.end()
     }
 }
@@ -334,7 +334,7 @@ impl Serialize for ExportRef {
         let mut st = serializer.serialize_struct("ExportRef", len)?;
         st.serialize_field("name", &self.name)?;
         st.serialize_field("address", &self.address)?;
-        st.serialize_field("address_hex", &self.address.map(crate::addr_hex))?;
+        st.serialize_field("address_hex", &self.address.map(crate::protocol::addr_hex))?;
         if self.ordinal.is_some() {
             st.serialize_field("ordinal", &self.ordinal)?;
         } else {
@@ -381,7 +381,7 @@ impl Serialize for SymbolRef {
         let mut st = serializer.serialize_struct("SymbolRef", len)?;
         st.serialize_field("name", &self.name)?;
         st.serialize_field("address", &self.address)?;
-        st.serialize_field("address_hex", &crate::addr_hex(self.address))?;
+        st.serialize_field("address_hex", &crate::protocol::addr_hex(self.address))?;
         if self.demangled.is_some() {
             st.serialize_field("demangled", &self.demangled)?;
         } else {

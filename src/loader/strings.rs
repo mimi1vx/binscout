@@ -88,7 +88,7 @@ impl Serialize for StringHit {
         let mut st = serializer.serialize_struct("StringHit", 7)?;
         st.serialize_field("offset", &self.offset)?;
         st.serialize_field("vaddr", &self.vaddr)?;
-        st.serialize_field("vaddr_hex", &self.vaddr.map(crate::addr_hex))?;
+        st.serialize_field("vaddr_hex", &self.vaddr.map(crate::protocol::addr_hex))?;
         st.serialize_field("encoding", &self.encoding)?;
         st.serialize_field("value", &self.value)?;
         st.serialize_field("section", &self.section)?;
