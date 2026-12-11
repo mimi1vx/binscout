@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use object::{FileKind, Object, ObjectSection, ObjectSegment, ObjectSymbol};
 
-use crate::disasm::Arch;
+use crate::arch::Arch;
 use crate::error::{Error, Result};
 use crate::loader::le::{LeImage, LeTarget};
 

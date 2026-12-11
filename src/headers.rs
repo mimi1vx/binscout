@@ -1488,8 +1488,8 @@ fn macho_version(v: u32) -> String {
 }
 
 /// Map a fat-slice CPU type to the disassembler arch.
-fn fat_arch_matches(cputype: u32, arch: crate::disasm::Arch) -> bool {
-    use crate::disasm::Arch as A;
+fn fat_arch_matches(cputype: u32, arch: crate::arch::Arch) -> bool {
+    use crate::arch::Arch as A;
     matches!(
         (cputype, arch),
         (0x0100_0007, A::X86_64) | (7, A::X86_32) | (0x0100_000c, A::Aarch64) | (12, A::Arm32)
@@ -1497,7 +1497,7 @@ fn fat_arch_matches(cputype: u32, arch: crate::disasm::Arch) -> bool {
 }
 
 /// Select the fat slice matching `arch`, or `None` on any doubt.
-fn fat_slice_for(bytes: &[u8], arch: crate::disasm::Arch) -> Option<&[u8]> {
+fn fat_slice_for(bytes: &[u8], arch: crate::arch::Arch) -> Option<&[u8]> {
     let wide = bytes.get(..4) == Some([0xCA, 0xFE, 0xBA, 0xBF].as_slice());
     if !wide && bytes.get(..4) != Some([0xCA, 0xFE, 0xBA, 0xBE].as_slice()) {
         return None;
@@ -1540,7 +1540,7 @@ fn fat_slice_for(bytes: &[u8], arch: crate::disasm::Arch) -> Option<&[u8]> {
 }
 
 /// Mach-O triage object, or `None` when the bytes hold no thin image.
-fn macho_headers(bytes: &[u8], arch: crate::disasm::Arch) -> Option<serde_json::Value> {
+fn macho_headers(bytes: &[u8], arch: crate::arch::Arch) -> Option<serde_json::Value> {
     // A fat container under a slice open still carries the container bytes:
     // select the slice matching the loaded arch first.
     let thin: &[u8] = fat_slice_for(bytes, arch).unwrap_or(bytes);
@@ -1851,7 +1851,7 @@ mod tests {
     fn elf_rejects_non_elf() {
         let loaded = LoadedBinary {
             format: BinaryFormat::Raw,
-            arch: crate::disasm::Arch::X86_64,
+            arch: crate::arch::Arch::X86_64,
             entry: None,
             segments: Vec::new(),
             sections: Vec::new(),
@@ -1880,7 +1880,7 @@ mod tests {
 
     #[test]
     fn macho_rejects_non_macho() {
-        assert_eq!(macho_headers(b"nope", crate::disasm::Arch::X86_64), None);
+        assert_eq!(macho_headers(b"nope", crate::arch::Arch::X86_64), None);
     }
 
     /// One file-backed section at `rva` under `image_base`, with its bytes
@@ -1891,7 +1891,7 @@ mod tests {
         let entropy = crate::loader::section_entropy(&data);
         LoadedBinary {
             format: BinaryFormat::Pe,
-            arch: crate::disasm::Arch::X86_32,
+            arch: crate::arch::Arch::X86_32,
             entry: None,
             segments: vec![crate::loader::Segment {
                 vaddr,

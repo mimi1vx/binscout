@@ -13,7 +13,7 @@
 //! with [`Error::Unsupported`] rather than
 //! misparsed.
 
-use crate::disasm::Arch;
+use crate::arch::Arch;
 use crate::error::{Error, Result};
 use crate::loader::Segment;
 

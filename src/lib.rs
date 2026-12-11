@@ -4,6 +4,7 @@
 pub mod analysis;
 pub mod annotate;
 pub mod annotations;
+pub mod arch;
 pub mod crypto;
 pub mod db;
 pub mod demangle_swift;
@@ -53,18 +54,18 @@ pub fn version() -> &'static str {
 ///
 /// # Errors
 /// [`Error::Invalid`] for anything else.
-pub fn parse_raw_arch(s: &str) -> Result<crate::disasm::Arch> {
+pub fn parse_raw_arch(s: &str) -> Result<crate::arch::Arch> {
     match s.to_lowercase().as_str() {
-        "x86_64" => Ok(crate::disasm::Arch::X86_64),
-        "x86_32" => Ok(crate::disasm::Arch::X86_32),
-        "aarch64" => Ok(crate::disasm::Arch::Aarch64),
-        "arm32" => Ok(crate::disasm::Arch::Arm32),
-        "thumb" => Ok(crate::disasm::Arch::Thumb),
-        "riscv32" => Ok(crate::disasm::Arch::Riscv32),
-        "riscv64" => Ok(crate::disasm::Arch::Riscv64),
-        "mips32" => Ok(crate::disasm::Arch::Mips32),
-        "ppc32" => Ok(crate::disasm::Arch::Ppc32),
-        "ppc64" => Ok(crate::disasm::Arch::Ppc64),
+        "x86_64" => Ok(crate::arch::Arch::X86_64),
+        "x86_32" => Ok(crate::arch::Arch::X86_32),
+        "aarch64" => Ok(crate::arch::Arch::Aarch64),
+        "arm32" => Ok(crate::arch::Arch::Arm32),
+        "thumb" => Ok(crate::arch::Arch::Thumb),
+        "riscv32" => Ok(crate::arch::Arch::Riscv32),
+        "riscv64" => Ok(crate::arch::Arch::Riscv64),
+        "mips32" => Ok(crate::arch::Arch::Mips32),
+        "ppc32" => Ok(crate::arch::Arch::Ppc32),
+        "ppc64" => Ok(crate::arch::Arch::Ppc64),
         _ => Err(Error::Invalid(format!(
             "unknown arch: {s:?} (expected one of x86_64, x86_32, aarch64, arm32, thumb, riscv32, riscv64, mips32, ppc32, ppc64)"
         ))),
@@ -959,7 +960,7 @@ impl Project {
 /// with a warning. With a range, use [`Query::ir_coverage_at`], which
 /// adds per-range `decoded`/`lifted`/`unlifted` counts from actual lifts.
 #[must_use]
-pub fn ir_coverage(arch: crate::disasm::Arch) -> serde_json::Value {
+pub fn ir_coverage(arch: crate::arch::Arch) -> serde_json::Value {
     serde_json::to_value(crate::ir::coverage(arch)).expect("coverage serializes")
 }
 
@@ -1178,7 +1179,7 @@ fn load_or_raw(
                 bytes,
                 RawOptions {
                     base: 0,
-                    arch: crate::disasm::Arch::X86_64,
+                    arch: crate::arch::Arch::X86_64,
                     entry: None,
                 },
             )

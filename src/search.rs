@@ -381,7 +381,7 @@ fn attribute(binary: &LoadedBinary, addr: u64, seg_vaddr: u64) -> (Option<u64>, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::disasm::Arch;
+    use crate::arch::Arch;
     use crate::loader::{BinaryFormat, RawOptions, Section, Segment, load_raw};
 
     fn raw_bin(bytes: &[u8]) -> LoadedBinary {

@@ -48,7 +48,7 @@ use serde::{Deserialize, Serialize};
 use xxhash_rust::xxh3::xxh3_64;
 
 use crate::analysis::{Analysis, FunctionLayout, Xref};
-use crate::disasm::Arch;
+use crate::arch::Arch;
 use crate::error::{Error, Result};
 use crate::loader::BinaryFormat;
 use crate::loader::strings::StringHit;

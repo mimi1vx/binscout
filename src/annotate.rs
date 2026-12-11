@@ -469,7 +469,7 @@ impl<'a> Annotate<'a> {
         if mode.is_some()
             && !matches!(
                 self.0.binary().arch,
-                crate::disasm::Arch::Arm32 | crate::disasm::Arch::Thumb
+                crate::arch::Arch::Arm32 | crate::arch::Arch::Thumb
             )
         {
             return Err(Error::Invalid(format!(

@@ -627,11 +627,11 @@ pub fn apply_changes(
 /// [`Error::Limit`] past the seed row budget.
 pub fn validate_seed_rows(
     rows: &[FuncSeedRow],
-    project_arch: crate::disasm::Arch,
+    project_arch: crate::arch::Arch,
     current: &BTreeMap<u64, crate::db::FuncSeed>,
     overwrite: bool,
 ) -> Result<BTreeMap<u64, Option<crate::db::FuncSeed>>> {
-    use crate::disasm::Arch;
+    use crate::arch::Arch;
     let arm = matches!(project_arch, Arch::Arm32 | Arch::Thumb);
     let mut seen = BTreeSet::new();
     for row in rows {

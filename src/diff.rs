@@ -68,7 +68,8 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use serde::{Deserialize, Serialize};
 
 use crate::analysis::{BasicBlock, Function};
-use crate::disasm::{Arch, Insn};
+use crate::arch::Arch;
+use crate::disasm::Insn;
 use crate::error::{Error, Result};
 use crate::ir::IrOp;
 use crate::{protocol::addr_hex, query::Query};

@@ -31,8 +31,9 @@ use memchr::{memchr2, memchr3};
 use petgraph::graphmap::DiGraphMap;
 use serde::{Deserialize, Serialize};
 
+use crate::arch::Arch;
 use crate::disasm::{
-    Arch, ControlFlow, Insn, arm_base_mnem, control_flow, resolve_const_pair, resolve_movw_pair,
+    ControlFlow, Insn, arm_base_mnem, control_flow, resolve_const_pair, resolve_movw_pair,
 };
 use crate::error::{Error, Result};
 use crate::loader::strings::{self, Encoding, StringHit};
