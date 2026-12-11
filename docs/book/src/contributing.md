@@ -16,4 +16,5 @@ issues first and keep changes small and scoped. Commits follow
 [Conventional Commits](https://www.conventionalcommits.org/): `feat:`
 bumps minor, `fix:` bumps patch. New behavior needs a test; new public
 API needs rustdoc. The project is dual-licensed MIT OR
-Apache-2.0 — new files carry no headers, the license applies repo-wide.
+Apache-2.0 — new files carry no headers; exceptions listed in
+`THIRD-PARTY-NOTICES.md` remain under their upstream license.

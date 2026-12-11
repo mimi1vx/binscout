@@ -299,6 +299,77 @@ fn project_snaps_and_stays_read_only() {
     cleanup(&dir);
 }
 
+#[test]
+fn hostile_target_names_render_escaped_plain_names_unchanged() {
+    // Caller calls two callees; the first is renamed with bidi/newline/
+    // comment/operator text, the second with a plain identifier. Pseudo
+    // and listing renderings must escape the hostile name to one visible
+    // token and keep the plain name byte-identical.
+    fn call(from: u64, target: u64) -> Vec<u8> {
+        let rel = target.wrapping_sub(from + 5) as u32;
+        let mut v = vec![0xE8];
+        v.extend_from_slice(&rel.to_le_bytes());
+        v
+    }
+    let b = BASE + 11;
+    let c = BASE + 12;
+    let mut blob = call(BASE, b);
+    blob.extend(call(BASE + 5, c));
+    blob.push(0xC3);
+    blob.push(0xC3);
+    blob.push(0xC3);
+    let dir = tmpdir("pseudo-hostile-names");
+    let bin = write_bin(&dir, "hostile.bin", &blob);
+    let db = temp_db(&dir, "hostile");
+    let mut p = binscout::Project::open_raw(
+        &bin,
+        &db,
+        RawOptions {
+            base: BASE,
+            arch: Arch::X86_64,
+            entry: Some(BASE),
+        },
+    )
+    .expect("hostile blob opens");
+    p.annotate()
+        .rename_function(b, "evil\u{202e}name\n/*x*/a+b")
+        .expect("rename B");
+    p.annotate()
+        .rename_function(c, "main_helper2")
+        .expect("rename C");
+
+    let shown = "evil\\u{202e}name\\u{a}\\u{2f}\\u{2a}x\\u{2a}\\u{2f}a\\u{2b}b";
+    let v = p.query().pseudo_of(BASE).expect("pseudo");
+    let lines = v["pseudo"]["lines"].as_array().expect("lines");
+    let call_b = lines
+        .iter()
+        .find(|l| l["addr"] == BASE)
+        .expect("call B line");
+    assert_eq!(call_b["text"], format!("call {shown}();"));
+    assert_eq!(call_b["target_name"], shown);
+    let text_b = call_b["text"].as_str().expect("text");
+    assert!(!text_b.contains('\u{202e}'), "raw bidi: {text_b:?}");
+    assert!(!text_b.contains("/*x*/"), "raw comment marks: {text_b:?}");
+    assert!(!text_b.contains('\n'), "embedded newline: {text_b:?}");
+    let call_c = lines
+        .iter()
+        .find(|l| l["addr"] == BASE + 5)
+        .expect("call C line");
+    assert_eq!(call_c["text"], "call main_helper2();");
+    assert_eq!(call_c["target_name"], "main_helper2");
+    assert_eq!(
+        v["pseudo"]["text"].as_str().expect("text").lines().count(),
+        3,
+        "embedded newline must not add output lines: {v}"
+    );
+
+    let partial = p.query().disasm_at(BASE, 13).expect("linear disasm");
+    let v = serde_json::to_value(&partial).expect("partial serializes");
+    assert_eq!(v["insns"][0]["target_name"], shown);
+    assert_eq!(v["insns"][1]["target_name"], "main_helper2");
+    cleanup(&dir);
+}
+
 /// Run the CLI; assert stdout is one valid JSON value.
 fn run(args: &[&str]) -> (bool, Value) {
     let out = Command::new(binscout_bin())

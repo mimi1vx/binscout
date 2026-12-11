@@ -12,6 +12,7 @@ pub mod error;
 pub mod flirt;
 pub mod gopclntab;
 pub mod headers;
+pub mod ident;
 pub mod ir;
 pub mod loader;
 pub mod mcp;

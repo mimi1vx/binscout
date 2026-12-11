@@ -1716,7 +1716,7 @@ impl Query<'_, Snapshot> {
             .collect();
         for line in &mut pseudo.lines {
             if let Some(name) = by_addr.get(&line.addr) {
-                line.import = Some((*name).clone());
+                line.import = Some(crate::ident::display(name.as_str()).into_owned());
             }
         }
         let ctx = self.enrich_ctx();
@@ -2575,16 +2575,19 @@ impl Query<'_, Snapshot> {
     /// name wins, then the symbol table, then the import name. Code
     /// targets (and known function entries) degrade to `func@0x...`;
     /// unresolvable data targets report `None` rather than inventing a
-    /// name. Pure read-only lookup for listings.
+    /// name. Names are escaped with
+    /// [`crate::ident::display`] so hostile names stay one token in
+    /// rendered listing/pseudo text; plain names pass through unchanged.
+    /// Pure read-only lookup for listings.
     fn target_name_in(&self, ctx: &EnrichCtx, target: u64, is_code: bool) -> Option<String> {
         if let Some(name) = self.source.function_name(target) {
-            return Some(name);
+            return Some(crate::ident::display(&name).into_owned());
         }
         if let Some(name) = ctx.symbols.get(&target) {
-            return Some((*name).to_string());
+            return Some(crate::ident::display(name).into_owned());
         }
         if let Some(name) = ctx.imports.get(&target) {
-            return Some((*name).to_string());
+            return Some(crate::ident::display(name).into_owned());
         }
         if is_code || self.source.analysis().functions.contains_key(&target) {
             return Some(format!("func@{target:#x}"));
@@ -2620,7 +2623,7 @@ impl Query<'_, Snapshot> {
             )
             && let Some(imp) = self.source.binary().imports.get(i)
         {
-            insn.import = Some(imp.name.clone());
+            insn.import = Some(crate::ident::display(&imp.name).into_owned());
         }
         let resolved_mem = prev
             .and_then(|p| resolve_const_pair(p, insn))
