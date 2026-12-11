@@ -297,10 +297,11 @@ pub const STRING_PREVIEW_MAX_CHARS: usize = 64;
 /// [`STRING_PREVIEW_MAX_CHARS`] characters.
 ///
 /// Backslash and double quote are backslash-escaped, newline/carriage
-/// return/tab become `\\n`/`\\r`/`\\t`, and any other control character
-/// becomes `\\u{...}`; printable text passes through untouched. Clipping
-/// counts escaped characters, so the result is always one line of at most
-/// [`STRING_PREVIEW_MAX_CHARS`] characters.
+/// return/tab become `\\n`/`\\r`/`\\t`, and any other character that
+/// [`crate::ident::hides_text`] (controls, bidirectional marks, invisible
+/// format characters) becomes `\\u{...}`; printable text passes through
+/// untouched. Clipping counts escaped characters, so the result is always
+/// one line of at most [`STRING_PREVIEW_MAX_CHARS`] characters.
 #[must_use]
 pub fn string_preview(value: &str) -> String {
     let mut out = String::new();
@@ -311,7 +312,7 @@ pub fn string_preview(value: &str) -> String {
             '\n' => "\\n".to_string(),
             '\r' => "\\r".to_string(),
             '\t' => "\\t".to_string(),
-            c if c.is_control() => format!("\\u{{{:x}}}", c as u32),
+            c if crate::ident::hides_text(c) => format!("\\u{{{:x}}}", c as u32),
             c => c.to_string(),
         };
         if out.chars().count() + escaped.chars().count() > STRING_PREVIEW_MAX_CHARS {
@@ -3304,6 +3305,26 @@ mod tests {
         assert_eq!(string_preview("a\"b\\c"), "a\\\"b\\\\c");
         assert_eq!(string_preview("a\nb\rc\td"), "a\\nb\\rc\\td");
         assert_eq!(string_preview("a\x07b"), "a\\u{7}b");
+    }
+
+    #[test]
+    fn string_preview_escapes_bidi_and_format_chars() {
+        // Overrides/isolates, zero-width marks, BOM/ZWNBSP and the line
+        // separator are not controls, so `is_control` alone passed them
+        // through raw; they now become visible escapes like controls.
+        assert_eq!(
+            string_preview("a\u{202e}b\u{2066}c\u{200b}d\u{feff}e\u{2028}f"),
+            "a\\u{202e}b\\u{2066}c\\u{200b}d\\u{feff}e\\u{2028}f"
+        );
+        // Existing escapes keep their short forms (no double-escaping of
+        // `\n`, `\"` or `\\` into `\u{...}` forms).
+        assert_eq!(string_preview("a\n\u{202e}\\\"b"), "a\\n\\u{202e}\\\\\\\"b");
+        // Clipping counts the `\u{202e}` escape (8 chars) atomically:
+        // eight of them exactly fill the 64-character preview.
+        let preview = string_preview(&"\u{202e}".repeat(20));
+        assert_eq!(preview, "\\u{202e}".repeat(8));
+        assert_eq!(preview.chars().count(), STRING_PREVIEW_MAX_CHARS);
+        assert!(!preview.contains('\u{202e}'));
     }
 
     #[test]

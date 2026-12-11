@@ -1807,8 +1807,13 @@ impl Query<'_, Snapshot> {
     /// import slot or stub; direct call/branch targets render under their
     /// display name (rename wins over symbol-table and import names, with
     /// a `func@0x...` fallback), data references append their string
-    /// preview as `// "..."`, and annotations append as `// ...`. Lines
-    /// also carry the additive `target_name`/`comment`/`string` fields.
+    /// preview as `// "..."`, and annotations append as `// ...`. The
+    /// preview is escaped by [`crate::disasm::string_preview`] and hidden
+    /// characters in the annotation suffix by
+    /// [`crate::ident::display_text`], so neither survives raw into line
+    /// text; plain text renders byte-identical. Lines
+    /// also carry the additive `target_name`/`comment`/`string` fields
+    /// (`comment` is the raw annotation copy).
     /// The top-level `warning` is always
     /// [`PSEUDO_WARNING`](crate::pseudo::PSEUDO_WARNING). Read-only: never
     /// writes the binary or the sidecar.
@@ -1908,7 +1913,11 @@ impl Query<'_, Snapshot> {
                     .chars()
                     .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
                     .collect();
-                line.text.push_str(&format!(" // {flat}"));
+                // Render-only: the `comment` field above stays raw; bidi,
+                // format and other hidden characters are escaped only in
+                // the free-text suffix. Plain comments pass through.
+                let shown = crate::ident::display_text(&flat);
+                line.text.push_str(&format!(" // {shown}"));
             }
         }
         let pseudo = serde_json::to_value(pseudo).expect("pseudo serializes");
@@ -2758,8 +2767,11 @@ impl Query<'_, Snapshot> {
     /// Preview of the recovered string containing `addr`, if any.
     ///
     /// Matches the analysis string-xref rule: the address may point
-    /// anywhere inside the span, not just at its start. Pure read-only
-    /// lookup for listings.
+    /// anywhere inside the span, not just at its start. The preview is
+    /// escaped by [`crate::disasm::string_preview`] (controls and
+    /// bidirectional/format characters become visible escapes); the
+    /// recovered string value itself stays raw in string listings.
+    /// Pure read-only lookup for listings.
     fn string_preview_in(&self, ctx: &EnrichCtx, addr: u64) -> Option<String> {
         let idx = ctx.spans.partition_point(|(start, _, _)| *start <= addr);
         ctx.spans[..idx]
