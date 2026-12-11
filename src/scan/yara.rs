@@ -2,7 +2,7 @@
 //!
 //! Rules come from a user-supplied path and are never fetched from the
 //! network. Each mapped segment's file-backed bytes are scanned separately
-//! (like [`crate::search`]), so gaps, virtual BSS, and overlapping views
+//! (like [`crate::scan::search`]), so gaps, virtual BSS, and overlapping views
 //! never bridge or double-report: hits deduplicate by
 //! `(addr, rule, pattern)`. Every hit maps to its virtual address plus the
 //! covering file-backed section and containing function (see

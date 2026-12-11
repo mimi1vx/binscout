@@ -4,7 +4,6 @@
 pub mod annotate;
 pub mod annotations;
 pub mod arch;
-pub mod crypto;
 pub mod decode;
 pub mod diff;
 pub mod engine;
@@ -16,8 +15,6 @@ pub mod project;
 pub mod protocol;
 pub mod query;
 pub mod scan;
-pub mod search;
-pub mod yara;
 
 pub use crate::arch::parse_raw_arch;
 pub use crate::engine::analysis::model::{parse_diagnostic_kind, parse_seed_mode, parse_xref_kind};

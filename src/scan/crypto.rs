@@ -1,7 +1,7 @@
 //! First-minute crypto triage: static constant scan over mapped bytes.
 //!
 //! Each [`CryptoConst`] is a leading slice of a well-known cipher/hash
-//! table, scanned with [`crate::search`] exactly like `search-bytes` (same
+//! table, scanned with [`crate::scan::search`] exactly like `search-bytes` (same
 //! segment walk, same gap/BSS rules, same 256 MiB per-pattern budget). Rows
 //! carry the constant `name` plus the match provenance, so an analyst sees
 //! *which* primitive a binary embeds (AES tables, SHA-256 round constants,
@@ -35,7 +35,7 @@
 
 use crate::error::{Error, Result};
 use crate::format::loader::LoadedBinary;
-use crate::search::{ByteMatch, BytePattern};
+use crate::scan::search::{ByteMatch, BytePattern};
 
 /// One static crypto constant: a leading table slice as hex tokens.
 ///
@@ -188,12 +188,12 @@ impl serde::Serialize for CryptoHit {
 /// `name` keeps one constant (`Error::NotFound` when it names no entry);
 /// `section` keeps matches fully inside a file-backed section of that exact
 /// name. Pairs order by `(addr, name)`. Each entry runs one bounded
-/// [`crate::search`] pass, so the worst-case scan budget is
+/// [`crate::scan::search`] pass, so the worst-case scan budget is
 /// `CRYPTO_CONSTS.len()` times the per-request budget; table prefixes are
 /// at least 4 distinctive bytes, so hit counts stay small on real inputs.
 ///
 /// # Errors
-/// Unknown `name`/`section`, plus the [`crate::search`] scan budget.
+/// Unknown `name`/`section`, plus the [`crate::scan::search`] scan budget.
 pub(crate) fn scan(
     binary: &LoadedBinary,
     name: Option<&str>,
@@ -210,7 +210,7 @@ pub(crate) fn scan(
             continue;
         }
         let pattern = BytePattern::parse(c.pattern).map_err(|e| Error::Invalid(e.to_string()))?;
-        let (_, items) = crate::search::run(binary, &pattern, section, None, 0, usize::MAX)?;
+        let (_, items) = crate::scan::search::run(binary, &pattern, section, None, 0, usize::MAX)?;
         out.extend(items.into_iter().map(|m| (c.name.to_string(), m)));
     }
     out.sort_by(|a, b| a.1.addr.cmp(&b.1.addr).then_with(|| a.0.cmp(&b.0)));

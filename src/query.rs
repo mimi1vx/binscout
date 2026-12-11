@@ -27,8 +27,8 @@ use crate::protocol::addr_pair;
 use crate::protocol::{
     Page, WIRE_PROTOCOL, clip_limit, mint_page_token, page_envelope, resolve_page_offset,
 };
+use crate::scan::search::{ByteMatch, BytePattern};
 use crate::scan::strings::{Encoding, StringHit};
-use crate::search::{ByteMatch, BytePattern};
 use crate::{EnrichCtx, FunctionFilter, version};
 
 /// Compact function metadata: entry, rename-resolved name, and counts.
@@ -1079,7 +1079,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
         limit: usize,
     ) -> Result<Page<ByteMatch>> {
         let parsed = BytePattern::parse(pattern)?;
-        let (total, items) = crate::search::run(
+        let (total, items) = crate::scan::search::run(
             self.source.binary(),
             &parsed,
             section,
@@ -2463,7 +2463,7 @@ impl Query<'_, Snapshot> {
     }
     /// Scan mapped bytes for known crypto constants, paged.
     ///
-    /// Runs the static [`crate::crypto::CRYPTO_CONSTS`] table (AES
+    /// Runs the static [`crate::scan::crypto::CRYPTO_CONSTS`] table (AES
     /// S-box/T-table, SHA-1/256 round constants, MD5/CRC-32 tables,
     /// `expand 32-byte k`, Blowfish P-array, TEA delta, in LE/BE word
     /// orders) through the same bounded scan as [`Query::search_bytes`].
@@ -2484,14 +2484,14 @@ impl Query<'_, Snapshot> {
         section: Option<&str>,
         offset: usize,
         limit: usize,
-    ) -> Result<Page<crate::crypto::CryptoHit>> {
-        let matched = crate::crypto::scan(self.source.binary(), name, section)?;
+    ) -> Result<Page<crate::scan::crypto::CryptoHit>> {
+        let matched = crate::scan::crypto::scan(self.source.binary(), name, section)?;
         let total = matched.len();
         let items = matched
             .into_iter()
             .skip(offset)
             .take(clip_limit(limit))
-            .map(|(name, m)| crate::crypto::CryptoHit {
+            .map(|(name, m)| crate::scan::crypto::CryptoHit {
                 addr: m.addr,
                 name,
                 file_off: m.file_off,
@@ -2530,20 +2530,21 @@ impl Query<'_, Snapshot> {
         section: Option<&str>,
         offset: usize,
         limit: usize,
-    ) -> Result<Page<crate::yara::YaraHit>> {
+    ) -> Result<Page<crate::scan::yara::YaraHit>> {
         if let Some(name) = section
             && !self.source.binary().sections.iter().any(|s| s.name == name)
         {
             return Err(Error::NotFound(format!("no section {name:?}")));
         }
-        let text = crate::yara::read_rules_file(rules)?;
-        let raw = crate::yara::collect_raw(self.source.binary(), &text, rule)?;
+        let text = crate::scan::yara::read_rules_file(rules)?;
+        let raw = crate::scan::yara::collect_raw(self.source.binary(), &text, rule)?;
         let total = if section.is_none() {
             raw.len()
         } else {
             raw.iter()
                 .filter(|m| {
-                    crate::yara::section_of(m.addr, self.source.binary()).as_deref() == section
+                    crate::scan::yara::section_of(m.addr, self.source.binary()).as_deref()
+                        == section
                 })
                 .count()
         };
@@ -2551,19 +2552,20 @@ impl Query<'_, Snapshot> {
             .into_iter()
             .filter(|m| {
                 section.is_none_or(|want| {
-                    crate::yara::section_of(m.addr, self.source.binary()).as_deref() == Some(want)
+                    crate::scan::yara::section_of(m.addr, self.source.binary()).as_deref()
+                        == Some(want)
                 })
             })
             .skip(offset)
             .take(clip_limit(limit))
             .map(|m| {
                 let func = self.source.analysis().containing_function(m.addr);
-                crate::yara::YaraHit {
+                crate::scan::yara::YaraHit {
                     rule: m.rule,
                     pattern: m.pattern,
                     addr: m.addr,
-                    file_off: crate::yara::file_off_of(m.addr, self.source.binary()),
-                    section: crate::yara::section_of(m.addr, self.source.binary()),
+                    file_off: crate::scan::yara::file_off_of(m.addr, self.source.binary()),
+                    section: crate::scan::yara::section_of(m.addr, self.source.binary()),
                     len: m.len,
                     func,
                     func_name: func.and_then(|e| self.source.function_name(e)),
