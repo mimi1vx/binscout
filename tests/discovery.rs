@@ -155,6 +155,7 @@ fn pointer_binary() -> LoadedBinary {
         debug_funcs: Vec::new(),
         relocatable: false,
         arm_hints: Default::default(),
+        rebase_xrefs: Vec::new(),
     }
 }
 
@@ -229,6 +230,7 @@ fn table_seeds_become_entries_with_reasons() {
             debug_funcs: Vec::new(),
             relocatable: false,
             arm_hints: Default::default(),
+            rebase_xrefs: Vec::new(),
         };
     assert!(
         reasons_of(&mk(vec![(0x1010, 0x1020)], vec![], vec![], vec![],), 0x1010)

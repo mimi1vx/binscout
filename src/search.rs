@@ -479,6 +479,7 @@ mod tests {
             debug_funcs: Vec::new(),
             relocatable: false,
             arm_hints: Default::default(),
+            rebase_xrefs: Vec::new(),
         };
         let spanning = BytePattern::parse("AA AA BB BB").expect("parse");
         let (total, _) = run(&bin, &spanning, None, None, 0, 100).expect("scan");
@@ -531,6 +532,7 @@ mod tests {
             debug_funcs: Vec::new(),
             relocatable: false,
             arm_hints: Default::default(),
+            rebase_xrefs: Vec::new(),
         };
         let (total, _) = run(
             &bin,
@@ -579,6 +581,7 @@ mod tests {
             debug_funcs: Vec::new(),
             relocatable: false,
             arm_hints: Default::default(),
+            rebase_xrefs: Vec::new(),
         };
         let pat = BytePattern::parse("90").expect("parse");
         let (total, _) = run(&bin, &pat, Some(".bss"), None, 0, 10).expect("bss filter");

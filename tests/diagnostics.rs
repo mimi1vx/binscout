@@ -122,6 +122,7 @@ fn export_and_direct_call_reasons_coexist_sorted() {
         debug_funcs: Vec::new(),
         relocatable: false,
         arm_hints: Default::default(),
+        rebase_xrefs: Vec::new(),
     };
     let a = analyze(&bin).expect("raw with export must analyze");
     assert_eq!(reasons_of(&a, 0x1000), [DiscoveryReason::Entry]);

@@ -58,6 +58,7 @@ fn arm_bin(entry: Option<u64>, segments: Vec<Segment>) -> LoadedBinary {
         debug_funcs: Vec::new(),
         relocatable: false,
         arm_hints: ArmHints::default(),
+        rebase_xrefs: Vec::new(),
     }
 }
 

@@ -477,6 +477,17 @@ pub struct LoadedBinary {
     /// Empty on other architectures and on raw/LE/relocatable mappings,
     /// which have no mapping tables.
     pub arm_hints: ArmHints,
+    /// Plain (non-authenticated) Mach-O chained-fixup rebase targets as
+    /// `(slot VA, target VA)` pairs in walk order, for analysis to emit
+    /// as data xrefs. Empty on other formats and on raw/LE/relocatable
+    /// mappings. Authenticated arm64e rebase slots are skipped (signing
+    /// is never verified, only read), as are cache/firmware/kernel
+    /// pointer formats whose targets are not image-relative. Targets
+    /// outside every segment's file-backed range are dropped at
+    /// collection, so every pair is exact. Capped at [`MAX_RELOCS`]
+    /// entries (further rebases are truncated, never fabricated);
+    /// analysis additionally enforces its per-kind xref cap.
+    pub rebase_xrefs: Vec<(u64, u64)>,
 }
 
 /// Options for [`load_raw`].
@@ -946,6 +957,7 @@ pub fn load_raw_vec(bytes: Vec<u8>, opts: RawOptions) -> Result<LoadedBinary> {
         debug_funcs: Vec::new(),
         relocatable: false,
         arm_hints: ArmHints::default(),
+        rebase_xrefs: Vec::new(),
     })
 }
 
@@ -1443,6 +1455,7 @@ fn load_relocatable<'a>(
         debug_funcs: Vec::new(),
         relocatable: true,
         arm_hints: ArmHints::default(),
+        rebase_xrefs: Vec::new(),
     })
 }
 
@@ -1567,17 +1580,21 @@ fn load_object(
         )?);
     }
 
+    let mut rebase_xrefs: Vec<(u64, u64)> = Vec::new();
     if format == BinaryFormat::MachO {
         if let Some(stubs) = macho_stub_addresses(bytes, &imports) {
             for (imp, addr) in imports.iter_mut().zip(stubs) {
                 imp.address = Some(addr);
             }
-        } else if let Some(stubs) = macho_chained_stub_addresses(bytes, &imports) {
-            for (imp, addr) in imports.iter_mut().zip(stubs) {
-                if let Some(addr) = addr {
-                    imp.address = Some(addr);
+        } else if let Some(outcome) = macho_chained_fixups(bytes, &imports) {
+            if let Some(stubs) = outcome.stubs {
+                for (imp, addr) in imports.iter_mut().zip(stubs) {
+                    if let Some(addr) = addr {
+                        imp.address = Some(addr);
+                    }
                 }
             }
+            rebase_xrefs = outcome.rebases;
         }
     }
 
@@ -1673,6 +1690,7 @@ fn load_object(
         debug_funcs,
         relocatable: false,
         arm_hints,
+        rebase_xrefs,
     })
 }
 
@@ -1953,7 +1971,7 @@ fn macho_stub_addresses(bytes: &[u8], imports: &[ImportRef]) -> Option<Vec<u64>>
     Some(addrs)
 }
 
-/// Stub decode shapes for [`macho_chained_stub_addresses`].
+/// Stub decode shapes for [`macho_chained_fixups`].
 #[derive(Clone, Copy)]
 enum ChainedStubArch {
     Aarch64,
@@ -1961,8 +1979,17 @@ enum ChainedStubArch {
     X86_32,
 }
 
-/// Derive Mach-O stub entry addresses through `LC_DYLD_CHAINED_FIXUPS`
-/// binds, or `None` on any doubt.
+/// Outcome of [`macho_chained_fixups`]: the bind-derived stub mapping
+/// (`None` on any doubt, exactly as the stub-only walker behaved) plus
+/// every plain rebase target collected during the same walk.
+struct ChainedFixupsOutcome {
+    stubs: Option<Vec<Option<u64>>>,
+    rebases: Vec<(u64, u64)>,
+}
+
+/// Walk `LC_DYLD_CHAINED_FIXUPS` for stub entry addresses through binds
+/// and plain rebase targets for data xrefs, or `None` on structural
+/// doubt (bad magic, truncated commands/payload: no outcome at all).
 ///
 /// Modern arm64/x86_64 macOS images (macOS 12+) bind through chained fixups
 /// instead of the `LC_DYSYMTAB` indirect table, so [`macho_stub_addresses`]
@@ -1978,7 +2005,20 @@ enum ChainedStubArch {
 ///    import-table ordinal. All pointer formats the walker supports resolve
 ///    here (`DYLD_CHAINED_PTR_64`, `_64_OFFSET`, `_32`, and the `ARM64E*`
 ///    family); authenticated binds map by ordinal like plain ones — pointer
-///    signing is never verified, only read. Rebase fixups are ignored.
+///    signing is never verified, only read. Plain (non-authenticated)
+///    rebase fixups in userland pointer formats (`ARM64E`, `PTR_64`,
+///    `PTR_32`, `PTR_64_OFFSET`, `ARM64E_USERLAND`,
+///    `ARM64E_USERLAND24`, plus plain segmented rebases) are collected
+///    alongside as `(slot VA, target VA)`: `object` normalizes each
+///    format's target to a vm offset from the `__TEXT` preferred base
+///    (mirroring dyld's own parser), so the target VA is
+///    `text_base + target_offset`. Authenticated rebase slots and
+///    cache/firmware/kernel formats (targets are not image-relative)
+///    are skipped, never mis-decoded, and targets outside every
+///    segment's file-backed range are dropped — every collected pair
+///    is exact. Collection is capped at [`MAX_RELOCS`] and never vetoes
+///    the stub mapping; a dead chain tail keeps the entries already
+///    walked, exactly like binds.
 /// 3. Translate ordinals to `imports` positions by replaying the table in
 ///    order while skipping `BIND_SPECIAL_DYLIB_SELF` entries, exactly as
 ///    `object`'s own import iterator does; a surviving count mismatch
@@ -1996,10 +2036,10 @@ enum ChainedStubArch {
 /// (ambiguous, never guessed).
 ///
 /// Out of scope: 32-bit ARM stubs (no chained-fixups ARM32/Thumb shape is
-/// decoded — old 32-bit images still use the indirect table), stubs whose
-/// slot load is not the entry's first instruction pair, and ObjC fixups
-/// (which are rebases, not binds).
-fn macho_chained_stub_addresses(bytes: &[u8], imports: &[ImportRef]) -> Option<Vec<Option<u64>>> {
+/// decoded — old 32-bit images still use the indirect table) and stubs
+/// whose slot load is not the entry's first instruction pair. ObjC
+/// fixups are plain rebases and collected like any other.
+fn macho_chained_fixups(bytes: &[u8], imports: &[ImportRef]) -> Option<ChainedFixupsOutcome> {
     use object::read::macho::{DyldChainedFixups, Fixup};
     const LC_SEGMENT: u32 = 0x1;
     const LC_SEGMENT_64: u32 = 0x19;
@@ -2011,9 +2051,9 @@ fn macho_chained_stub_addresses(bytes: &[u8], imports: &[ImportRef]) -> Option<V
     const CPU_TYPE_I386: u32 = 7;
     const CPU_TYPE_X86_64: u32 = 0x0100_0007;
     const CPU_TYPE_ARM64: u32 = 0x0100_000C;
-    if imports.is_empty() || imports.len() > MAX_IMPORTS {
-        return None;
-    }
+    // The stub mapping needs a plausible import table; rebase
+    // collection does not (a bind-free image can still carry rebases).
+    let stubs_possible = !imports.is_empty() && imports.len() <= MAX_IMPORTS;
     if !is_thin_le_macho(bytes) {
         return None;
     }
@@ -2046,6 +2086,10 @@ fn macho_chained_stub_addresses(bytes: &[u8], imports: &[ImportRef]) -> Option<V
     let mut segments: Vec<(u64, usize, usize)> = Vec::new();
     let mut sections: Vec<(u64, u64, u64)> = Vec::new();
     let mut chained: Option<(usize, usize)> = None;
+    // Preferred load address for rebase target normalization: the
+    // `__TEXT` segment's vmaddr (object/dyld semantics), not simply the
+    // first command's — `__PAGEZERO` leads most real images at vmaddr 0.
+    let mut text_segment_base: Option<u64> = None;
     let mut off = if is64 { 32usize } else { 28usize };
     for _ in 0..ncmds {
         let base = off;
@@ -2093,6 +2137,9 @@ fn macho_chained_stub_addresses(bytes: &[u8], imports: &[ImportRef]) -> Option<V
                     .position(|&b| b == 0)
                     .unwrap_or(16);
                 let seg_name = bytes.get(base + 8..base + 8 + seg_name_end)?;
+                if text_segment_base.is_none() && seg_name.starts_with(b"__TEXT") {
+                    text_segment_base = Some(vmaddr);
+                }
                 segments.push((vmaddr, fileoff, filesize));
                 for s in 0..nsects {
                     let sec = sect_off + s * sect_len;
@@ -2143,32 +2190,57 @@ fn macho_chained_stub_addresses(bytes: &[u8], imports: &[ImportRef]) -> Option<V
     let fixups = DyldChainedFixups::parse(endian, payload).ok()?;
     // Ordinal to `imports` position: replay the table in order, skipping
     // self-dylib entries exactly as `object`'s import iterator does.
-    let mut ordinal_to_import: Vec<Option<usize>> = Vec::new();
-    let mut next_import = 0usize;
-    let mut table = fixups.imports(endian).ok()?;
-    loop {
-        match table.next() {
-            Err(_) => return None,
-            Ok(None) => break,
-            Ok(Some(entry)) => {
-                if entry.dylib == object::macho::BIND_SPECIAL_DYLIB_SELF {
-                    ordinal_to_import.push(None);
-                } else {
-                    ordinal_to_import.push(Some(next_import));
-                    next_import += 1;
+    // Best-effort: any failure vetoes only the stub mapping, never the
+    // rebase collection below (rebases do not depend on the table).
+    let ordinal_to_import: Option<Vec<Option<usize>>> = if stubs_possible {
+        (|| -> Option<Vec<Option<usize>>> {
+            let mut ordinal_to_import: Vec<Option<usize>> = Vec::new();
+            let mut next_import = 0usize;
+            let mut table = fixups.imports(endian).ok()?;
+            loop {
+                match table.next() {
+                    Err(_) => return None,
+                    Ok(None) => break,
+                    Ok(Some(entry)) => {
+                        if entry.dylib == object::macho::BIND_SPECIAL_DYLIB_SELF {
+                            ordinal_to_import.push(None);
+                        } else {
+                            ordinal_to_import.push(Some(next_import));
+                            next_import += 1;
+                        }
+                    }
                 }
             }
-        }
-    }
-    if next_import != imports.len() {
-        return None;
-    }
-    // Slot VA to import-table ordinal over every segment's chains. A dead
-    // chain tail keeps the binds already walked (each is exact on its own);
-    // only the bind count is capped.
+            if next_import != imports.len() {
+                return None;
+            }
+            Some(ordinal_to_import)
+        })()
+    } else {
+        None
+    };
+    // Slot VA to import-table ordinal over every segment's chains, plus
+    // plain rebase targets collected in the same walk. A dead chain tail
+    // keeps the entries already walked (each is exact on its own); only
+    // the bind count (veto) and rebase count ([`MAX_RELOCS`], truncate)
+    // are capped.
     let mut slot_ordinal: HashMap<u64, u32> = HashMap::new();
-    let text_base = segments.first().map(|s| s.0).unwrap_or(0);
-    let mut seg_starts = fixups.segments(endian).ok()?;
+    let mut rebases: Vec<(u64, u64)> = Vec::new();
+    let mut binds_vetoed = ordinal_to_import.is_none();
+    let text_base = text_segment_base
+        .or_else(|| segments.first().map(|s| s.0))
+        .unwrap_or(0);
+    let in_file_backed = |va: u64| {
+        segments.iter().any(|&(vmaddr, _, filesize)| {
+            va.checked_sub(vmaddr).is_some_and(|d| d < filesize as u64)
+        })
+    };
+    let Ok(mut seg_starts) = fixups.segments(endian) else {
+        return Some(ChainedFixupsOutcome {
+            stubs: None,
+            rebases,
+        });
+    };
     loop {
         let seg = match seg_starts.next() {
             Err(_) | Ok(None) => break,
@@ -2180,19 +2252,58 @@ fn macho_chained_stub_addresses(bytes: &[u8], imports: &[ImportRef]) -> Option<V
         let Some(seg_data) = bytes.get(fileoff..fileoff.checked_add(filesize)?) else {
             continue;
         };
+        let pointer_format = seg.header().pointer_format.get(endian);
         let mut chain = seg.fixups(endian, text_base, seg_data);
         while let Ok(Some((chain_off, fix))) = chain.next() {
-            let Fixup::Bind(bind) = fix else { continue };
-            if slot_ordinal.len() >= MAX_IMPORTS {
-                return None;
+            let slot = vmaddr.wrapping_add(chain_off);
+            match fix {
+                Fixup::Bind(bind) => {
+                    if binds_vetoed {
+                        continue;
+                    }
+                    if slot_ordinal.len() >= MAX_IMPORTS {
+                        binds_vetoed = true;
+                        continue;
+                    }
+                    slot_ordinal.entry(slot).or_insert(bind.ordinal);
+                }
+                Fixup::Rebase(rebase)
+                    if rebase.auth.is_none()
+                        && matches!(
+                            pointer_format,
+                            object::macho::DYLD_CHAINED_PTR_ARM64E
+                                | object::macho::DYLD_CHAINED_PTR_64
+                                | object::macho::DYLD_CHAINED_PTR_32
+                                | object::macho::DYLD_CHAINED_PTR_64_OFFSET
+                                | object::macho::DYLD_CHAINED_PTR_ARM64E_USERLAND
+                                | object::macho::DYLD_CHAINED_PTR_ARM64E_USERLAND24
+                        ) =>
+                {
+                    if rebases.len() >= MAX_RELOCS {
+                        continue;
+                    }
+                    if let Some(target) = text_base.checked_add(rebase.target_offset)
+                        && in_file_backed(target)
+                    {
+                        rebases.push((slot, target));
+                    }
+                }
+                Fixup::SegmentedRebase(seg_rebase) if seg_rebase.auth.is_none() => {
+                    if rebases.len() >= MAX_RELOCS {
+                        continue;
+                    }
+                    if let Some(&(target_vmaddr, _, _)) =
+                        segments.get(usize::from(seg_rebase.target_segment_index))
+                        && let Some(target) =
+                            target_vmaddr.checked_add(seg_rebase.target_segment_offset)
+                        && in_file_backed(target)
+                    {
+                        rebases.push((slot, target));
+                    }
+                }
+                _ => {}
             }
-            slot_ordinal
-                .entry(vmaddr.wrapping_add(chain_off))
-                .or_insert(bind.ordinal);
         }
-    }
-    if slot_ordinal.is_empty() {
-        return None;
     }
     let file_bytes_at = |va: u64, len: usize| -> Option<&[u8]> {
         for &(vmaddr, fileoff, filesize) in &segments {
@@ -2204,38 +2315,46 @@ fn macho_chained_stub_addresses(bytes: &[u8], imports: &[ImportRef]) -> Option<V
         }
         None
     };
-    let mut addrs: Vec<Option<u64>> = vec![None; imports.len()];
-    let mut mapped = 0usize;
-    for (base_addr, count, stride) in sections {
-        for i in 0..count {
-            let va = base_addr.checked_add(i.checked_mul(stride)?)?;
-            let need = match stub_arch {
-                ChainedStubArch::Aarch64 => 8,
-                ChainedStubArch::X86_64 | ChainedStubArch::X86_32 => 6,
-            };
-            let Some(code) = file_bytes_at(va, need) else {
-                continue;
-            };
-            let Some(slot) = chained_stub_slot(code, stub_arch, va) else {
-                continue;
-            };
-            let Some(&ordinal) = slot_ordinal.get(&slot) else {
-                continue;
-            };
-            let Some(&imp) = ordinal_to_import
-                .get(ordinal as usize)
-                .and_then(|o| o.as_ref())
-            else {
-                continue;
-            };
-            if addrs[imp].is_some() {
-                return None;
+    let stubs = if binds_vetoed || slot_ordinal.is_empty() {
+        None
+    } else {
+        (|| -> Option<Vec<Option<u64>>> {
+            let ordinal_to_import = ordinal_to_import.as_ref()?;
+            let mut addrs: Vec<Option<u64>> = vec![None; imports.len()];
+            let mut mapped = 0usize;
+            for (base_addr, count, stride) in &sections {
+                for i in 0..*count {
+                    let va = base_addr.checked_add(i.checked_mul(*stride)?)?;
+                    let need = match stub_arch {
+                        ChainedStubArch::Aarch64 => 8,
+                        ChainedStubArch::X86_64 | ChainedStubArch::X86_32 => 6,
+                    };
+                    let Some(code) = file_bytes_at(va, need) else {
+                        continue;
+                    };
+                    let Some(slot) = chained_stub_slot(code, stub_arch, va) else {
+                        continue;
+                    };
+                    let Some(&ordinal) = slot_ordinal.get(&slot) else {
+                        continue;
+                    };
+                    let Some(&imp) = ordinal_to_import
+                        .get(ordinal as usize)
+                        .and_then(|o| o.as_ref())
+                    else {
+                        continue;
+                    };
+                    if addrs[imp].is_some() {
+                        return None;
+                    }
+                    addrs[imp] = Some(va);
+                    mapped += 1;
+                }
             }
-            addrs[imp] = Some(va);
-            mapped += 1;
-        }
-    }
-    if mapped == 0 { None } else { Some(addrs) }
+            if mapped == 0 { None } else { Some(addrs) }
+        })()
+    };
+    Some(ChainedFixupsOutcome { stubs, rebases })
 }
 
 /// GOT slot a chained-fixups stub entry loads, if its first instructions
@@ -3401,6 +3520,7 @@ pub fn convert_le(img: LeImage) -> LoadedBinary {
         debug_funcs: Vec::new(),
         relocatable: false,
         arm_hints: ArmHints::default(),
+        rebase_xrefs: Vec::new(),
     }
 }
 

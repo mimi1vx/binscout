@@ -5510,6 +5510,17 @@ pub fn analyze_with_options(
             xrefs.insert((*site, XrefKind::Data, *slot));
         }
     }
+    // Loader-supplied plain Mach-O chained-fixup rebase targets
+    // (slot -> target) as Data rows, like every other absolute-pointer
+    // Data row; authenticated slots never reach this list (see
+    // `loader::macho_chained_fixups`). Inserted before string recovery
+    // so a target landing on a string also gains its String row below.
+    // The per-kind Data cap further down bounds the total.
+    for &(slot, target) in &bin.rebase_xrefs {
+        if space.contains(slot) && space.contains(target) {
+            xrefs.insert((slot, XrefKind::Data, target));
+        }
+    }
     let mut strings: Vec<StringHit> = Vec::new();
     for seg in &space.all {
         for mut h in strings::extract(
@@ -5851,6 +5862,7 @@ mod tests {
             debug_funcs: Vec::new(),
             relocatable: false,
             arm_hints: Default::default(),
+            rebase_xrefs: Vec::new(),
         }
     }
 
