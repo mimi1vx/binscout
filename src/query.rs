@@ -2239,7 +2239,8 @@ impl Query<'_, Snapshot> {
     ///
     /// Combines [`Query::xref_rows_page`] (exact `total`) with the
     /// [`Page`] envelope: `total` is the exact match count and `items`
-    /// holds the requested page of [`XrefRow`] rows.
+    /// holds the requested page of [`XrefRow`] rows. The page carries a
+    /// pinned-pagination token for its next page.
     #[must_use]
     pub fn xref_rows_envelope(
         &self,
@@ -2250,8 +2251,38 @@ impl Query<'_, Snapshot> {
         limit: usize,
     ) -> Page<XrefRow> {
         let (total, rows) = self.xref_rows_page(to, from, kind, offset, limit);
-        page_envelope(total, offset, limit, rows)
+        let mut page = page_envelope(total, offset, limit, rows);
+        self.stamp_page_token(&mut page);
+        page
     }
+
+    /// [`Query::xref_rows_envelope`] with an optional
+    /// pinned-pagination token: when `page_token` is present it must
+    /// bind this snapshot (else typed [`Error::Invalid`] "stale page
+    /// token"), and it determines the offset unless `offset` repeats
+    /// it.
+    ///
+    /// # Errors
+    /// [`Error::Invalid`] for a malformed, stale, or
+    /// offset-mismatched `page_token`.
+    pub fn xref_rows_envelope_pinned(
+        &self,
+        to: Option<u64>,
+        from: Option<u64>,
+        kind: Option<XrefKind>,
+        offset: Option<usize>,
+        limit: usize,
+        page_token: Option<&str>,
+    ) -> Result<Page<XrefRow>> {
+        let offset = resolve_page_offset(
+            page_token,
+            offset,
+            self.source.content_hash(),
+            crate::analysis::ANALYSIS_REVISION,
+        )?;
+        Ok(self.xref_rows_envelope(to, from, kind, offset, limit))
+    }
+
     /// Extracted strings with an optional referencing-instruction list.
     ///
     /// Same filter semantics as [`Query::strings`]; with

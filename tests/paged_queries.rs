@@ -1064,3 +1064,91 @@ fn mcp_page_envelope_matrix_covers_every_paged_tool() {
     assert_page(&tool_page(27), 99999, 50, "blocks/past-end");
     cleanup(&dir);
 }
+
+#[test]
+fn xref_rows_page_token_round_trip_stale_and_malformed() {
+    use binscout::error::Error;
+
+    let dir = tmpdir("xref-page-token");
+    let proj = common::open_test_project(&dir, "pe32-basic.exe");
+    let to = Some(common::builders::BASIC_STRING_VA);
+    let kind = Some(XrefKind::String);
+
+    // Untokened page 1 mints the token binding page 2 on this snapshot.
+    let page1 = proj
+        .query()
+        .xref_rows_envelope_pinned(to, None, kind, None, 1, None)
+        .expect("xrefs page 1");
+    assert!(page1.total > 1, "fixture needs >1 matching xref: {page1:?}");
+    let token = page1
+        .page_token
+        .clone()
+        .expect("xrefs page 1 mints a page_token");
+    assert!(token.starts_with("v1:"), "{token}");
+    assert!(token.ends_with(":1"), "token binds offset 1: {token}");
+
+    // The pre-existing untokened envelope entry point stamps the same
+    // deterministic token, matching `functions_envelope`/`strings_envelope`.
+    let plain1 = proj.query().xref_rows_envelope(to, None, kind, 0, 1);
+    assert_eq!(plain1.page_token.as_deref(), Some(token.as_str()));
+    assert_eq!(
+        serde_json::to_value(&plain1.items).expect("items serialize"),
+        serde_json::to_value(&page1.items).expect("items serialize")
+    );
+
+    // Token-only page 2 equals untokened offset-1 page 2.
+    let plain2 = proj.query().xref_rows_envelope(to, None, kind, 1, 1);
+    let pinned2 = proj
+        .query()
+        .xref_rows_envelope_pinned(to, None, kind, None, 1, Some(&token))
+        .expect("xrefs token page 2");
+    assert_eq!(pinned2.offset, 1);
+    assert_eq!(
+        serde_json::to_value(&pinned2.items).expect("items serialize"),
+        serde_json::to_value(&plain2.items).expect("items serialize")
+    );
+    assert_eq!(pinned2.total, plain2.total);
+    assert_eq!(pinned2.limit, plain2.limit);
+    assert_eq!(pinned2.next_offset, plain2.next_offset);
+
+    // Token plus a mismatched requested offset: typed Invalid, no fallback.
+    let err = proj
+        .query()
+        .xref_rows_envelope_pinned(to, None, kind, Some(0), 1, Some(&token))
+        .expect_err("offset mismatch must fail");
+    assert!(matches!(err, Error::Invalid(_)), "{err:?}");
+    assert!(err.to_string().contains("does not match"), "{err}");
+
+    // Tampered content hash: stale, typed Invalid.
+    let mut tampered: Vec<char> = token.chars().collect();
+    tampered[3] = if tampered[3] == '0' { '1' } else { '0' };
+    let tampered: String = tampered.into_iter().collect();
+    let err = proj
+        .query()
+        .xref_rows_envelope_pinned(to, None, kind, None, 1, Some(&tampered))
+        .expect_err("tampered token must fail");
+    assert!(matches!(err, Error::Invalid(_)), "{err:?}");
+    assert!(err.to_string().contains("stale page token"), "{err}");
+
+    // Malformed token: typed Invalid, never a panic or silent fallback.
+    let err = proj
+        .query()
+        .xref_rows_envelope_pinned(to, None, kind, None, 1, Some("garbage"))
+        .expect_err("malformed token must fail");
+    assert!(matches!(err, Error::Invalid(_)), "{err:?}");
+    assert!(err.to_string().contains("malformed page token"), "{err}");
+
+    // A token minted on one binary is stale on another.
+    let other_bin = write_bin(&dir, "other.bin", &[0x90, 0x90, 0xC3]);
+    let other_db = temp_db(&dir, "other");
+    let other =
+        binscout::Project::open_with_db(&other_bin, &other_db).expect("other fixture must open");
+    let err = other
+        .query()
+        .xref_rows_envelope_pinned(None, None, None, None, 1, Some(&token))
+        .expect_err("cross-binary token must fail");
+    assert!(matches!(err, Error::Invalid(_)), "{err:?}");
+    assert!(err.to_string().contains("stale page token"), "{err}");
+
+    cleanup(&dir);
+}

@@ -2492,3 +2492,85 @@ fn pinned_page_token_round_trip_and_stale() {
     assert_eq!(spinned["items"], splain["items"], "{spinned} vs {splain}");
     cleanup(&dir);
 }
+
+#[test]
+fn xrefs_pinned_page_token_round_trip_and_stale() {
+    let dir = tmpdir("xref-page-token-mcp");
+    let bin = write_fixture(&dir, "pe32-basic.exe").display().to_string();
+    let db = temp_db(&dir, "basic").display().to_string();
+    let other = write_bin(&dir, "other.bin", &[0x90, 0x90, 0xC3])
+        .display()
+        .to_string();
+    let db_other = temp_db(&dir, "other").display().to_string();
+    let to = format!("{:#x}", common::builders::BASIC_STRING_VA);
+
+    // Page 1 (xrefs, limit 1) mints the token for page 2.
+    let page1 = tool_once(
+        2,
+        "xrefs",
+        json!({"binary": bin, "db": db, "to": to, "kind": "string", "limit": 1}),
+    );
+    assert!(page1["total"].as_u64().expect("total") > 1, "{page1}");
+    let token = page1["page_token"]
+        .as_str()
+        .expect("xrefs page 1 mints a page_token")
+        .to_string();
+    assert!(token.starts_with("v1:"), "{token}");
+    assert!(token.ends_with(":1"), "token binds offset 1: {token}");
+
+    // One server process: token-only page 2, untokened page 2, a
+    // cross-binary stale token, and a malformed token.
+    let resps = session_by_id(vec![
+        call(
+            3,
+            "xrefs",
+            json!({"binary": bin, "db": db, "to": to, "kind": "string", "limit": 1, "page_token": token}),
+        ),
+        call(
+            4,
+            "xrefs",
+            json!({"binary": bin, "db": db, "to": to, "kind": "string", "limit": 1, "offset": 1}),
+        ),
+        call(
+            5,
+            "xrefs",
+            json!({"binary": other, "db": db_other, "limit": 1, "page_token": token}),
+        ),
+        call(
+            6,
+            "xrefs",
+            json!({"binary": bin, "db": db, "limit": 1, "page_token": "garbage"}),
+        ),
+    ]);
+    let pinned2: Value = serde_json::from_str(tool_text(resps.get(&3).expect("id 3 response")))
+        .expect("page 2 json");
+    let plain2: Value = serde_json::from_str(tool_text(resps.get(&4).expect("id 4 response")))
+        .expect("page 2 json");
+    assert_eq!(pinned2["offset"], 1, "{pinned2}");
+    assert_eq!(pinned2["items"], plain2["items"], "{pinned2} vs {plain2}");
+    for field in ["protocol", "total", "offset", "limit", "next_offset"] {
+        assert_eq!(pinned2[field], plain2[field], "{field}");
+    }
+
+    // Cross-binary token: typed-invalid "stale page token", no mixed rows.
+    let err = &resps.get(&5).expect("id 5 response")["error"];
+    assert_eq!(err["data"]["kind"], "invalid", "{err}");
+    assert!(
+        err["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("stale page token")),
+        "{err}"
+    );
+
+    // Malformed token: typed-invalid, never a panic or silent fallback.
+    let err = &resps.get(&6).expect("id 6 response")["error"];
+    assert_eq!(err["data"]["kind"], "invalid", "{err}");
+    assert!(
+        err["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("malformed page token")),
+        "{err}"
+    );
+
+    cleanup(&dir);
+}

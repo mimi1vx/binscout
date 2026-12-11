@@ -236,10 +236,16 @@ pub enum Cmd {
         from: Option<String>,
         #[arg(long)]
         kind: Option<String>,
-        #[arg(long, default_value_t = 0)]
-        offset: usize,
+        #[arg(long)]
+        offset: Option<usize>,
         #[arg(long, default_value_t = 50)]
         limit: usize,
+        /// Pinned-pagination token from a previous page's `page_token`
+        /// field: continues that page on the same snapshot identity
+        /// (stale tokens fail `invalid`); `--offset`, if given, must
+        /// repeat the token's offset.
+        #[arg(long)]
+        page_token: Option<String>,
     },
     /// Extracted strings, filtered and paged. Hits in executable memory
     /// (code bytes decoded as text) are hidden unless `--pattern`,
@@ -752,6 +758,7 @@ impl Cli {
                 kind,
                 offset,
                 limit,
+                page_token,
             } => xrefs(
                 &binary,
                 db,
@@ -764,6 +771,7 @@ impl Cli {
                 kind.as_deref(),
                 offset,
                 limit,
+                page_token.as_deref(),
             ),
             Cmd::Strings {
                 binary,
@@ -1545,16 +1553,18 @@ fn xrefs(
     to: Option<&str>,
     from: Option<&str>,
     kind: Option<&str>,
-    offset: usize,
+    offset: Option<usize>,
     limit: usize,
+    page_token: Option<&str>,
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let kind = kind.map(binscout::parse_xref_kind).transpose()?;
     let (to, from) = (opt_addr(to)?, opt_addr(from)?);
-    Ok(
-        serde_json::to_value(p.query().xref_rows_envelope(to, from, kind, offset, limit))
-            .expect("xrefs page serializes"),
+    Ok(serde_json::to_value(
+        p.query()
+            .xref_rows_envelope_pinned(to, from, kind, offset, limit, page_token)?,
     )
+    .expect("xrefs page serializes"))
 }
 
 #[allow(

@@ -2635,3 +2635,144 @@ fn page_token_round_trip_stale_and_malformed() {
     assert_eq!(spinned["items"], splain["items"]);
     cleanup(&dir);
 }
+
+#[test]
+fn xrefs_page_token_round_trip_stale_and_malformed() {
+    let dir = tmpdir("xref-page-token-cli");
+    let bin = write_fixture(&dir, "pe32-basic.exe").display().to_string();
+    let db = temp_db(&dir, "basic").display().to_string();
+    let to = format!("{:#x}", common::builders::BASIC_STRING_VA);
+
+    // Untokened page 1 mints the token binding page 2 on this snapshot.
+    let (ok, page1) = run(&[
+        "--db", &db, "xrefs", &bin, "--to", &to, "--kind", "string", "--limit", "1",
+    ]);
+    assert!(ok, "{page1}");
+    assert!(page1["total"].as_u64().expect("total") > 1, "{page1}");
+    let token = page1["page_token"]
+        .as_str()
+        .expect("xrefs page 1 mints a page_token")
+        .to_string();
+    assert!(token.starts_with("v1:"), "{token}");
+    assert!(token.ends_with(":1"), "token binds offset 1: {token}");
+
+    // Untokened page 2 baseline: rows and envelope fields.
+    let (ok, plain2) = run(&[
+        "--db", &db, "xrefs", &bin, "--to", &to, "--kind", "string", "--limit", "1", "--offset",
+        "1",
+    ]);
+    assert!(ok, "{plain2}");
+
+    // Token-only page 2 (separate CLI process): identical slice.
+    let (ok, pinned2) = run(&[
+        "--db",
+        &db,
+        "xrefs",
+        &bin,
+        "--to",
+        &to,
+        "--kind",
+        "string",
+        "--limit",
+        "1",
+        "--page-token",
+        &token,
+    ]);
+    assert!(ok, "{pinned2}");
+    assert_eq!(pinned2["offset"], 1);
+    assert_eq!(pinned2["items"], plain2["items"]);
+    for field in ["protocol", "total", "offset", "limit", "next_offset"] {
+        assert_eq!(pinned2[field], plain2[field], "{field}");
+    }
+
+    // Token plus a mismatched offset fails typed-invalid, no fallback.
+    let (ok, v) = run(&[
+        "--db",
+        &db,
+        "xrefs",
+        &bin,
+        "--limit",
+        "1",
+        "--offset",
+        "0",
+        "--page-token",
+        &token,
+    ]);
+    assert!(!ok, "{v}");
+    assert_eq!(v["kind"], "invalid", "{v}");
+    assert!(
+        v["error"]
+            .as_str()
+            .is_some_and(|m| m.contains("does not match")),
+        "{v}"
+    );
+
+    // Tampered content hash: stale, typed-invalid.
+    let mut tampered: Vec<char> = token.chars().collect();
+    tampered[3] = if tampered[3] == '0' { '1' } else { '0' };
+    let tampered: String = tampered.into_iter().collect();
+    let (ok, v) = run(&[
+        "--db",
+        &db,
+        "xrefs",
+        &bin,
+        "--limit",
+        "1",
+        "--page-token",
+        &tampered,
+    ]);
+    assert!(!ok, "{v}");
+    assert_eq!(v["kind"], "invalid", "{v}");
+    assert!(
+        v["error"]
+            .as_str()
+            .is_some_and(|m| m.contains("stale page token")),
+        "{v}"
+    );
+
+    // Malformed token: typed-invalid, never a panic or silent fallback.
+    let (ok, v) = run(&[
+        "--db",
+        &db,
+        "xrefs",
+        &bin,
+        "--limit",
+        "1",
+        "--page-token",
+        "garbage",
+    ]);
+    assert!(!ok, "{v}");
+    assert_eq!(v["kind"], "invalid", "{v}");
+    assert!(
+        v["error"]
+            .as_str()
+            .is_some_and(|m| m.contains("malformed page token")),
+        "{v}"
+    );
+
+    // A token minted on one binary is stale on another.
+    let other = write_bin(&dir, "other.bin", &[0x90, 0x90, 0xC3])
+        .display()
+        .to_string();
+    let db_other = temp_db(&dir, "other").display().to_string();
+    let (ok, v) = run(&[
+        "--db",
+        &db_other,
+        "xrefs",
+        &other,
+        "--limit",
+        "1",
+        "--page-token",
+        &token,
+    ]);
+    assert!(!ok, "{v}");
+    assert_eq!(v["kind"], "invalid", "{v}");
+    assert!(
+        v["error"]
+            .as_str()
+            .is_some_and(|m| m.contains("stale page token")),
+        "{v}"
+    );
+
+    cleanup(&dir);
+}

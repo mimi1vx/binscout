@@ -483,15 +483,17 @@ CLI because `--arch` is the global raw-mapping flag.)
 ### `xrefs`
 
 ```sh
-binscout xrefs B [--to ADDR] [--from ADDR] [--kind KIND] [--offset N] [--limit N]
+binscout xrefs B [--to ADDR] [--from ADDR] [--kind KIND] [--offset N] [--limit N] [--page-token TOKEN]
 ```
 
 MCP tool `xrefs` (`binary`, `db`?, `raw`?, `to`?, `from`?, `kind?`,
-`offset?`, `limit?`). `kind` is one of `code`, `data`, `string`,
+`offset?`, `limit?`, `page_token?`). `kind` is one of `code`, `data`, `string`,
 `import`, `inferred-code` (case-insensitive); anything else is an
 `Invalid` error. Filtering precedes pagination under the page
 envelope with `items`; an offset past the end is a normal
-empty page. Every row carries the stored triple (`from`/`from_hex`,
+empty page. Pass a previous page's `page_token` to continue on the
+same snapshot (stale tokens are `Invalid`; `offset`, if given, must
+repeat the token's). Every row carries the stored triple (`from`/`from_hex`,
 `to`/`to_hex`, `kind`) plus additive listing context, so agents skip
 the follow-up lookups: `from_func`/`from_func_hex` (the entry of the
 function containing `from`, null when in no function) with its

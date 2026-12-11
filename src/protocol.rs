@@ -40,9 +40,9 @@ pub const MAX_BATCH_BYTES: usize = 1 << 20;
 /// `items` holds this page's rows in deterministic address order. An
 /// offset past the end is a normal empty page, not an error.
 ///
-/// On the pinned surfaces (`functions`, `strings`) `page_token` binds
-/// the next page to this snapshot identity; it is absent (and skipped
-/// on the wire) on every other page, so pre-existing documents are
+/// On the pinned surfaces (`functions`, `strings`, `xrefs`) `page_token`
+/// binds the next page to this snapshot identity; it is absent (and
+/// skipped on the wire) on every other page, so pre-existing documents are
 /// byte-identical.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Page<T> {
@@ -57,7 +57,7 @@ pub struct Page<T> {
     /// Offset for the next page, or null when exhausted.
     pub next_offset: Option<usize>,
     /// Pinned-pagination token for the next page, present only on the
-    /// pinned surfaces (`functions`, `strings`): \
+    /// pinned surfaces (`functions`, `strings`, `xrefs`): \
     /// `v1:<content_hash_hex>:<analysis_revision_hex>:<offset>`, where
     /// the offset is this page's `next_offset`. Skipped on the wire
     /// when `None`.
