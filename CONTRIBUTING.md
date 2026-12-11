@@ -31,9 +31,11 @@ Duplicates (`[bans] multiple-versions = "deny"`, wildcards denied):
 run `cargo update` first. If versions cannot converge, add a scoped
 `[[bans.skip]]` with reason + upstream link + revisit note. Current
 skips cover syn 2/3 (major-version ecosystem split; tracing/windows
-chains still pin 2, rest of graph on 3), hashbrown 0.14–0.17, and the
+chains still pin 2, rest of graph on 3), hashbrown 0.14–0.17 (with
+fallout foldhash 0.1/0.2), and the
 wasmtime/yara-x-carried splits (sha2/digest/block-buffer/crypto-common/
-cpufeatures, itertools, object, wasm-encoder/wasmparser); see
+cpufeatures, itertools, object, wasm-encoder/wasmparser, gimli
+0.33/0.34, thiserror/thiserror-impl 1/2, rustc-hash 1/2); see
 `deny.toml` for each scoped reason.
 
 CI (`.github/workflows/deny.yml`: PR + push to master + weekly Mon
