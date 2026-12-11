@@ -658,6 +658,10 @@ blow up the document (additive-only: the wire `protocol` is unchanged).
   `library.N`; null when there are no imports), `authenticode`
   (`present`, `size`), `pdb` (`path`, `guid`, `age`, null when no CodeView
   record), `version_info` (`present`, `file_version` like `"1.2.3.4"`),
+  `resources` (`present`, `types` with per-type `id`/`name`/`count` plus
+  bounded `names`/`languages` key lists, decoded `RT_STRING` `strings` of
+  `id`/`text`, `truncated` when a cap hits, and total leaf `count`; MUI,
+  icon and manifest payloads are enumerated only, never decoded),
   `delay_load` (libraries with bounded `functions` plus `count`) and
   `export_forwarders` (`name`/`forward` rows for RVAs landing inside the
   export directory).
