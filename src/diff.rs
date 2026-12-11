@@ -48,9 +48,9 @@
 //!    (`propagated`) without consulting content at all. Iterates to a
 //!    fixpoint: newly propagated pairs seed further rounds.
 //!
-//! [`diff_projects_page`] pages each of `added`/`removed`/`changed` under
+//! [`queries_page`] pages each of `added`/`removed`/`changed` under
 //! the protocol-1 [`crate::protocol::Page`] envelope with exact totals in
-//! [`DiffSummary`]; [`diff_projects`] is the first page. [`diff_func`]
+//! [`DiffSummary`]; [`queries`] is the first page. [`diff_func`]
 //! drills into one function pair: blocks match by IR hash, then leftover
 //! blocks pair by address-order position, and every matched block carries
 //! a bounded instruction-level edit script. [`transfer_renames`] maps side-A
@@ -396,7 +396,7 @@ pub struct FuncDiffSummary {
 
 /// Block- and instruction-level delta between two functions.
 ///
-/// `reason` is the function-level pairing reason when [`diff_projects`]
+/// `reason` is the function-level pairing reason when [`queries`]
 /// pairs this exact combination (`None` for byte-identical pairs);
 /// `paired` tells byte-identical pairs apart from unpaired combinations,
 /// which still get a full block delta. `name_a`/`name_b` are the
@@ -610,12 +610,12 @@ fn take_live(queue: &mut VecDeque<usize>, used: &[bool]) -> Option<usize> {
 /// Both must be opened read-only (no `save`): this only reads the
 /// in-memory analyses. Different architectures still diff (hashes are
 /// computed per side), but cross-arch IR rarely matches, so expect
-/// mostly `added`/`removed`. This is [`diff_projects_page`] with
+/// mostly `added`/`removed`. This is [`queries_page`] with
 /// `offset` 0 and a full-page limit; `transfer` is always null here (see
 /// [`transfer_renames`]).
 #[must_use]
-pub fn diff_projects(a: &Query<'_>, b: &Query<'_>) -> DiffReport {
-    diff_projects_page(a, b, 0, crate::protocol::MAX_ROWS)
+pub fn queries(a: &Query<'_>, b: &Query<'_>) -> DiffReport {
+    queries_page(a, b, 0, crate::protocol::MAX_ROWS)
 }
 
 /// Diff two already-opened projects, paging each list.
@@ -626,7 +626,7 @@ pub fn diff_projects(a: &Query<'_>, b: &Query<'_>) -> DiffReport {
 /// of losing rows to the cap. `limit` clips to the shared [`crate::protocol::MAX_ROWS`] budget.
 /// `transfer` is always null here (see [`transfer_renames`]).
 #[must_use]
-pub fn diff_projects_page(a: &Query<'_>, b: &Query<'_>, offset: usize, limit: usize) -> DiffReport {
+pub fn queries_page(a: &Query<'_>, b: &Query<'_>, offset: usize, limit: usize) -> DiffReport {
     let fa = fingerprints(a);
     let fb = fingerprints(b);
     let full = match_all(a, b, &fa, &fb);

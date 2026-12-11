@@ -139,7 +139,7 @@ fn propagation_pairs_unique_neighbours() {
         "fixture B shape"
     );
 
-    let r = binscout::diff::diff_projects(&pa.query(), &pb.query());
+    let r = binscout::diff::queries(&pa.query(), &pb.query());
     assert_eq!(
         r.summary,
         binscout::diff::DiffSummary {
@@ -318,7 +318,7 @@ fn diff_pages_lists_under_the_envelope() {
     }
     let (pa, pb) = open_pair(&dir, &[0xC3], &blob);
 
-    let p1 = binscout::diff::diff_projects_page(&pa.query(), &pb.query(), 0, 50);
+    let p1 = binscout::diff::queries_page(&pa.query(), &pb.query(), 0, 50);
     assert_eq!(p1.added.total, N);
     assert_eq!(p1.added.items.len(), 50);
     assert_eq!(p1.added.offset, 0);
@@ -329,20 +329,20 @@ fn diff_pages_lists_under_the_envelope() {
     assert_eq!(p1.added.items[49].entry, 49 * STUB.len() as u64);
     assert!(p1.summary.truncated);
 
-    let p2 = binscout::diff::diff_projects_page(&pa.query(), &pb.query(), 1050, 100);
+    let p2 = binscout::diff::queries_page(&pa.query(), &pb.query(), 1050, 100);
     assert_eq!(p2.added.total, N);
     assert_eq!(p2.added.items.len(), 50);
     assert_eq!(p2.added.next_offset, None);
 
     // Limits clip to the shared budget; the envelope reports the clip.
-    let p3 = binscout::diff::diff_projects_page(&pa.query(), &pb.query(), 0, 5000);
+    let p3 = binscout::diff::queries_page(&pa.query(), &pb.query(), 0, 5000);
     assert_eq!(p3.added.total, N);
     assert_eq!(p3.added.limit, 1024);
     assert_eq!(p3.added.items.len(), 1024);
     assert_eq!(p3.added.next_offset, Some(1024));
 
     // An offset past the end is a normal empty page.
-    let p4 = binscout::diff::diff_projects_page(&pa.query(), &pb.query(), 5000, 10);
+    let p4 = binscout::diff::queries_page(&pa.query(), &pb.query(), 5000, 10);
     assert_eq!(p4.added.total, N);
     assert!(p4.added.items.is_empty());
     assert_eq!(p4.added.next_offset, None);
