@@ -59,6 +59,14 @@ pub struct RawParams {
 /// eviction, so eviction never invalidates a running query.
 const CACHE_CAPACITY: usize = 4;
 
+/// Best-effort stderr note that never panics, even on a closed stderr
+/// (mirrors the CLI's `warn` in src/cli.rs, rsdbg-zvm.11): `eprintln!`
+/// panics on EPIPE, which inside a tool handler drops the response.
+fn warn(msg: &str) {
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stderr(), "{msg}");
+}
+
 /// Identity of one cached project: canonical binary path, resolved sidecar
 /// path, and loader mapping description. File identity (length plus mtime)
 /// rides alongside in the entry and revalidates on every call, so an edited
@@ -1482,7 +1490,7 @@ fn run_batch_op(
                 range,
             };
             if a.envelope == Some(false) {
-                eprintln!("warning: functions envelope is always on; envelope:false is ignored");
+                warn("warning: functions envelope is always on; envelope:false is ignored");
             }
             let page = proj
                 .query()
@@ -1528,7 +1536,7 @@ fn run_batch_op(
         "strings" => {
             let a: BatchStrings = parse_op(tool, params)?;
             if a.offset.is_some() {
-                eprintln!("warning: strings offset is deprecated, use start");
+                warn("warning: strings offset is deprecated, use start");
             }
             let decode = a
                 .decode
@@ -1549,7 +1557,7 @@ fn run_batch_op(
             .into();
             let with_xrefs = a.with_xrefs.unwrap_or(false);
             if a.envelope == Some(false) {
-                eprintln!("warning: strings envelope is always on; envelope:false is ignored");
+                warn("warning: strings envelope is always on; envelope:false is ignored");
             }
             let page = match decode {
                 Some(spec) => proj.query().strings_decoded_rows_envelope_pinned(
@@ -2027,7 +2035,7 @@ impl BinscoutMcp {
     async fn functions(&self, p: Parameters<FunctionsParams>) -> Result<String, ErrorData> {
         let p = all_params(p);
         if p.envelope == Some(false) {
-            eprintln!("warning: functions envelope is always on; envelope:false is ignored");
+            warn("warning: functions envelope is always on; envelope:false is ignored");
         }
         // Cloned before the move into the open so filter errors keep their
         // post-open precedence (a missing binary still reports first).
@@ -2477,10 +2485,10 @@ impl BinscoutMcp {
     async fn strings(&self, p: Parameters<StringsParams>) -> Result<String, ErrorData> {
         let p = all_params(p);
         if p.offset.is_some() {
-            eprintln!("warning: strings offset is deprecated, use start");
+            warn("warning: strings offset is deprecated, use start");
         }
         if p.envelope == Some(false) {
-            eprintln!("warning: strings envelope is always on; envelope:false is ignored");
+            warn("warning: strings envelope is always on; envelope:false is ignored");
         }
         let decode = p
             .decode

@@ -12,6 +12,16 @@ use rmcp::transport::io::stdio;
 /// JSON-RPC envelope.
 const MAX_LINE_BYTES: usize = binscout::annotations::MAX_TRANSFER_BYTES + 1024 * 1024;
 
+/// Print usage without panicking on a closed stdout pipe: `println!`
+/// panics with exit 101 on EPIPE, but a gone consumer asking for help
+/// is a quiet exit 0 (mirrors the CLI's `emit` in src/cli.rs,
+/// rsdbg-zvm.11). Write errors are ignored rather than reported: the
+/// help text has nowhere to go either way.
+fn print_usage() {
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stdout().lock(), "{USAGE}");
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args_os()
@@ -21,7 +31,7 @@ async fn main() -> Result<()> {
     if args.first().map(String::as_str) == Some("--help")
         || args.first().map(String::as_str) == Some("-h")
     {
-        println!("{USAGE}");
+        print_usage();
         return Ok(());
     }
     if args.first().map(String::as_str) == Some("setup") {
@@ -29,7 +39,7 @@ async fn main() -> Result<()> {
         // per-client failures print in the report and exit nonzero via
         // anyhow, matching this binary's existing startup-error style.
         if args[1..].iter().any(|arg| arg == "--help" || arg == "-h") {
-            println!("{USAGE}");
+            print_usage();
             return Ok(());
         }
         let parsed = parse_args(&args[1..])?;

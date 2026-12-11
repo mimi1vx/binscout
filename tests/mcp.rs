@@ -2574,3 +2574,102 @@ fn xrefs_pinned_page_token_round_trip_and_stale() {
 
     cleanup(&dir);
 }
+
+// rsdbg-fpl0 (unix only): `binscout-mcp --help` / `setup --help` printed
+// usage with `println!`, which panics (exit 101) on a closed stdout pipe.
+// Mirror the CLI rsdbg-zvm.11 test (tests/cli.rs): spawn with piped
+// stdout, drop the read end before the child writes, assert a quiet
+// exit 0 and no panic on stderr. Both branches intend exit 0.
+#[cfg(unix)]
+#[test]
+fn closed_stdout_pipe_help_exits_quietly_without_panic() {
+    for args in [&["--help"][..], &["setup", "--help"][..]] {
+        let mut child = Command::new(mcp_bin())
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn binscout-mcp");
+        drop(child.stdout.take());
+        let out = child.wait_with_output().expect("wait");
+        assert_eq!(out.status.code(), Some(0), "closed-pipe {args:?} exits 0");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!stderr.contains("panicked"), "no panic on stderr: {stderr}");
+    }
+}
+
+// rsdbg-fpl0 (unix only): deprecated-param warnings go to stderr. With
+// stderr's read end dropped before any request is handled, `eprintln!`
+// panicked inside the tool handler pre-fix and the call never answered.
+// Dropping the read end before sending requests makes the timing
+// deterministic: every warning write happens after the drop. Covers the
+// top-level `functions`/`strings` warnings and the batch-op warnings.
+#[cfg(unix)]
+#[test]
+fn closed_stderr_pipe_deprecated_params_still_answer() {
+    let dir = tmpdir("epipe-stderr");
+    let bin = write_bin(&dir, "f.bin", &minimal_elf())
+        .display()
+        .to_string();
+    let db = temp_db(&dir, "e").display().to_string();
+    let base = json!({"binary": bin, "db": db});
+
+    let mut child = Command::new(mcp_bin())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn binscout-mcp");
+    drop(child.stderr.take());
+
+    let mut funcs = base.clone();
+    funcs["envelope"] = json!(false);
+    let mut strings = base.clone();
+    strings["offset"] = json!(0);
+    strings["envelope"] = json!(false);
+    let lines = vec![
+        req(
+            1,
+            "initialize",
+            json!({"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}),
+        ),
+        serde_json::to_string(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+            .expect("n"),
+        call(2, "functions", funcs),
+        call(3, "strings", strings),
+        call(
+            4,
+            "batch",
+            json!({"binary": bin, "db": db, "ops": [
+                {"tool": "functions", "params": {"envelope": false}},
+                {"tool": "strings", "params": {"offset": 0, "envelope": false}},
+            ]}),
+        ),
+    ];
+    {
+        let stdin = child.stdin.as_mut().expect("piped stdin");
+        for line in &lines {
+            writeln!(stdin, "{line}").expect("write request");
+        }
+    }
+    drop(child.stdin.take());
+    let out = child.wait_with_output().expect("server exits on stdin EOF");
+    assert!(out.status.success(), "server exit: {}", out.status);
+    let text = String::from_utf8(out.stdout).expect("stdout utf-8");
+    let resps: std::collections::HashMap<u64, Value> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| {
+            let v: Value = serde_json::from_str(l)
+                .unwrap_or_else(|_| panic!("response line must be JSON: {l:?}"));
+            (v["id"].as_u64().expect("numeric id"), v)
+        })
+        .collect();
+    for id in [2, 3, 4] {
+        let resp = resps.get(&id).unwrap_or_else(|| {
+            panic!("response for id {id} (stderr warnings must not panic): {text}")
+        });
+        let _ = tool_text(resp);
+    }
+    cleanup(&dir);
+}
