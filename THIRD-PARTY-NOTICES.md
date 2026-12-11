@@ -20,5 +20,5 @@ must update this list to reflect the files actually present.
 
 | binscout file | zword source | Status / issue |
 |---|---|---|
-| `src/ident.rs` | `src/ident.rs` | Planned — rsdbg-zword-reuse-epic-bdrn.4 (S3) |
+| `src/ident.rs` | `src/ident.rs` | Landed — rsdbg-zword-reuse-epic-bdrn.4 (S3) |
 | `src/demangle_swift.rs` | `src/demangle_swift.rs` | Planned — rsdbg-zword-reuse-epic-bdrn.5 (S4) |
