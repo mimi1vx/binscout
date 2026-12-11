@@ -1723,7 +1723,7 @@ fn detect_format(bytes: &[u8], loaded: &LoadedBinary) -> &'static str {
 /// fields degrade to `null`/empty rather than erroring. Reads nothing
 /// beyond `bytes` and writes nothing anywhere.
 ///
-/// JSON shape (`protocol` follows [`crate::WIRE_PROTOCOL`]; additive-only,
+/// JSON shape (`protocol` follows [`crate::protocol::WIRE_PROTOCOL`]; additive-only,
 /// so the wire revision is unchanged):
 ///
 /// ```json
@@ -1774,7 +1774,7 @@ pub fn headers_of(bytes: &[u8], loaded: &LoadedBinary, sha256: &str) -> serde_js
             .map(|kind| serde_json::json!({"kind": kind, "members": []})),
     };
     serde_json::json!({
-        "protocol": crate::WIRE_PROTOCOL,
+        "protocol": crate::protocol::WIRE_PROTOCOL,
         "format": format,
         "size": bytes.len() as u64,
         "sha256": sha256,

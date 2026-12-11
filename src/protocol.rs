@@ -4,6 +4,9 @@
 //! the analysis page helpers, and the MCP `batch` tool cannot drift apart:
 //! [`MAX_ROWS`] caps rows per paged query, while [`MAX_BATCH_OPS`] and
 //! [`MAX_BATCH_BYTES`] bound the `batch` document an agent must absorb.
+//! Also home to the wire protocol revision ([`WIRE_PROTOCOL`]) and the
+//! canonical address encodings ([`addr_hex`], [`addr_pair`],
+//! [`opt_addr_pair`]) and parser ([`parse_addr`]) every row type shares.
 
 use serde::{Deserialize, Serialize};
 
@@ -43,7 +46,7 @@ pub const MAX_BATCH_BYTES: usize = 1 << 20;
 /// byte-identical.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Page<T> {
-    /// Wire revision (see [`crate::WIRE_PROTOCOL`]).
+    /// Wire revision (see [`WIRE_PROTOCOL`]).
     pub protocol: u32,
     /// Exact row count before paging.
     pub total: usize,
@@ -78,6 +81,55 @@ pub(crate) fn clip_limit(limit: usize) -> usize {
     limit.min(MAX_ROWS)
 }
 
+/// Wire protocol revision served in every [`crate::protocol::Page`] envelope.
+///
+/// Frozen by `docs/book/src/json-protocol.md`: additive fields do not bump
+/// it, any shape change or removal does. It is distinct from the crate
+/// version and the sidecar schema version.
+pub const WIRE_PROTOCOL: u32 = 1;
+
+/// Format a virtual address as canonical `0x`-hex (`0x401000`).
+///
+/// Every JSON address field pairs its integer value with this string form
+/// (`addr` + `addr_hex`, `entry` + `entry_hex`, `from` + `from_hex`, ...),
+/// so agents can join outputs without guessing the base. Lowercase, no
+/// leading zeros (except `0x0` itself).
+#[must_use]
+pub fn addr_hex(addr: u64) -> String {
+    format!("{addr:#x}")
+}
+
+/// Dual address encoding: integer value plus canonical `0x`-hex string.
+///
+/// Returns `(addr, addr_hex(addr))` for spreading into JSON envelopes; the
+/// integer keeps numeric range queries working, the string keeps joins
+/// unambiguous.
+#[must_use]
+pub fn addr_pair(addr: u64) -> (u64, String) {
+    (addr, addr_hex(addr))
+}
+
+/// Dual encoding for optional addresses: `(None, None)` stays null on both
+/// sides instead of inventing an address.
+#[must_use]
+pub fn opt_addr_pair(addr: Option<u64>) -> (Option<u64>, Option<String>) {
+    (addr, addr.map(addr_hex))
+}
+
+/// Parse a CLI/MCP address: `0x`-prefixed hex or plain decimal.
+///
+/// # Errors
+/// [`Error::Invalid`] when the string is neither.
+pub fn parse_addr(s: &str) -> Result<u64> {
+    let s = s.trim();
+    let v = if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        u64::from_str_radix(hex, 16)
+    } else {
+        s.parse::<u64>()
+    };
+    v.map_err(|_| Error::Invalid(format!("bad address: {s:?}")))
+}
+
 /// Wrap `items` in the protocol-1 [`Page`] envelope.
 ///
 /// `limit` is clipped to [`MAX_ROWS`] via [`clip_limit`]; `next_offset`
@@ -97,7 +149,7 @@ pub(crate) fn page_envelope<T>(
         Some(end)
     };
     Page {
-        protocol: crate::WIRE_PROTOCOL,
+        protocol: WIRE_PROTOCOL,
         total,
         offset,
         limit: effective,
@@ -242,7 +294,7 @@ pub struct StringsRequest {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_ROWS, clip_limit};
+    use super::{MAX_ROWS, clip_limit, parse_addr};
 
     #[test]
     fn clip_limit_caps_at_max_rows() {
@@ -251,5 +303,16 @@ mod tests {
         assert_eq!(clip_limit(MAX_ROWS), MAX_ROWS);
         assert_eq!(clip_limit(MAX_ROWS + 1), MAX_ROWS);
         assert_eq!(clip_limit(usize::MAX), MAX_ROWS);
+    }
+
+    #[test]
+    fn parse_addr_hex_equals_decimal() {
+        assert_eq!(parse_addr("0x402100").expect("hex"), 0x402100);
+        assert_eq!(parse_addr("0X402100").expect("upper hex"), 0x402100);
+        assert_eq!(
+            parse_addr("4202752").expect("decimal"),
+            parse_addr("0x402100").expect("hex")
+        );
+        assert!(parse_addr("zz").is_err());
     }
 }

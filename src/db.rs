@@ -659,7 +659,7 @@ pub struct ProjectInfo {
 }
 
 fn default_protocol() -> u32 {
-    crate::WIRE_PROTOCOL
+    crate::protocol::WIRE_PROTOCOL
 }
 
 fn default_mode() -> String {
@@ -679,13 +679,16 @@ impl Serialize for ProjectInfo {
         st.serialize_field("protocol", &self.protocol)?;
         st.serialize_field("mode", &self.mode)?;
         st.serialize_field("base", &self.base)?;
-        st.serialize_field("base_hex", &self.base.map(crate::addr_hex))?;
+        st.serialize_field("base_hex", &self.base.map(crate::protocol::addr_hex))?;
         st.serialize_field("arch", &self.arch)?;
         st.serialize_field("format", &self.format)?;
         st.serialize_field("entry", &self.entry)?;
-        st.serialize_field("entry_hex", &self.entry.map(crate::addr_hex))?;
+        st.serialize_field("entry_hex", &self.entry.map(crate::protocol::addr_hex))?;
         st.serialize_field("content_hash", &self.content_hash)?;
-        st.serialize_field("content_hash_hex", &crate::addr_hex(self.content_hash))?;
+        st.serialize_field(
+            "content_hash_hex",
+            &crate::protocol::addr_hex(self.content_hash),
+        )?;
         st.serialize_field("size", &self.size)?;
         st.serialize_field("supported", &self.supported)?;
         st.serialize_field("reason", &self.reason)?;

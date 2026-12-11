@@ -72,9 +72,9 @@ impl Serialize for GoFunc {
         use serde::ser::SerializeStruct;
         let mut st = serializer.serialize_struct("GoFunc", 6)?;
         st.serialize_field("entry", &self.entry)?;
-        st.serialize_field("entry_hex", &crate::addr_hex(self.entry))?;
+        st.serialize_field("entry_hex", &crate::protocol::addr_hex(self.entry))?;
         st.serialize_field("end", &self.end)?;
-        st.serialize_field("end_hex", &crate::addr_hex(self.end))?;
+        st.serialize_field("end_hex", &crate::protocol::addr_hex(self.end))?;
         st.serialize_field("size", &self.size())?;
         st.serialize_field("name", &self.name)?;
         st.end()

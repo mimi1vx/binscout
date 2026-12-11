@@ -115,12 +115,12 @@ impl serde::Serialize for YaraHit {
         st.serialize_field("rule", &self.rule)?;
         st.serialize_field("pattern", &self.pattern)?;
         st.serialize_field("addr", &self.addr)?;
-        st.serialize_field("addr_hex", &crate::addr_hex(self.addr))?;
+        st.serialize_field("addr_hex", &crate::protocol::addr_hex(self.addr))?;
         st.serialize_field("file_off", &self.file_off)?;
         st.serialize_field("section", &self.section)?;
         st.serialize_field("len", &self.len)?;
         st.serialize_field("func", &self.func)?;
-        st.serialize_field("func_hex", &self.func.map(crate::addr_hex))?;
+        st.serialize_field("func_hex", &self.func.map(crate::protocol::addr_hex))?;
         st.serialize_field("func_name", &self.func_name)?;
         st.end()
     }

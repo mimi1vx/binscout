@@ -26,6 +26,8 @@ pub mod snapshot;
 pub mod stackstrings;
 pub mod yara;
 
+pub use crate::protocol::{WIRE_PROTOCOL, addr_hex, addr_pair, opt_addr_pair, parse_addr};
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -644,13 +646,6 @@ pub struct FunctionFilter {
     pub range: Option<(u64, u64)>,
 }
 
-/// Wire protocol revision served in every [`crate::protocol::Page`] envelope.
-///
-/// Frozen by `docs/book/src/json-protocol.md`: additive fields do not bump
-/// it, any shape change or removal does. It is distinct from the crate
-/// version and the sidecar schema version.
-pub const WIRE_PROTOCOL: u32 = 1;
-
 /// Render-time listing context: name and string indexes built once per
 /// read so per-row enrichment stays cheap.
 ///
@@ -968,34 +963,6 @@ pub fn ir_coverage(arch: crate::disasm::Arch) -> serde_json::Value {
     serde_json::to_value(crate::ir::coverage(arch)).expect("coverage serializes")
 }
 
-/// Format a virtual address as canonical `0x`-hex (`0x401000`).
-///
-/// Every JSON address field pairs its integer value with this string form
-/// (`addr` + `addr_hex`, `entry` + `entry_hex`, `from` + `from_hex`, ...),
-/// so agents can join outputs without guessing the base. Lowercase, no
-/// leading zeros (except `0x0` itself).
-#[must_use]
-pub fn addr_hex(addr: u64) -> String {
-    format!("{addr:#x}")
-}
-
-/// Dual address encoding: integer value plus canonical `0x`-hex string.
-///
-/// Returns `(addr, addr_hex(addr))` for spreading into JSON envelopes; the
-/// integer keeps numeric range queries working, the string keeps joins
-/// unambiguous.
-#[must_use]
-pub fn addr_pair(addr: u64) -> (u64, String) {
-    (addr, addr_hex(addr))
-}
-
-/// Dual encoding for optional addresses: `(None, None)` stays null on both
-/// sides instead of inventing an address.
-#[must_use]
-pub fn opt_addr_pair(addr: Option<u64>) -> (Option<u64>, Option<String>) {
-    (addr, addr.map(addr_hex))
-}
-
 /// Active user seeds for analysis: non-excluded rows as [`UserSeed`]s.
 ///
 /// Excluded rows are kept as data but never seed analysis; `None` modes
@@ -1006,20 +973,6 @@ fn active_user_seeds(seeds: &BTreeMap<u64, crate::db::FuncSeed>) -> Vec<crate::a
         .filter(|(_, s)| !s.excluded)
         .map(|(&addr, s)| crate::analysis::UserSeed { addr, mode: s.mode })
         .collect()
-}
-
-/// Parse a CLI/MCP address: `0x`-prefixed hex or plain decimal.
-///
-/// # Errors
-/// [`Error::Invalid`] when the string is neither.
-pub fn parse_addr(s: &str) -> Result<u64> {
-    let s = s.trim();
-    let v = if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-        u64::from_str_radix(hex, 16)
-    } else {
-        s.parse::<u64>()
-    };
-    v.map_err(|_| Error::Invalid(format!("bad address: {s:?}")))
 }
 
 /// Parse an xref kind filter: `code`, `data`, `string`, `import`
@@ -1237,22 +1190,11 @@ fn load_or_raw(
 #[cfg(test)]
 mod tests {
     use super::{
-        canonical_import_root, confine_to_import_root, open_mapped_with_import_root, parse_addr,
+        canonical_import_root, confine_to_import_root, open_mapped_with_import_root,
         parse_diagnostic_kind, parse_xref_kind, read_stream_capped,
     };
     use crate::analysis::XrefKind;
     use crate::error::Error;
-
-    #[test]
-    fn parse_addr_hex_equals_decimal() {
-        assert_eq!(parse_addr("0x402100").expect("hex"), 0x402100);
-        assert_eq!(parse_addr("0X402100").expect("upper hex"), 0x402100);
-        assert_eq!(
-            parse_addr("4202752").expect("decimal"),
-            parse_addr("0x402100").expect("hex")
-        );
-        assert!(parse_addr("zz").is_err());
-    }
 
     #[test]
     fn parse_xref_kind_is_case_insensitive() {

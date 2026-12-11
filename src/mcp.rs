@@ -34,8 +34,8 @@ use rmcp::ErrorData;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{ServerHandler, tool, tool_handler, tool_router};
 
-use crate::protocol::{MAX_BATCH_BYTES, MAX_BATCH_OPS};
-use crate::{FunctionFilter, Project, parse_addr, parse_xref_kind};
+use crate::protocol::{MAX_BATCH_BYTES, MAX_BATCH_OPS, parse_addr};
+use crate::{FunctionFilter, Project, parse_xref_kind};
 
 /// Explicit raw mapping for MCP binary-taking tools.
 ///
@@ -287,7 +287,7 @@ fn raw_options(raw: Option<&RawParams>) -> Result<Option<crate::loader::RawOptio
 /// comment carries no hint; a corrupt hint is an error, never silent.
 fn hint_envelope(proj: &Project, addr: u64) -> Result<serde_json::Value, ErrorData> {
     let hint = proj.query().type_hint_at(addr).map_err(error_data)?;
-    let (addr_json, addr_hex) = crate::addr_pair(addr);
+    let (addr_json, addr_hex) = crate::protocol::addr_pair(addr);
     Ok(serde_json::json!({
         "addr": addr_json,
         "addr_hex": addr_hex,
@@ -1365,7 +1365,7 @@ fn run_batch_op(
             let a: BatchAddr = parse_op(tool, params)?;
             let addr = parse_addr(&a.addr).map_err(|e| e.to_string())?;
             let hint = proj.query().type_hint_at(addr).map_err(|e| e.to_string())?;
-            let (addr_json, addr_hex) = crate::addr_pair(addr);
+            let (addr_json, addr_hex) = crate::protocol::addr_pair(addr);
             Ok(serde_json::json!({
                 "addr": addr_json,
                 "addr_hex": addr_hex,
@@ -3184,8 +3184,8 @@ impl BinscoutMcp {
     async fn diff_func(&self, p: Parameters<DiffFuncParams>) -> Result<String, ErrorData> {
         let p = all_params(p);
         raw_options(p.raw.as_ref())?;
-        let addr_a = crate::parse_addr(&p.addr_a).map_err(error_data)?;
-        let addr_b = crate::parse_addr(&p.addr_b).map_err(error_data)?;
+        let addr_a = crate::protocol::parse_addr(&p.addr_a).map_err(error_data)?;
+        let addr_b = crate::protocol::parse_addr(&p.addr_b).map_err(error_data)?;
         let (entry_a, entry_b) = tokio::join!(
             self.open_owned(
                 p.binary_a.clone(),

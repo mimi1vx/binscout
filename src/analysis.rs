@@ -195,9 +195,9 @@ impl Serialize for Xref {
         use serde::ser::SerializeStruct;
         let mut st = serializer.serialize_struct("Xref", 5)?;
         st.serialize_field("from", &self.from)?;
-        st.serialize_field("from_hex", &crate::addr_hex(self.from))?;
+        st.serialize_field("from_hex", &crate::protocol::addr_hex(self.from))?;
         st.serialize_field("to", &self.to)?;
-        st.serialize_field("to_hex", &crate::addr_hex(self.to))?;
+        st.serialize_field("to_hex", &crate::protocol::addr_hex(self.to))?;
         st.serialize_field("kind", &self.kind)?;
         st.end()
     }
@@ -434,7 +434,7 @@ impl Serialize for Diagnostic {
         use serde::ser::SerializeStruct;
         let mut st = serializer.serialize_struct("Diagnostic", 3)?;
         st.serialize_field("addr", &self.addr)?;
-        st.serialize_field("addr_hex", &crate::addr_hex(self.addr))?;
+        st.serialize_field("addr_hex", &crate::protocol::addr_hex(self.addr))?;
         st.serialize_field("kind", &self.kind)?;
         st.end()
     }
@@ -465,9 +465,9 @@ impl Serialize for DiagnosticRow {
         let mut st = serializer.serialize_struct("DiagnosticRow", 6)?;
         st.serialize_field("kind", &self.kind)?;
         st.serialize_field("addr", &self.addr)?;
-        st.serialize_field("addr_hex", &crate::addr_hex(self.addr))?;
+        st.serialize_field("addr_hex", &crate::protocol::addr_hex(self.addr))?;
         st.serialize_field("func", &self.func)?;
-        st.serialize_field("func_hex", &self.func.map(crate::addr_hex))?;
+        st.serialize_field("func_hex", &self.func.map(crate::protocol::addr_hex))?;
         st.serialize_field("detail", &self.detail)?;
         st.end()
     }
@@ -787,7 +787,7 @@ impl Serialize for LoopInfo {
         use serde::ser::SerializeStruct;
         let mut st = serializer.serialize_struct("LoopInfo", 3)?;
         st.serialize_field("header", &self.header)?;
-        st.serialize_field("header_hex", &crate::addr_hex(self.header))?;
+        st.serialize_field("header_hex", &crate::protocol::addr_hex(self.header))?;
         st.serialize_field("latches", &self.latches)?;
         st.end()
     }
@@ -819,11 +819,11 @@ impl Serialize for IfInfo {
         use serde::ser::SerializeStruct;
         let mut st = serializer.serialize_struct("IfInfo", 6)?;
         st.serialize_field("cond", &self.cond)?;
-        st.serialize_field("cond_hex", &crate::addr_hex(self.cond))?;
+        st.serialize_field("cond_hex", &crate::protocol::addr_hex(self.cond))?;
         st.serialize_field("then_target", &self.then_target)?;
-        st.serialize_field("then_hex", &crate::addr_hex(self.then_target))?;
+        st.serialize_field("then_hex", &crate::protocol::addr_hex(self.then_target))?;
         st.serialize_field("else_target", &self.else_target)?;
-        st.serialize_field("else_hex", &crate::addr_hex(self.else_target))?;
+        st.serialize_field("else_hex", &crate::protocol::addr_hex(self.else_target))?;
         st.end()
     }
 }
@@ -1602,7 +1602,7 @@ impl Serialize for FunctionSummary {
         let mut st = serializer.serialize_struct("FunctionSummary", 8)?;
         st.serialize_field("id", &self.id)?;
         st.serialize_field("entry", &self.entry)?;
-        st.serialize_field("entry_hex", &crate::addr_hex(self.entry))?;
+        st.serialize_field("entry_hex", &crate::protocol::addr_hex(self.entry))?;
         st.serialize_field("name", &self.name)?;
         st.serialize_field("blocks", &self.blocks)?;
         st.serialize_field("insns", &self.insns)?;
@@ -1639,9 +1639,9 @@ impl Serialize for BlockSummary {
         let mut st = serializer.serialize_struct("BlockSummary", 7)?;
         st.serialize_field("id", &self.id)?;
         st.serialize_field("start", &self.start)?;
-        st.serialize_field("start_hex", &crate::addr_hex(self.start))?;
+        st.serialize_field("start_hex", &crate::protocol::addr_hex(self.start))?;
         st.serialize_field("end", &self.end)?;
-        st.serialize_field("end_hex", &crate::addr_hex(self.end))?;
+        st.serialize_field("end_hex", &crate::protocol::addr_hex(self.end))?;
         st.serialize_field("insns", &self.insns)?;
         st.serialize_field("succs", &self.succs)?;
         st.end()

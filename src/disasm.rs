@@ -206,7 +206,7 @@ pub fn stack_slot(op: &Operand) -> Option<(&str, i64, u32)> {
 ///
 /// JSON carries every address twice: the integer (`addr`, `branch_target`,
 /// `mem_target`) plus its canonical `0x`-hex twin (`addr_hex`, ...), via
-/// [`crate::addr_hex`]. Old rows without the twins still deserialize (the
+/// [`crate::protocol::addr_hex`]. Old rows without the twins still deserialize (the
 /// twins are recomputed on serialize, never stored).
 ///
 /// Render-time enrichment (never stored, filled by
@@ -343,7 +343,7 @@ impl Serialize for Insn {
         }
         let mut st = serializer.serialize_struct("Insn", len)?;
         st.serialize_field("addr", &self.addr)?;
-        st.serialize_field("addr_hex", &crate::addr_hex(self.addr))?;
+        st.serialize_field("addr_hex", &crate::protocol::addr_hex(self.addr))?;
         st.serialize_field("size", &self.size)?;
         st.serialize_field("bytes", &self.bytes)?;
         st.serialize_field("mnem", &self.mnem)?;
@@ -351,12 +351,18 @@ impl Serialize for Insn {
         st.serialize_field("branch_target", &self.branch_target)?;
         st.serialize_field(
             "branch_target_hex",
-            &self.branch_target.map(crate::addr_hex),
+            &self.branch_target.map(crate::protocol::addr_hex),
         )?;
         st.serialize_field("mem_target", &self.mem_target)?;
-        st.serialize_field("mem_target_hex", &self.mem_target.map(crate::addr_hex))?;
+        st.serialize_field(
+            "mem_target_hex",
+            &self.mem_target.map(crate::protocol::addr_hex),
+        )?;
         st.serialize_field("table_base", &self.table_base)?;
-        st.serialize_field("table_base_hex", &self.table_base.map(crate::addr_hex))?;
+        st.serialize_field(
+            "table_base_hex",
+            &self.table_base.map(crate::protocol::addr_hex),
+        )?;
         st.serialize_field("thumb", &self.thumb)?;
         if self.import.is_some() {
             st.serialize_field("import", &self.import)?;
@@ -407,7 +413,7 @@ impl Serialize for DecodeError {
         use serde::ser::SerializeStruct;
         let mut st = serializer.serialize_struct("DecodeError", 3)?;
         st.serialize_field("addr", &self.addr)?;
-        st.serialize_field("addr_hex", &crate::addr_hex(self.addr))?;
+        st.serialize_field("addr_hex", &crate::protocol::addr_hex(self.addr))?;
         st.serialize_field("message", &self.message)?;
         st.end()
     }
@@ -1081,7 +1087,7 @@ fn masm_word(word: &str) -> String {
     }
     let digits = &word[..word.len() - 1];
     match u64::from_str_radix(digits, 16) {
-        Ok(v) => crate::addr_hex(v),
+        Ok(v) => crate::protocol::addr_hex(v),
         Err(_) => format!("0x{}", digits.to_ascii_lowercase()),
     }
 }
