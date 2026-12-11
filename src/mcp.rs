@@ -16,6 +16,14 @@
 //! [`tokio::task::spawn_blocking`], so analysis never stalls the MCP event
 //! loop. Only a brief map lookup plus one per-project [`Mutex`] guard the
 //! cached entries, so different binaries open concurrently.
+//!
+//! Import-root confinement is opt-in server configuration, never a tool
+//! parameter (a client could simply omit it): [`BinscoutMcp::new`] reads
+//! `BINSSCOUT_IMPORT_ROOT` (alias `BINSCOUT_IMPORT_ROOT`) once at startup
+//! and canonicalizes it; every binary, explicit `db`, debug input, patch
+//! `out`, YARA rules, and FLIRT sigs path must then resolve inside that
+//! root or the call fails typed `invalid`. Unset means today's local-trust
+//! behavior. Confinement is required before any future shared/HTTP mode.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
@@ -217,6 +225,7 @@ fn open_uncached(
     raw_opts: Option<crate::loader::RawOptions>,
     fat_arch: Option<&str>,
     debug: &crate::DebugOptions,
+    import_root: Option<&Path>,
 ) -> Result<Project, ErrorData> {
     let db_path;
     let db_ref = match db {
@@ -226,7 +235,28 @@ fn open_uncached(
         }
         None => None,
     };
-    crate::open_mapped(Path::new(binary), db_ref, raw_opts, fat_arch, debug).map_err(error_data)
+    crate::open_mapped_with_import_root(
+        Path::new(binary),
+        db_ref,
+        raw_opts,
+        fat_arch,
+        debug,
+        import_root,
+    )
+    .map_err(error_data)
+}
+
+/// Confine `candidate` to `import_root` when set; without a root the path
+/// passes through unchanged (today's local-trust behavior).
+fn confine_with_root(
+    import_root: Option<&Path>,
+    candidate: &Path,
+    purpose: &str,
+) -> crate::error::Result<std::path::PathBuf> {
+    match import_root {
+        Some(root) => crate::confine_to_import_root(root, candidate, purpose),
+        None => Ok(candidate.to_path_buf()),
+    }
 }
 
 /// Map optional MCP `pdb`/`debug_file` strings to [`crate::DebugOptions`].
@@ -1270,6 +1300,7 @@ fn run_batch_op(
     proj: &Project,
     tool: &str,
     params: &serde_json::Value,
+    import_root: Option<&Path>,
 ) -> Result<serde_json::Value, String> {
     let obj = params
         .as_object()
@@ -1560,9 +1591,15 @@ fn run_batch_op(
                 .map(|v| parse_addr(&v))
                 .transpose()
                 .map_err(|e| e.to_string())?;
-            let extra = a
+            let sigs_confined = a
                 .sigs
-                .map(|s| crate::flirt::load_signature_file(std::path::Path::new(&s)))
+                .as_deref()
+                .map(|s| confine_with_root(import_root, std::path::Path::new(s), "--sigs"))
+                .transpose()
+                .map_err(invalid_msg)?;
+            let extra = sigs_confined
+                .as_deref()
+                .map(crate::flirt::load_signature_file)
                 .transpose()
                 .map_err(|e| e.to_string())?
                 .unwrap_or_default();
@@ -1636,13 +1673,79 @@ pub struct BinscoutMcp {
     /// release their mutex; any spelling that resolves to one path shares
     /// one mutex through [`resolve_db_str`].
     db_locks: Arc<Mutex<HashMap<String, Weak<Mutex<()>>>>>,
+    /// Canonical import root from server startup (see [`BinscoutMcp::new`]);
+    /// `None` is local trust: every supplied path is accepted as today.
+    import_root: Option<std::path::PathBuf>,
+    /// Startup import-root failure from the environment: when set, every
+    /// open fails typed `invalid` instead of silently serving unconfined.
+    import_root_error: Option<String>,
+}
+
+/// Primary env var naming the MCP import root at startup; the handler
+/// reads it once in [`BinscoutMcp::new`]. The first spelling is the
+/// bead-literal name for this feature; [`IMPORT_ROOT_ENV_ALIAS`] is the
+/// correctly-spelled alias accepted when the primary is unset.
+const IMPORT_ROOT_ENV: &str = "BINSSCOUT_IMPORT_ROOT";
+
+/// Alias for [`IMPORT_ROOT_ENV`] when the primary variable is unset.
+const IMPORT_ROOT_ENV_ALIAS: &str = "BINSCOUT_IMPORT_ROOT";
+
+/// Read the startup import root from the environment, canonicalized.
+/// Unset means local trust; set-but-unusable fails closed.
+fn import_root_from_env() -> Result<Option<std::path::PathBuf>, crate::error::Error> {
+    let Some(raw) =
+        std::env::var_os(IMPORT_ROOT_ENV).or_else(|| std::env::var_os(IMPORT_ROOT_ENV_ALIAS))
+    else {
+        return Ok(None);
+    };
+    if raw.is_empty() {
+        return Err(crate::error::Error::Invalid(format!(
+            "{IMPORT_ROOT_ENV} is set but empty"
+        )));
+    }
+    let root = std::path::PathBuf::from(raw);
+    crate::canonical_import_root(&root).map(Some)
 }
 
 impl BinscoutMcp {
-    /// New handler with a fresh project cache.
+    /// New handler with a fresh project cache and import-root confinement
+    /// from the environment (`BINSSCOUT_IMPORT_ROOT`, alias
+    /// `BINSCOUT_IMPORT_ROOT`), read and canonicalized once here. An
+    /// unusable root is remembered and fails every open typed `invalid`
+    /// rather than serving unconfined. [`Default`] instead constructs
+    /// with no confinement and no environment read.
     #[must_use]
     pub fn new() -> Self {
-        Self::default()
+        let mut handler = Self::default();
+        match import_root_from_env() {
+            Ok(root) => handler.import_root = root,
+            Err(e) => handler.import_root_error = Some(e.to_string()),
+        }
+        handler
+    }
+
+    /// New handler with an explicit import root (`None` = local trust),
+    /// for embedders that set confinement programmatically instead of via
+    /// the startup environment.
+    ///
+    /// # Errors
+    /// [`crate::error::Error::Invalid`] when the root cannot be
+    /// canonicalized or is not a directory.
+    pub fn new_with_import_root(import_root: Option<&Path>) -> Result<Self, crate::error::Error> {
+        Ok(Self {
+            import_root: import_root.map(crate::canonical_import_root).transpose()?,
+            ..Self::default()
+        })
+    }
+
+    /// Confine one tool-supplied path to the startup import root. A
+    /// remembered startup root failure fails closed here so no tool can
+    /// reach its path unchecked; without a root the path passes through.
+    fn confine(&self, candidate: &Path, purpose: &str) -> Result<std::path::PathBuf, ErrorData> {
+        if let Some(msg) = &self.import_root_error {
+            return Err(error_data(crate::error::Error::Invalid(msg.clone())));
+        }
+        confine_with_root(self.import_root.as_deref(), candidate, purpose).map_err(error_data)
     }
 
     /// Mutex serializing sidecar-handle windows for one resolved `db` path
@@ -1742,11 +1845,29 @@ impl BinscoutMcp {
         fat_arch: Option<&str>,
         debug: &crate::DebugOptions,
     ) -> Result<Arc<ProjectEntry>, ErrorData> {
+        // Import-root confinement gates the cache itself: an out-of-root
+        // request must fail here, never be served a cached entry. The
+        // uncached open below re-confines at the lib choke point.
+        self.confine(Path::new(binary), "binary")?;
+        if let Some(d) = db {
+            self.confine(Path::new(d), "--db")?;
+        }
+        if let Some(p) = debug.pdb.as_deref() {
+            self.confine(p, "--pdb")?;
+        }
+        if let Some(p) = debug.debug_file.as_deref() {
+            self.confine(p, "--debug-file")?;
+        }
         let raw_opts = raw_options(raw)?;
         let keyed = Self::cache_key(binary, db, raw_opts, fat_arch, debug)?;
         let Some((key, len, mtime)) = keyed else {
             return Ok(Arc::new(ProjectEntry::ephemeral(open_uncached(
-                binary, db, raw_opts, fat_arch, debug,
+                binary,
+                db,
+                raw_opts,
+                fat_arch,
+                debug,
+                self.import_root.as_deref(),
             )?)));
         };
         if let Some(hit) = self.cache.lookup(&key, len, mtime) {
@@ -1757,7 +1878,14 @@ impl BinscoutMcp {
         // misses on other files proceed.
         let db_mutex = self.db_lock(&key.db);
         let _db_guard = db_mutex.lock().unwrap_or_else(|e| e.into_inner());
-        let project = open_uncached(binary, db, raw_opts, fat_arch, debug)?;
+        let project = open_uncached(
+            binary,
+            db,
+            raw_opts,
+            fat_arch,
+            debug,
+            self.import_root.as_deref(),
+        )?;
         // Re-stat so the stored facts describe the opened bytes; when the
         // file changed mid-open (or vanished) the entry stays ephemeral and
         // the next call revalidates from scratch.
@@ -2775,6 +2903,7 @@ impl BinscoutMcp {
             p.offset,
             p.limit,
         );
+        let rules_confined = self.confine(Path::new(&rules), "rules")?;
         let entry = self
             .open_owned(
                 p.binary,
@@ -2787,7 +2916,7 @@ impl BinscoutMcp {
         let proj = entry.lock_project();
         proj.query()
             .scan_yara(
-                std::path::Path::new(&rules),
+                &rules_confined,
                 rule.as_deref(),
                 section.as_deref(),
                 offset.unwrap_or(0),
@@ -2877,11 +3006,15 @@ impl BinscoutMcp {
             .await?;
         let proj = entry.lock_project();
         let addr = opt_addr(addr_s)?;
-        let extra = sigs_s
-            .map(|s| {
-                crate::flirt::load_signature_file(std::path::Path::new(&s)).map_err(error_data)
-            })
-            .transpose()?
+        let sigs_confined = sigs_s
+            .as_deref()
+            .map(|s| self.confine(Path::new(s), "--sigs"))
+            .transpose()?;
+        let extra = sigs_confined
+            .as_deref()
+            .map(crate::flirt::load_signature_file)
+            .transpose()
+            .map_err(error_data)?
             .unwrap_or_default();
         proj.query()
             .flirt_hints_with(addr, offset.unwrap_or(0), limit.unwrap_or(50), &extra)
@@ -3055,6 +3188,10 @@ impl BinscoutMcp {
         if format.is_some() && out.is_none() {
             return Err(invalid_params("patch format needs out"));
         }
+        let out_confined = match &out {
+            Some(o) => Some(self.confine(Path::new(o), "patch --out")?),
+            None => None,
+        };
         let entry = self
             .open_owned(
                 p.binary,
@@ -3081,14 +3218,14 @@ impl BinscoutMcp {
             .patch_preview(addr, &input)
             .map_err(error_data)?;
         let mut value = serde_json::to_value(&preview).expect("patch preview serializes");
-        if let Some(out) = out {
+        if let Some(out) = &out_confined {
             let fmt = match format {
                 Some(name) => crate::patch::parse_patch_format(&name).map_err(error_data)?,
                 None => crate::patch::PatchFileFormat::Json,
             };
             let summary = proj
                 .query()
-                .write_patch_file(&preview, Path::new(&out), fmt)
+                .write_patch_file(&preview, out, fmt)
                 .map_err(error_data)?;
             for (key, val) in summary.as_object().expect("summary is an object") {
                 value[key] = val.clone();
@@ -3130,10 +3267,11 @@ impl BinscoutMcp {
                 results.push(serde_json::json!({"error": "skipped: batch output cap exceeded"}));
                 continue;
             }
-            let element = match run_batch_op(&proj, &op.tool, &op.params) {
-                Ok(v) => serde_json::json!({"ok": v}),
-                Err(msg) => serde_json::json!({"error": msg}),
-            };
+            let element =
+                match run_batch_op(&proj, &op.tool, &op.params, self.import_root.as_deref()) {
+                    Ok(v) => serde_json::json!({"ok": v}),
+                    Err(msg) => serde_json::json!({"error": msg}),
+                };
             let size = serde_json::to_string(&element).map_or(0, |s| s.len());
             if bytes + size > MAX_BATCH_BYTES {
                 capped = true;
@@ -3341,7 +3479,9 @@ mod tests {
             )
             .expect("open");
         let proj = entry.lock_project();
-        let run = |tool: &str, params: serde_json::Value| run_batch_op(&proj, tool, &params);
+        let run = |tool: &str, params: serde_json::Value| {
+            run_batch_op(&proj, tool, &params, mcp.import_root.as_deref())
+        };
 
         let v = run("func", serde_json::json!({"addr": "0x0"})).expect("func op");
         assert_eq!(v["entry"], 0);

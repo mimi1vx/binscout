@@ -8,11 +8,22 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
-use common::{binscout_bin, cleanup, mcp_bin, temp_db, tmpdir, write_bin, write_fixture};
+use common::{
+    binscout_bin, cleanup, mcp_bin, minimal_elf, temp_db, tmpdir, write_bin, write_fixture,
+};
 
 /// One request line plus notification; returns response lines in order.
 fn session(lines: &[String]) -> Vec<Value> {
-    let mut child = Command::new(mcp_bin())
+    session_with_root(lines, None)
+}
+
+/// [`session`] with `BINSSCOUT_IMPORT_ROOT` set for the server process.
+fn session_with_root(lines: &[String], root: Option<&std::path::Path>) -> Vec<Value> {
+    let mut command = Command::new(mcp_bin());
+    if let Some(root) = root {
+        command.env("BINSSCOUT_IMPORT_ROOT", root);
+    }
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -80,6 +91,41 @@ fn tool_once(tool_id: u64, tool: &str, args: Value) -> Value {
         .collect();
     let text = tool_text(by_id[&tool_id]).to_owned();
     serde_json::from_str(&text).expect("tool json")
+}
+
+/// One rooted tool call in a fresh server process, returning the full
+/// JSON-RPC response for `tool_id` (success payload or error object).
+fn tool_resp_rooted(root: &std::path::Path, tool_id: u64, tool: &str, args: Value) -> Value {
+    let lines = vec![
+        req(
+            1,
+            "initialize",
+            json!({"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}),
+        ),
+        serde_json::to_string(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+            .expect("n"),
+        call(tool_id, tool, args),
+    ];
+    let resps = session_with_root(&lines, Some(root));
+    resps
+        .iter()
+        .find(|r| r["id"].as_u64() == Some(tool_id))
+        .unwrap_or_else(|| panic!("no response for {tool_id}: {resps:?}"))
+        .clone()
+}
+
+/// One successful rooted tool call: the parsed JSON text payload.
+fn tool_once_rooted(root: &std::path::Path, tool_id: u64, tool: &str, args: Value) -> Value {
+    let resp = tool_resp_rooted(root, tool_id, tool, args);
+    let text = tool_text(&resp).to_owned();
+    serde_json::from_str(&text).expect("tool json")
+}
+
+/// One failing rooted tool call: the JSON-RPC error object.
+fn tool_err_rooted(root: &std::path::Path, tool_id: u64, tool: &str, args: Value) -> Value {
+    let resp = tool_resp_rooted(root, tool_id, tool, args);
+    assert!(resp.get("result").is_none(), "must error: {resp}");
+    resp["error"].clone()
 }
 
 #[test]
@@ -2156,4 +2202,159 @@ fn range_names_carry_semantics() {
         "no deprecation warnings: {err:?}"
     );
     cleanup(&dir);
+}
+
+#[test]
+fn import_root_env_confines_mcp_binary_and_db() {
+    let base = tmpdir("mcp-import-root");
+    let root = base.join("root");
+    let outside_dir = base.join("outside");
+    std::fs::create_dir_all(&root).expect("root dir");
+    std::fs::create_dir_all(&outside_dir).expect("outside dir");
+    let in_bin = write_bin(&root, "a.bin", &minimal_elf());
+    let out_bin = write_bin(&outside_dir, "a.bin", &minimal_elf());
+    let db_in = temp_db(&root, "t").display().to_string();
+    let in_s = in_bin.display().to_string();
+    let out_s = out_bin.display().to_string();
+    let traversal = root.join("../outside/a.bin").display().to_string();
+
+    // In-root binary + db opens under the env root.
+    let v = tool_once_rooted(
+        &root,
+        10,
+        "project_info",
+        json!({"binary": in_s, "db": db_in}),
+    );
+    assert_eq!(v["arch"], "x86_64", "{v}");
+
+    // `..` traversal and absolute-outside binaries fail typed-invalid.
+    for (id, bin) in [(11, traversal), (12, out_s.clone())] {
+        let err = tool_err_rooted(
+            &root,
+            id,
+            "project_info",
+            json!({"binary": bin, "db": temp_db(&root, "t")}),
+        );
+        assert_eq!(err["data"]["kind"], "invalid", "{err}");
+        assert_eq!(err["code"], -32602, "{err}");
+        assert!(
+            err["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("import root")),
+            "{err}"
+        );
+    }
+
+    // Explicit db outside the root is rejected.
+    let err = tool_err_rooted(
+        &root,
+        13,
+        "project_info",
+        json!({"binary": in_s, "db": temp_db(&outside_dir, "t")}),
+    );
+    assert_eq!(err["data"]["kind"], "invalid", "{err}");
+    assert!(
+        err["message"].as_str().is_some_and(|m| m.contains("--db")),
+        "{err}"
+    );
+
+    // An unusable env root fails closed (typed-invalid), never unconfined.
+    let err = tool_err_rooted(
+        &base.join("missing-root"),
+        14,
+        "project_info",
+        json!({"binary": out_s.clone(), "db": temp_db(&root, "t")}),
+    );
+    assert_eq!(err["data"]["kind"], "invalid", "{err}");
+    assert!(
+        err["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("import root")),
+        "{err}"
+    );
+
+    // No env root: the same outside binary still opens (default unchanged).
+    let v = tool_once(
+        15,
+        "project_info",
+        json!({"binary": out_s, "db": temp_db(&outside_dir, "t")}),
+    );
+    assert_eq!(v["arch"], "x86_64", "{v}");
+    cleanup(&base);
+}
+
+#[cfg(unix)]
+#[test]
+fn import_root_env_rejects_symlink_escape() {
+    let base = tmpdir("mcp-import-root-links");
+    let root = base.join("root");
+    let outside_dir = base.join("outside");
+    std::fs::create_dir_all(&root).expect("root dir");
+    std::fs::create_dir_all(&outside_dir).expect("outside dir");
+    let out_bin = write_bin(&outside_dir, "a.bin", &minimal_elf());
+    std::os::unix::fs::symlink(&out_bin, root.join("link.bin")).expect("link file");
+    std::os::unix::fs::symlink(&outside_dir, root.join("linkdir")).expect("link dir");
+
+    for (id, bin) in [
+        (20, root.join("link.bin").display().to_string()),
+        (21, root.join("linkdir/a.bin").display().to_string()),
+    ] {
+        let err = tool_err_rooted(
+            &root,
+            id,
+            "project_info",
+            json!({"binary": bin, "db": temp_db(&root, "t")}),
+        );
+        assert_eq!(err["data"]["kind"], "invalid", "{err}");
+    }
+    cleanup(&base);
+}
+
+#[test]
+fn import_root_env_confines_patch_out() {
+    let base = tmpdir("mcp-import-root-patch");
+    let root = base.join("root");
+    let outside_dir = base.join("outside");
+    std::fs::create_dir_all(&root).expect("root dir");
+    std::fs::create_dir_all(&outside_dir).expect("outside dir");
+    let bin = write_bin(&root, "a.bin", &[0x74, 0x02, 0x90, 0x90]);
+    let bin_s = bin.display().to_string();
+    let db_s = temp_db(&root, "t").display().to_string();
+    let raw = json!({"arch": "x86_64", "base": "0x400000"});
+
+    let escape_out = outside_dir.join("fix.json");
+    let err = tool_err_rooted(
+        &root,
+        30,
+        "patch",
+        json!({
+            "binary": bin_s, "db": db_s, "raw": raw.clone(), "addr": "0x400000", "bytes": "cc 90",
+            "out": escape_out,
+        }),
+    );
+    assert_eq!(err["data"]["kind"], "invalid", "{err}");
+    assert!(
+        err["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("patch --out")),
+        "{err}"
+    );
+    assert!(
+        !escape_out.exists(),
+        "escaping patch file must not be written"
+    );
+
+    let ok_out = root.join("fix.json");
+    let v = tool_once_rooted(
+        &root,
+        31,
+        "patch",
+        json!({
+            "binary": bin_s, "db": db_s, "raw": raw, "addr": "0x400000", "bytes": "cc 90",
+            "out": ok_out,
+        }),
+    );
+    assert_eq!(v["format"], "json", "{v}");
+    assert!(ok_out.exists(), "in-root patch file written");
+    cleanup(&base);
 }
