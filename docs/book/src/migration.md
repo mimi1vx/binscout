@@ -229,15 +229,15 @@ same queries:
 $ binscout functions fw.exe --limit 1
 [{"blocks":1,"calls":[],"entry":4198400,"entry_hex":"0x401000","id":"func@0x401000","insns":5,"name":"basic_entry","noreturn":false}]
 $ binscout functions fw.exe --limit 1
-{"items":[{"blocks":1,"calls_count":0,"entry":4198400,"entry_hex":"0x401000","id":"func@0x401000","insns":5,"name":"basic_entry","noreturn":false}],"limit":1,"next_offset":null,"offset":0,"protocol":1,"total":1}
+{"items":[{"blocks":1,"calls_count":0,"entry":4198400,"entry_hex":"0x401000","id":"func@0x401000","insns":5,"name":"basic_entry","noreturn":false}],"limit":1,"next_offset":null,"offset":0,"page_token":"v1:55ce74416b68b9fd:f88bb313247a362a:0","protocol":1,"total":1}
 $ binscout strings fw.exe --limit 1
 [{"encoding":"Ascii","executable":false,"offset":52,"section":".rdata","vaddr":4202548,"vaddr_hex":"0x402034","value":"basic.dll"}]
 $ binscout strings fw.exe --limit 1
-{"items":[{"encoding":"Ascii","executable":false,"offset":52,"section":".rdata","vaddr":4202548,"vaddr_hex":"0x402034","value":"basic.dll"}],"limit":1,"next_offset":1,"offset":0,"protocol":1,"total":4}
+{"items":[{"encoding":"Ascii","executable":false,"offset":52,"section":".rdata","vaddr":4202548,"vaddr_hex":"0x402034","value":"basic.dll"}],"limit":1,"next_offset":1,"offset":0,"page_token":"v1:55ce74416b68b9fd:f88bb313247a362a:1","protocol":1,"total":4}
 $ binscout xrefs fw.exe --to 0x402100 --limit 1
 {"total":4,"xrefs":[{"from":4198403,"from_func":4198400,"from_func_hex":"0x401000","from_func_name":"basic_entry","from_hex":"0x401003","kind":"Data","to":4202752,"to_hex":"0x402100","to_name":null,"to_string":null}]}
 $ binscout xrefs fw.exe --to 0x402100 --limit 1
-{"items":[{"from":4198403,"from_func":4198400,"from_func_hex":"0x401000","from_func_name":"basic_entry","from_hex":"0x401003","kind":"Data","to":4202752,"to_hex":"0x402100","to_name":null,"to_string":null}],"limit":1,"next_offset":1,"offset":0,"protocol":1,"total":4}
+{"items":[{"from":4198403,"from_func":4198400,"from_func_hex":"0x401000","from_func_name":"basic_entry","from_hex":"0x401003","kind":"Data","to":4202752,"to_hex":"0x402100","to_name":null,"to_string":null}],"limit":1,"next_offset":1,"offset":0,"page_token":"v1:55ce74416b68b9fd:f88bb313247a362a:1","protocol":1,"total":4}
 ```
 
 What moved:

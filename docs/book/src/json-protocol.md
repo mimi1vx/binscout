@@ -100,6 +100,7 @@ New and revised paged queries share one envelope:
 | `offset` | integer | Requested offset, echoed back. |
 | `limit` | integer | **Effective** limit: the requested limit clipped to the 1024-row cap. |
 | `next_offset` | integer or null | Offset for the next page, or null when there is none. |
+| `page_token` | string (pinned surfaces only) | Token continuing this page sequence on the same snapshot; absent on every other paged surface. See below. |
 | `items` | array | This page's rows, in deterministic address order. |
 
 Rules:
@@ -120,6 +121,17 @@ Rules:
   `next_offset: null`. Pattern/filter validation still applies, so a
   zero-limit request with an invalid filter errors rather than
   returning an empty page.
+- The pinned surfaces (`functions`, `strings`, `xrefs`) additionally
+  carry `page_token` on every page:
+  `v1:<content_hash_hex>:<analysis_revision_hex>:<offset>`, where the
+  offset is the next page's offset (the current offset on an
+  exhausted final page). Pass it back as `--page-token` (CLI) or
+  `page_token` (MCP tool or `batch` op) to continue the sequence on
+  the same snapshot identity — a token minted by another binary or
+  revision, or a malformed token, is an `Invalid` error. `offset`
+  (or `start`/`--offset` on `strings`), if given alongside a token,
+  must repeat the token's offset. Plain offset paging keeps working
+  without a token; the field is absent on every other paged surface.
 
 Empty page — a query with no matches (`diagnostics` on a clean
 analysis):
@@ -210,7 +222,8 @@ wrappers around them propagate to a bounded fixpoint.
 Explicitly unchanged in this contract (no style churn): the
 `functions` list pages under the envelope with `--offset`/`--limit`
 (`--envelope`/`envelope` are accepted but ignored, compact
-`calls_count` rows, see [migration](migration.md)); `xrefs` pages
+`calls_count` rows, and a pinned `page_token`, see
+[Page envelope](#page-envelope) and [migration](migration.md)); `xrefs` pages
 under the envelope with `items` (rows gain the additive `from_func`/
 `from_func_hex`/`from_func_name`/`to_name`/`to_string` context fields,
 no existing field changes); the `strings` list pages under the
@@ -506,18 +519,23 @@ plus binary searches, so per-page work scales with the page.
 
 ```sh
 $ binscout xrefs tests/fixtures/pe32-basic.exe --to 0x402100 --kind string --limit 2 --db /tmp/p.redb
-{"items":[{"from":4198403,"from_func":4198400,"from_func_hex":"0x401000","from_func_name":"basic_entry","from_hex":"0x401003","kind":"String","to":4202752,"to_hex":"0x402100","to_name":null,"to_string":"SAVE%d.GAM is invalid"},{"from":4198408,"from_func":4198400,"from_func_hex":"0x401000","from_func_name":"basic_entry","from_hex":"0x401008","kind":"String","to":4202752,"to_hex":"0x402100","to_name":null,"to_string":"SAVE%d.GAM is invalid"}],"limit":2,"next_offset":null,"offset":0,"protocol":1,"total":2}
+{"items":[{"from":4198403,"from_func":4198400,"from_func_hex":"0x401000","from_func_name":"basic_entry","from_hex":"0x401003","kind":"String","to":4202752,"to_hex":"0x402100","to_name":null,"to_string":"SAVE%d.GAM is invalid"},{"from":4198408,"from_func":4198400,"from_func_hex":"0x401000","from_func_name":"basic_entry","from_hex":"0x401008","kind":"String","to":4202752,"to_hex":"0x402100","to_name":null,"to_string":"SAVE%d.GAM is invalid"}],"limit":2,"next_offset":null,"offset":0,"page_token":"v1:55ce74416b68b9fd:f88bb313247a362a:0","protocol":1,"total":2}
 ```
 
 ### `strings`
 
 ```sh
-binscout strings B [--pattern P] [--min-len N] [--section S] [--include-code] [--with-xrefs] [--decode SPEC] [--start N] [--limit N]
+binscout strings B [--pattern P] [--min-len N] [--section S] [--include-code] [--with-xrefs] [--decode SPEC] [--start N] [--offset N] [--limit N] [--page-token TOKEN]
 ```
 
 MCP tool `strings` (`binary`, `db`?, `raw`?, `pattern`?, `min_len`?,
 `section`?, `include_code`?, `decode`?, `with_xrefs`?, `start`?,
-`limit`?). Rows page under the envelope with an exact `total`.
+`offset`?, `limit`?, `page_token`?). Rows page under the envelope
+with an exact `total`.
+`--offset` is a deprecated alias of `--start` (warns on stderr).
+Pages carry `page_token` (see [Page envelope](#page-envelope));
+pass `--page-token`/`page_token` to continue on the same snapshot,
+with `--start`/`--offset`, if given, repeating the token's offset.
 Without `--with-xrefs` rows are the string hits
 (`offset`, `vaddr`/`vaddr_hex`, `encoding`, `value`, `section`,
 `executable`); with it, every row additionally carries `xrefs`: the
