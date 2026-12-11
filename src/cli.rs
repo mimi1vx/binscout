@@ -1225,10 +1225,7 @@ fn functions_filter(
             .transpose()?,
         range: range
             .map(|pair| match &pair[..] {
-                [lo, hi] => Ok((
-                    binscout::protocol::parse_addr(lo)?,
-                    binscout::protocol::parse_addr(hi)?,
-                )),
+                [lo, hi] => binscout::protocol::parse_range_pair(lo, hi),
                 _ => Err(binscout::error::Error::Invalid(
                     "--range takes LO HI".to_string(),
                 )),
@@ -1903,10 +1900,7 @@ fn search_bytes(
     let opened = open_loader(binary, db, raw, fat_arch, debug, import_root)?;
     let range = range
         .map(|pair| match &pair[..] {
-            [lo, hi] => Ok((
-                binscout::protocol::parse_addr(lo)?,
-                binscout::protocol::parse_addr(hi)?,
-            )),
+            [lo, hi] => binscout::protocol::parse_range_pair(lo, hi),
             _ => Err(binscout::error::Error::Invalid(
                 "--range takes LO HI".to_string(),
             )),

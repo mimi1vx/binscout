@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use crate::project::query::FunctionFilter;
-use crate::protocol::parse_addr;
+use crate::protocol::{parse_addr, parse_range_pair};
 use crate::{Project, parse_xref_kind};
 
 use super::{confine_with_root, warn};
@@ -179,14 +179,14 @@ pub(super) fn range_arg(
         return Err("range_start and range_end must be given together".to_string());
     }
     match (lo, hi, start, end) {
-        (Some(lo), Some(hi), None, None) => Ok(Some(RangeArg::Inclusive(
-            parse_addr(&lo).map_err(|e| e.to_string())?,
-            parse_addr(&hi).map_err(|e| e.to_string())?,
-        ))),
-        (None, None, Some(start), Some(end)) => Ok(Some(RangeArg::HalfOpen(
-            parse_addr(&start).map_err(|e| e.to_string())?,
-            parse_addr(&end).map_err(|e| e.to_string())?,
-        ))),
+        (Some(lo), Some(hi), None, None) => {
+            let (lo, hi) = parse_range_pair(&lo, &hi).map_err(|e| e.to_string())?;
+            Ok(Some(RangeArg::Inclusive(lo, hi)))
+        }
+        (None, None, Some(start), Some(end)) => {
+            let (start, end) = parse_range_pair(&start, &end).map_err(|e| e.to_string())?;
+            Ok(Some(RangeArg::HalfOpen(start, end)))
+        }
         (None, None, None, None) => Ok(None),
         _ => unreachable!("pair presence checked above"),
     }

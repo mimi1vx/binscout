@@ -37,8 +37,8 @@ pub const SCHEMA_VERSION: u32 = 9;
 /// Re-exported from [`crate::engine::analysis`] so cache identity has one source:
 /// a stored revision mismatch re-analyzes instead of replaying layouts.
 pub use crate::engine::analysis::ANALYSIS_REVISION;
-/// Cap on cached function rows (mirrors analysis [`MAX_FUNCTIONS`](crate::engine::analysis::MAX_FUNCTIONS)).
-pub const MAX_SNAPSHOT_FUNCTIONS: usize = 100_000;
+/// Cap on cached function rows (re-exported from analysis [`MAX_FUNCTIONS`](crate::engine::analysis::MAX_FUNCTIONS)).
+pub use crate::engine::analysis::MAX_FUNCTIONS as MAX_SNAPSHOT_FUNCTIONS;
 /// Cap on cached block rows (blocks never exceed decoded instructions).
 pub const MAX_SNAPSHOT_BLOCKS: usize = 1_000_000;
 /// Max xrefs per `xrefs` blob row (fixed 17-byte entries): small enough
@@ -55,10 +55,10 @@ pub const MAX_SNAPSHOT_STRINGS: usize = 3_000_000;
 pub const MAX_SNAPSHOT_ANNOTATIONS: usize = 10_000;
 /// Cap on stored user-seed rows (user-created; mirrors annotations).
 pub const MAX_SNAPSHOT_SEEDS: usize = 10_000;
-/// Cap on cached diagnostic rows (mirrors analysis [`MAX_DIAGNOSTICS`](crate::engine::analysis::MAX_DIAGNOSTICS)).
-pub const MAX_SNAPSHOT_DIAGNOSTICS: usize = 100_000;
-/// Cap on cached inferred-edge rows (mirrors analysis [`MAX_INFERRED_EDGES`](crate::engine::analysis::MAX_INFERRED_EDGES)).
-pub const MAX_SNAPSHOT_INFERRED_EDGES: usize = 100_000;
+/// Cap on cached diagnostic rows (re-exported from analysis [`MAX_DIAGNOSTICS`](crate::engine::analysis::MAX_DIAGNOSTICS)).
+pub use crate::engine::analysis::MAX_DIAGNOSTICS as MAX_SNAPSHOT_DIAGNOSTICS;
+/// Cap on cached inferred-edge rows (re-exported from analysis [`MAX_INFERRED_EDGES`](crate::engine::analysis::MAX_INFERRED_EDGES)).
+pub use crate::engine::analysis::MAX_INFERRED_EDGES as MAX_SNAPSHOT_INFERRED_EDGES;
 /// Cap on one annotation name/comment in bytes.
 ///
 /// 8 KiB holds pasted stack traces while keeping a single row trivial.

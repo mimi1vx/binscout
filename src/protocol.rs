@@ -131,6 +131,18 @@ pub fn parse_addr(s: &str) -> Result<u64> {
     v.map_err(|_| Error::Invalid(format!("bad address: {s:?}")))
 }
 
+/// Parse a `LO HI` address pair through [`parse_addr`], lower bound first.
+///
+/// The bounds come back verbatim, in the given order: inclusive vs
+/// half-open interpretation and any normalization of reversed bounds stay
+/// with the caller, so each transport keeps its own range semantics.
+///
+/// # Errors
+/// [`Error::Invalid`] when either address is malformed (see [`parse_addr`]).
+pub fn parse_range_pair(lo: &str, hi: &str) -> Result<(u64, u64)> {
+    Ok((parse_addr(lo)?, parse_addr(hi)?))
+}
+
 /// Wrap `items` in the protocol-1 [`Page`] envelope.
 ///
 /// `limit` is clipped to [`MAX_ROWS`] via [`clip_limit`]; `next_offset`
@@ -456,7 +468,7 @@ fn default_supported() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_ROWS, clip_limit, hex_of, parse_addr, sha256_hex};
+    use super::{MAX_ROWS, clip_limit, hex_of, parse_addr, parse_range_pair, sha256_hex};
 
     #[test]
     fn clip_limit_caps_at_max_rows() {
@@ -476,6 +488,14 @@ mod tests {
             parse_addr("0x402100").expect("hex")
         );
         assert!(parse_addr("zz").is_err());
+    }
+    #[test]
+    fn parse_range_pair_parses_both_bounds_verbatim() {
+        assert_eq!(parse_range_pair("0x10", "16").expect("pair"), (16, 16));
+        // Reversed bounds are returned as given; interpretation is the caller's.
+        assert_eq!(parse_range_pair("0x10", "0x0").expect("pair"), (16, 0));
+        assert!(parse_range_pair("zz", "0x10").is_err());
+        assert!(parse_range_pair("0x10", "zz").is_err());
     }
     #[test]
     fn hex_of_is_continuous_lowercase() {
