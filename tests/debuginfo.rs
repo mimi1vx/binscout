@@ -301,6 +301,145 @@ struct ShSpec {
     size: usize,
 }
 
+/// Minimal DWARF4 `.debug_line`: a header with one directory/file and an
+/// end-sequence row. gimli parses this eagerly when a CU carries
+/// `DW_AT_stmt_list`, so a CU whose line program cannot be parsed loses
+/// the whole unit.
+fn debug_line() -> Vec<u8> {
+    // min_inst_len, max_ops_per_inst (v4+), default_is_stmt, line_base=-5,
+    // line_range, opcode_base.
+    let mut header = vec![1, 1, 1, 0xFB, 14, 13];
+    header.extend_from_slice(&[0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1]);
+    uleb(&mut header, 1);
+    header.extend_from_slice(b"/tmp\0");
+    uleb(&mut header, 1);
+    header.extend_from_slice(b"t.c\0");
+    uleb(&mut header, 0);
+    uleb(&mut header, 0);
+    uleb(&mut header, 0);
+    let mut body = Vec::new();
+    body.extend_from_slice(&4u16.to_le_bytes());
+    body.extend_from_slice(&(header.len() as u32).to_le_bytes());
+    body.extend_from_slice(&header);
+    // DW_LNS_extended_op, length 1, DW_LNE_end_sequence, pad.
+    body.extend_from_slice(&[0, 1, 1, 0]);
+    let mut out = Vec::new();
+    out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    out.extend_from_slice(&body);
+    out
+}
+
+/// Mach-O `.debug_abbrev` for the dSYM fixture: CU (name, low_pc,
+/// stmt_list) plus one subprogram shape (name, low_pc, high_pc length).
+fn macho_debug_abbrev() -> Vec<u8> {
+    let mut b = Vec::new();
+    // CU: DW_AT_name/string, DW_AT_low_pc/addr, DW_AT_stmt_list/sec_offset.
+    b.extend_from_slice(&[1, 0x11, 0, 0x03, 0x08, 0x11, 0x01, 0x10, 0x17, 0, 0]);
+    // Subprogram: DW_AT_name/string, DW_AT_low_pc/addr, DW_AT_high_pc/udata.
+    b.extend_from_slice(&[2, 0x2e, 0, 0x03, 0x08, 0x11, 0x01, 0x12, 0x0f, 0, 0]);
+    b.push(0);
+    b
+}
+
+/// Mach-O `.debug_info` for the dSYM fixture: DWARF4 CU with `stmt_list`,
+/// plus `helper`/`main` subprograms at the Mach-O text base.
+fn macho_debug_info() -> Vec<u8> {
+    let mut body = Vec::new();
+    body.extend_from_slice(&4u16.to_le_bytes());
+    body.extend_from_slice(&0u32.to_le_bytes());
+    body.push(8);
+    uleb(&mut body, 1);
+    body.extend_from_slice(b"t.c\0");
+    body.extend_from_slice(&0x1_0000_0000u64.to_le_bytes());
+    body.extend_from_slice(&0u32.to_le_bytes()); // stmt_list offset
+    uleb(&mut body, 2);
+    body.extend_from_slice(b"helper\0");
+    body.extend_from_slice(&0x1_0000_0000u64.to_le_bytes());
+    uleb(&mut body, 0x10);
+    uleb(&mut body, 2);
+    body.extend_from_slice(b"main\0");
+    body.extend_from_slice(&0x1_0000_0010u64.to_le_bytes());
+    uleb(&mut body, 0x10);
+    body.push(0);
+    let mut out = Vec::new();
+    out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    out.extend_from_slice(&body);
+    out
+}
+
+/// One `LC_SEGMENT_64` with `sections` (`__debug_*` payloads) in a thin
+/// 64-bit Mach-O header (`MH_DSYM` when `dsym`, else `MH_EXECUTE`).
+fn macho_with_dwarf_segment(
+    filetype: u32,
+    segname: &[u8],
+    vmaddr: u64,
+    sections: &[(&[u8], Vec<u8>)],
+) -> Vec<u8> {
+    let cmdsize = 72 + 80 * sections.len();
+    let header_len = 32 + cmdsize;
+    let total: usize = sections.iter().map(|(_, data)| data.len()).sum();
+    let mut f = vec![0u8; header_len + total];
+    put32(&mut f, 0, 0xFEED_FACF);
+    put32(&mut f, 4, 0x0100_0007); // x86_64
+    put32(&mut f, 8, 3);
+    put32(&mut f, 12, filetype);
+    put32(&mut f, 16, 1); // ncmds
+    put32(&mut f, 20, cmdsize as u32);
+    let c = 32;
+    put32(&mut f, c, 0x19); // LC_SEGMENT_64
+    put32(&mut f, c + 4, cmdsize as u32);
+    f[c + 8..c + 8 + segname.len()].copy_from_slice(segname);
+    put64(&mut f, c + 24, vmaddr);
+    put64(&mut f, c + 32, total as u64);
+    put64(&mut f, c + 40, header_len as u64);
+    put64(&mut f, c + 48, total as u64);
+    put32(&mut f, c + 56, 7);
+    put32(&mut f, c + 60, 3);
+    put32(&mut f, c + 64, sections.len() as u32);
+    let mut off = header_len;
+    for (i, (name, data)) in sections.iter().enumerate() {
+        let s = c + 72 + 80 * i;
+        f[s..s + name.len()].copy_from_slice(name);
+        f[s + 16..s + 16 + segname.len()].copy_from_slice(segname);
+        put64(&mut f, s + 32, vmaddr + (off - header_len) as u64);
+        put64(&mut f, s + 40, data.len() as u64);
+        put32(&mut f, s + 48, off as u32);
+        f[off..off + data.len()].copy_from_slice(data);
+        off += data.len();
+    }
+    f
+}
+
+/// Stripped x86-64 Mach-O: `__TEXT,__text` at `0x100000000` (0x40 bytes,
+/// `ret` at +0 and nop+`ret` at +0x10), no DWARF.
+fn macho_stripped() -> Vec<u8> {
+    let mut code = vec![0x90u8; 0x40];
+    code[0] = 0xC3;
+    code[0x11] = 0xC3;
+    let mut f = macho_with_dwarf_segment(2, b"__TEXT", 0x1_0000_0000, &[(b"__text", code)]);
+    // Executable `__TEXT`: r-x protections and pure/some-instructions flags
+    // on the section (mirrors the `thin_macho` builder in tests/fat_macho.rs).
+    put32(&mut f, 32 + 56, 5);
+    put32(&mut f, 32 + 60, 5);
+    put32(&mut f, 32 + 72 + 64, 0x8000_0400);
+    f
+}
+
+/// dSYM-shaped Mach-O carrying `__DWARF,__debug_info`/`__debug_abbrev`/
+/// `__debug_line` for the stripped twin above.
+fn macho_dsym() -> Vec<u8> {
+    macho_with_dwarf_segment(
+        0xA, // MH_DSYM
+        b"__DWARF",
+        0x1_0005_0000,
+        &[
+            (b"__debug_info", macho_debug_info()),
+            (b"__debug_abbrev", macho_debug_abbrev()),
+            (b"__debug_line", debug_line()),
+        ],
+    )
+}
+
 fn write_sh(f: &mut [u8], shoff: usize, s: ShSpec) {
     let o = shoff + s.idx * 64;
     put32(f, o, s.name);
@@ -379,6 +518,47 @@ fn debug_file_attaches_names_to_stripped_binary() {
         Some("beta")
     );
     let meta = p.query().func_meta(0x400010).expect("beta must decode");
+    assert!(meta.reasons.contains(&DiscoveryReason::Debug));
+    common::cleanup(&dir);
+}
+
+#[test]
+fn macho_dsym_debug_file_with_stmt_list_attaches_names() {
+    // A dSYM whose CU carries DW_AT_stmt_list: gimli parses the line
+    // program while constructing the unit, so `__debug_line` must be among
+    // the sections loaded for DWARF or the whole CU is dropped silently
+    // (debug_funcs stayed 0 for a real dsymutil dSYM).
+    let dir = common::tmpdir("macho-dsym-debug-file");
+    let stripped = common::write_bin(&dir, "macho-stripped", &macho_stripped());
+    let ext = common::write_bin(&dir, "macho-test.dSYM", &macho_dsym());
+    let db = common::temp_db(&dir, "macho-plain");
+    let plain = binscout::Project::open_with_db(&stripped, &db).expect("stripped must open");
+    assert_eq!(plain.query().project_info().debug_funcs, 0);
+    assert_eq!(plain.snapshot().function_name(0x1_0000_0000), None);
+    let debug = binscout::DebugOptions {
+        pdb: None,
+        debug_file: Some(ext.clone()),
+    };
+    let db2 = common::temp_db(&dir, "macho-debug");
+    let p = binscout::Project::open_with_db_and_debug(&stripped, &db2, &debug)
+        .expect("dSYM DWARF must attach");
+    assert_eq!(
+        p.query().project_info().debug_funcs,
+        2,
+        "dSYM subprograms must survive attachment"
+    );
+    assert_eq!(
+        p.snapshot().function_name(0x1_0000_0000).as_deref(),
+        Some("helper")
+    );
+    assert_eq!(
+        p.snapshot().function_name(0x1_0000_0010).as_deref(),
+        Some("main")
+    );
+    let meta = p
+        .query()
+        .func_meta(0x1_0000_0010)
+        .expect("main must decode");
     assert!(meta.reasons.contains(&DiscoveryReason::Debug));
     common::cleanup(&dir);
 }

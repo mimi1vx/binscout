@@ -239,6 +239,7 @@ fn dwarf_in_object<'a>(
         ".debug_str_offsets",
         ".debug_addr",
         ".debug_line_str",
+        ".debug_line",
     ] {
         if let Some(section) = file.section_by_name(name) {
             sections.insert(name, section_data_capped(&section, label)?);
