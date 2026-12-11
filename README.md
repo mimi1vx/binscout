@@ -151,6 +151,13 @@ required before any future shared/HTTP deployment.
 }
 ```
 
+Or run `binscout-mcp setup [--print] [--force] [--client NAME]` to register
+the absolute path of the current `binscout-mcp` executable with detected
+Claude Code, Claude Desktop, and Cursor configuration under `$HOME` (merge
+preserves other servers/settings; a changed existing file is backed up to
+`<file>.binscout-backup`; a differing existing `binscout` entry needs
+`--force`; `--print` writes nothing).
+
 ## Develop
 
 ```sh
