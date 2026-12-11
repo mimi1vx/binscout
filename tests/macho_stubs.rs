@@ -563,6 +563,80 @@ fn symbols_json_carries_stub_addresses() {
     common::cleanup(&dir);
 }
 
+/// Swift names demangle through the loader's demangle cache when the
+/// C++/MSVC demanglers do not claim them; a garbage Swift-prefixed name
+/// stays raw. Vectors and expected texts are zword's
+/// `tests/swift_demangle.rs` at the pinned port commit (see
+/// `src/demangle_swift.rs`); the C++ row is the loader unit-test vector.
+#[test]
+fn swift_and_cpp_names_demangle_in_imports() {
+    let syms = [
+        "$s4main5helloyyF",
+        "_$s4main3FooCMa",
+        "$s!!!",
+        "_ZN5space3fooEibc",
+    ];
+    let bytes = macho_with_stubs(&syms, 4, 0x8, b"__stubs", 0, &[0, 1, 2, 3]);
+    let bin = load(&bytes).expect("swift/C++ Mach-O must load");
+    let by_name = |name: &str| {
+        bin.imports
+            .iter()
+            .find(|i| i.name == name)
+            .unwrap_or_else(|| panic!("import {name:?} present: {:?}", bin.imports))
+    };
+    assert_eq!(
+        by_name("$s4main5helloyyF").demangled.as_deref(),
+        Some("main.hello() -> ()")
+    );
+    assert_eq!(
+        by_name("_$s4main3FooCMa").demangled.as_deref(),
+        Some("type metadata accessor for main.Foo")
+    );
+    let garbage = by_name("$s!!!");
+    assert_eq!(garbage.name, "$s!!!");
+    assert_eq!(garbage.demangled, None, "garbage Swift name stays raw");
+    assert_eq!(
+        by_name("_ZN5space3fooEibc").demangled.as_deref(),
+        Some("space::foo(int, bool, char)"),
+        "C++ path regression"
+    );
+
+    // Same rows surface in `symbols_json` (the CLI/MCP view).
+    let dir = common::tmpdir("macho-swift-symbols");
+    let bin_path = common::write_bin(&dir, "swift.macho", &bytes);
+    let db_path = common::temp_db(&dir, "swift");
+    let p = binscout::Project::open_with_db(&bin_path, &db_path).expect("fixture must open");
+    let symbols = p.query().symbols_json();
+    let imports = symbols["imports"].as_array().expect("imports array");
+    assert!(
+        imports
+            .iter()
+            .any(|r| r["name"] == "$s4main5helloyyF" && r["demangled"] == "main.hello() -> ()"),
+        "swift row demangled in symbols output: {imports:?}"
+    );
+    let garbage_row = imports
+        .iter()
+        .find(|r| r["name"] == "$s!!!")
+        .expect("garbage row present");
+    assert!(
+        garbage_row.get("demangled").is_none_or(|d| d.is_null()),
+        "garbage row carries no demangled text: {garbage_row:?}"
+    );
+    common::cleanup(&dir);
+
+    // Oversized Swift symbols are refused by the module itself (zword's
+    // `hostile_names_are_bounded` vector), never panicking.
+    let long = format!("$s{}", "A".repeat(10_000));
+    assert!(matches!(
+        binscout::demangle_swift::demangle(&long),
+        binscout::demangle_swift::Demangled::Partial { .. }
+    ));
+    assert!(matches!(
+        binscout::demangle_swift::demangle("$s!!!"),
+        binscout::demangle_swift::Demangled::Partial { .. }
+    ));
+}
+
 /// Chained-fixups Mach-O addresses shared by the builder and the tests.
 const CHAINED_TEXT: u64 = 0x1_0000;
 const CHAINED_STUBS: u64 = 0x1_0008;

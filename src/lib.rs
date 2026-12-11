@@ -6,6 +6,7 @@ pub mod annotate;
 pub mod annotations;
 pub mod crypto;
 pub mod db;
+pub mod demangle_swift;
 pub mod diff;
 pub mod disasm;
 pub mod error;
