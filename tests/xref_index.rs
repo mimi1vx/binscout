@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::time::Instant;
 
 use binscout::analysis::{Analysis, BasicBlock, Diagnostics, Function, Xref, XrefKind};
-use binscout::disasm::{Arch, Insn};
+use binscout::decode::disasm::{Arch, Insn};
 
 const KINDS: [XrefKind; 5] = [
     XrefKind::Code,

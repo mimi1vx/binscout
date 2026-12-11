@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::analysis::Function;
 use crate::arch::Arch;
-use crate::disasm::{Insn, resolve_const_pair};
+use crate::decode::disasm::{Insn, resolve_const_pair};
 use crate::ir::{IrInsn, IrOp};
 
 /// Approximate per-function pseudo-C warning.
@@ -34,7 +34,7 @@ pub const PSEUDO_WARNING: &str = "approximate pseudo-C over thin IR: lossy rende
 /// the resolved import name when the source instruction calls through an
 /// import slot or stub, and is absent otherwise. `target_name`, `comment`,
 /// and `string` are render-time listing annotations (see
-/// [`crate::disasm::Insn`]) filled by [`crate::query::Query::pseudo_of`):
+/// [`crate::decode::disasm::Insn`]) filled by [`crate::query::Query::pseudo_of`):
 /// the direct target's display name, the annotation at `addr`, and the
 /// referenced string preview. Old rows without these keys still
 /// deserialize.
@@ -60,7 +60,7 @@ pub struct PseudoLine {
     pub comment: Option<String>,
     /// Render-time preview of the string referenced by the source
     /// instruction's data target (escaped, clipped to
-    /// [`crate::disasm::STRING_PREVIEW_MAX_CHARS`] characters), if the
+    /// [`crate::decode::disasm::STRING_PREVIEW_MAX_CHARS`] characters), if the
     /// target lands in a recovered string.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub string: Option<String>,

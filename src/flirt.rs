@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::analysis::{Analysis, Function};
 use crate::arch::Arch;
-use crate::disasm::Insn;
+use crate::decode::disasm::Insn;
 use crate::error::{Error, Result};
 
 /// Leading bytes examined per function (decoded instructions at and after
@@ -63,7 +63,7 @@ pub const MIN_GEN_FIXED_BYTES: usize = 2;
 
 /// One corpus entry: an exact leading-byte prefix plus its hint text.
 ///
-/// `arch` scopes the match (`None` matches any x86 mode the [`crate::disasm::Insn`] bytes
+/// `arch` scopes the match (`None` matches any x86 mode the [`crate::decode::disasm::Insn`] bytes
 /// decode under, i.e. [`Arch::is_x86`]); `suggested_name` is a hint only,
 /// never applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

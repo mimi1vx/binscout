@@ -95,7 +95,10 @@ fn nopie_absolute_refs_recover_data_and_string_xrefs() {
     let bin = write_bin(&dir, "nopie-x64.elf", &bytes);
     let db = temp_db(&dir, "nopie");
     let p = binscout::Project::open_with_db(&bin, &db).expect("non-PIE ELF must open");
-    assert_eq!(p.snapshot().binary().arch, binscout::disasm::Arch::X86_64);
+    assert_eq!(
+        p.snapshot().binary().arch,
+        binscout::decode::disasm::Arch::X86_64
+    );
 
     assert!(
         p.snapshot()

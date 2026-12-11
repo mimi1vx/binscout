@@ -9,7 +9,7 @@
 mod common;
 
 use binscout::analysis::{DiagnosticKind, analyze, analyze_raw};
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::format::loader::{BinaryFormat, ImportRef, LoadedBinary, Segment, load};
 use binscout::{FunctionFilter, Project};
 

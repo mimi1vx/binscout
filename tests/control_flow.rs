@@ -1,7 +1,7 @@
-use binscout::disasm::{Arch, ControlFlow, Disassembler, control_flow, disasm_range};
+use binscout::decode::disasm::{Arch, ControlFlow, Disassembler, control_flow, disasm_range};
 
-fn synth(mnem: &str, ops: &[&str]) -> binscout::disasm::Insn {
-    binscout::disasm::Insn {
+fn synth(mnem: &str, ops: &[&str]) -> binscout::decode::disasm::Insn {
+    binscout::decode::disasm::Insn {
         addr: 0x1000,
         size: 1,
         bytes: vec![0x90],
@@ -19,7 +19,7 @@ fn synth(mnem: &str, ops: &[&str]) -> binscout::disasm::Insn {
     }
 }
 
-fn synth_target(mnem: &str, ops: &[&str], target: Option<u64>) -> binscout::disasm::Insn {
+fn synth_target(mnem: &str, ops: &[&str], target: Option<u64>) -> binscout::decode::disasm::Insn {
     let mut insn = synth(mnem, ops);
     insn.branch_target = target;
     insn

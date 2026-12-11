@@ -1,7 +1,7 @@
 mod common;
 
 use binscout::analysis::{DiagnosticKind, XrefKind, analyze_raw, function_owner};
-use binscout::disasm::{Arch, disasm_range};
+use binscout::decode::disasm::{Arch, disasm_range};
 
 use common::builders;
 
@@ -449,7 +449,7 @@ fn backward_jump_below_first_entry_stays_unowned() {
     let db = common::temp_db(&dir, "below");
     let opts = binscout::format::loader::RawOptions {
         base: 0x1000,
-        arch: binscout::disasm::Arch::X86_64,
+        arch: binscout::decode::disasm::Arch::X86_64,
         entry: Some(0x1010),
     };
     let p = binscout::Project::open_raw(&bin, &db, opts).expect("raw open");

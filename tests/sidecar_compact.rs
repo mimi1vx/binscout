@@ -10,7 +10,7 @@
 mod common;
 
 use binscout::Project;
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::format::loader::RawOptions;
 
 const BASE: u64 = 0x1000;

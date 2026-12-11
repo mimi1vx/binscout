@@ -166,7 +166,7 @@ fn every_addr_has_matching_hex() {
     check_value(&p.query().ir_at(entry, 16).expect("ir"), "ir");
     check_value(
         &p.query()
-            .ir_coverage_at(binscout::disasm::Arch::X86_32, entry, 16)
+            .ir_coverage_at(binscout::decode::disasm::Arch::X86_32, entry, 16)
             .expect("ir-coverage"),
         "ir-coverage",
     );
@@ -241,20 +241,23 @@ fn ops_have_no_masm_suffix() {
     // Regression shapes through the public decoder: leading-zero MASM
     // (`0052C2E0h`-style), `0F..h` immediates, branch prefixes, and
     // registers/keywords that must survive untouched.
-    let x32 = binscout::disasm::Arch::X86_32;
+    let x32 = binscout::decode::disasm::Arch::X86_32;
     let one = |bytes: &[u8]| {
-        binscout::disasm::disasm_range(x32, bytes, 0x401000, 8).expect("decodes")[0]
+        binscout::decode::disasm::disasm_range(x32, bytes, 0x401000, 8).expect("decodes")[0]
             .ops
             .clone()
     };
     assert_eq!(one(&[0xA1, 0x00, 0x30, 0x40, 0x00]), ["eax", "[0x403000]"]);
-    let x64 = binscout::disasm::Arch::X86_64;
-    let call = binscout::disasm::disasm_range(x64, &[0xE8, 0, 0, 0, 0], 0x2000, 8).expect("call");
+    let x64 = binscout::decode::disasm::Arch::X86_64;
+    let call =
+        binscout::decode::disasm::disasm_range(x64, &[0xE8, 0, 0, 0, 0], 0x2000, 8).expect("call");
     assert_eq!(call[0].ops, ["0x2005"]);
-    let movff = binscout::disasm::disasm_range(x64, &[0xB8, 0xFF, 0xFF, 0xFF, 0xFF], 0x1000, 8)
-        .expect("mov");
+    let movff =
+        binscout::decode::disasm::disasm_range(x64, &[0xB8, 0xFF, 0xFF, 0xFF, 0xFF], 0x1000, 8)
+            .expect("mov");
     assert_eq!(movff[0].ops, ["eax", "0xffffffff"]);
-    let movah = binscout::disasm::disasm_range(x64, &[0x88, 0xE0], 0x1000, 8).expect("mov ah");
+    let movah =
+        binscout::decode::disasm::disasm_range(x64, &[0x88, 0xE0], 0x1000, 8).expect("mov ah");
     assert_eq!(movah[0].ops, ["al", "ah"]);
     cleanup(&dir);
 }
@@ -303,7 +306,7 @@ fn golden_disasm_prefix() {
 /// recomputed on serialize, never stored.
 #[test]
 fn legacy_rows_without_twins_still_decode() {
-    let insn: binscout::disasm::Insn = serde_json::from_value(json!({
+    let insn: binscout::decode::disasm::Insn = serde_json::from_value(json!({
         "addr": 4096, "size": 1, "bytes": [144], "mnem": "nop", "ops": [],
         "branch_target": null, "mem_target": null,
     }))
@@ -313,7 +316,7 @@ fn legacy_rows_without_twins_still_decode() {
         "0x1000"
     );
 
-    let err: binscout::disasm::PartialDisasm = serde_json::from_value(json!({
+    let err: binscout::decode::disasm::PartialDisasm = serde_json::from_value(json!({
         "insns": [], "error_at": {"addr": 4, "message": "x86 invalid opcode at 0x4 (64-bit)"},
     }))
     .expect("legacy partial");
@@ -408,9 +411,9 @@ fn legacy_rows_without_twins_still_decode() {
 /// every mapped mnemonic lifts clean.
 #[test]
 fn ir_warning_semantics_hold() {
-    let x64 = binscout::disasm::Arch::X86_64;
+    let x64 = binscout::decode::disasm::Arch::X86_64;
     let lift_one = |bytes: &[u8]| {
-        let insns = binscout::disasm::disasm_range(x64, bytes, 0x1000, 8).expect("decodes");
+        let insns = binscout::decode::disasm::disasm_range(x64, bytes, 0x1000, 8).expect("decodes");
         binscout::ir::lift(x64, &insns[0])
     };
     // cpuid decodes but has no mapping: NOP + warning naming the mnemonic.
@@ -436,7 +439,7 @@ fn ir_coverage_range_shape_and_mismatch() {
     let p = open_test_project(&dir, builders::BASIC_NAME);
     let entry = builders::BASIC_ENTRY_VA;
 
-    let arch_only = binscout::ir_coverage(binscout::disasm::Arch::X86_32);
+    let arch_only = binscout::ir_coverage(binscout::decode::disasm::Arch::X86_32);
     assert_eq!(arch_only["arch"], "x86_32");
     assert!(arch_only.get("range").is_none(), "{arch_only}");
     assert_eq!(
@@ -446,7 +449,7 @@ fn ir_coverage_range_shape_and_mismatch() {
 
     let v = serde_json::to_value(
         p.query()
-            .ir_coverage_at(binscout::disasm::Arch::X86_32, entry, 16)
+            .ir_coverage_at(binscout::decode::disasm::Arch::X86_32, entry, 16)
             .expect("range"),
     )
     .expect("json");
@@ -464,7 +467,7 @@ fn ir_coverage_range_shape_and_mismatch() {
 
     let err = p
         .query()
-        .ir_coverage_at(binscout::disasm::Arch::Aarch64, entry, 16)
+        .ir_coverage_at(binscout::decode::disasm::Arch::Aarch64, entry, 16)
         .unwrap_err();
     assert!(
         matches!(err, binscout::error::Error::Invalid(_)),

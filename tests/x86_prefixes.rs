@@ -10,13 +10,13 @@ use std::process::Command;
 
 use binscout::Project;
 use binscout::analysis::{DiagnosticKind, XrefKind, analyze_raw};
-use binscout::disasm::{Arch, disasm_range};
+use binscout::decode::disasm::{Arch, disasm_range};
 use binscout::format::loader::RawOptions;
 use binscout::ir::{IrOp, lift};
 
 use common::{binscout_bin, cleanup, temp_db, tmpdir, write_bin};
 
-fn x86(bytes: &[u8], va: u64) -> Vec<binscout::disasm::Insn> {
+fn x86(bytes: &[u8], va: u64) -> Vec<binscout::decode::disasm::Insn> {
     disasm_range(Arch::X86_64, bytes, va, 100).expect("valid x86_64 must decode")
 }
 

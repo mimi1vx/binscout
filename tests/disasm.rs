@@ -1,23 +1,23 @@
-use binscout::disasm::{Arch, Disassembler, disasm_range, disasm_range_partial};
+use binscout::decode::disasm::{Arch, Disassembler, disasm_range, disasm_range_partial};
 use binscout::error::Error;
 
-fn x86(bytes: &[u8], va: u64) -> Vec<binscout::disasm::Insn> {
+fn x86(bytes: &[u8], va: u64) -> Vec<binscout::decode::disasm::Insn> {
     disasm_range(Arch::X86_64, bytes, va, 100).expect("valid x86_64 must decode")
 }
 
-fn x86_32(bytes: &[u8], va: u64) -> Vec<binscout::disasm::Insn> {
+fn x86_32(bytes: &[u8], va: u64) -> Vec<binscout::decode::disasm::Insn> {
     disasm_range(Arch::X86_32, bytes, va, 100).expect("valid x86_32 must decode")
 }
 
-fn arm(bytes: &[u8], va: u64) -> Vec<binscout::disasm::Insn> {
+fn arm(bytes: &[u8], va: u64) -> Vec<binscout::decode::disasm::Insn> {
     disasm_range(Arch::Aarch64, bytes, va, 100).expect("valid aarch64 must decode")
 }
 
-fn arm32(bytes: &[u8], va: u64) -> Vec<binscout::disasm::Insn> {
+fn arm32(bytes: &[u8], va: u64) -> Vec<binscout::decode::disasm::Insn> {
     disasm_range(Arch::Arm32, bytes, va, 100).expect("valid arm32 must decode")
 }
 
-fn thumb(bytes: &[u8], va: u64) -> Vec<binscout::disasm::Insn> {
+fn thumb(bytes: &[u8], va: u64) -> Vec<binscout::decode::disasm::Insn> {
     disasm_range(Arch::Thumb, bytes, va, 100).expect("valid thumb must decode")
 }
 

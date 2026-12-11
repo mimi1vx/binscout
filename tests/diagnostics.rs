@@ -12,7 +12,7 @@ use binscout::analysis::{
     Analysis, Diagnostic, DiagnosticKind, DiscoveryReason, MAX_DIAGNOSTICS, XrefKind, analyze,
     analyze_raw,
 };
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::error::Error;
 use binscout::format::loader::{BinaryFormat, ExportRef, LoadedBinary, RawOptions, Segment};
 use redb::ReadableTable;

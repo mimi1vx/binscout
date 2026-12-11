@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use binscout::analysis::{Analysis, analyze_raw};
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 
 fn arch_name(arch: Arch) -> &'static str {
     binscout::db::arch_name(arch)
@@ -82,7 +82,7 @@ fn hex_bytes(bytes: &[u8]) -> String {
 /// Canonical newline-delimited encoding of full `analyze` output.
 ///
 /// Covers `arch`, [`Analysis::summary`], per-function entry/name/reasons/
-/// `decode_arch`/`noreturn`, every block start, every [`Insn`](binscout::disasm::Insn)
+/// `decode_arch`/`noreturn`, every block start, every [`Insn`](binscout::decode::disasm::Insn)
 /// field except the three render-only enrichments (`target_name`, `comment`,
 /// `string`), sorted direct and inferred edges, sorted [`Analysis::call_edges`],
 /// xrefs, strings, diagnostics (records plus truncation flags), and

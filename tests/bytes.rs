@@ -152,7 +152,7 @@ fn bytes_view_ptr_width_follows_arch() {
         &db,
         binscout::format::loader::RawOptions {
             base: 0x1000,
-            arch: binscout::disasm::Arch::X86_32,
+            arch: binscout::decode::disasm::Arch::X86_32,
             entry: None,
         },
     )

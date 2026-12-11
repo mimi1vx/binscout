@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use binscout::Project;
 use binscout::annotations::MAX_TRANSFER_BYTES;
 use binscout::db::{self, Annotation};
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::error::Error;
 use binscout::format::loader::RawOptions;
 

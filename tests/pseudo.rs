@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::format::loader::RawOptions;
 use binscout::ir::{IrInsn, IrOp};
 use binscout::pseudo::{PSEUDO_WARNING, render_function, render_one, render_rows};
@@ -109,7 +109,7 @@ fn control_ops_render_targets_and_keep_indirect_operands() {
 fn unmapped_rows_keep_warning_verbatim() {
     let lifted = binscout::ir::lift(
         Arch::X86_64,
-        &binscout::disasm::Insn {
+        &binscout::decode::disasm::Insn {
             addr: 0,
             size: 2,
             bytes: vec![0x0f, 0xa2],
@@ -464,7 +464,7 @@ fn string_preview_reaches_pseudo_text_unmangled() {
 
     let expected = "hi \\\"quoted\\\" back\\\\slash end";
     assert_eq!(
-        binscout::disasm::string_preview("hi \"quoted\" back\\slash end"),
+        binscout::decode::disasm::string_preview("hi \"quoted\" back\\slash end"),
         expected
     );
     let v = p.query().pseudo_of(BASE).expect("pseudo");

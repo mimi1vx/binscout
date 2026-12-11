@@ -7,7 +7,7 @@
 mod common;
 
 use binscout::analysis::{DiagnosticKind, XrefKind, analyze};
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::format::loader::{
     BinaryFormat, ExportRef, ImportRef, LoadedBinary, Segment, SymbolRef, load,
 };
@@ -284,7 +284,7 @@ fn stubs_pair_by_indirect_name_on_32_bit() {
     let bin = load(&macho32_with_stubs(&["_a", "_b"], 2, 0, &[1, 0]))
         .expect("synthetic 32-bit Mach-O must load");
     assert_eq!(bin.format, BinaryFormat::MachO);
-    assert_eq!(bin.arch, binscout::disasm::Arch::X86_32);
+    assert_eq!(bin.arch, binscout::decode::disasm::Arch::X86_32);
     assert_eq!(bin.imports.len(), 2);
     assert_eq!(bin.imports[0].name, "_a");
     assert_eq!(bin.imports[1].name, "_b");

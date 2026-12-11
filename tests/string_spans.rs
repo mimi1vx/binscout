@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::time::Instant;
 
 use binscout::analysis::{StringSpanIndex, XrefKind, analyze, analyze_raw};
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::scan::strings::Encoding;
 
 use common::builders;

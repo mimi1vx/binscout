@@ -11,7 +11,7 @@
 mod common;
 
 use binscout::analysis::{DiscoveryReason, XrefKind, analyze};
-use binscout::disasm::{Arch, disasm_range};
+use binscout::decode::disasm::{Arch, disasm_range};
 use binscout::format::loader::{BinaryFormat, LoadedBinary, Segment, load};
 use binscout::ir::lift_range;
 use binscout::pseudo::render_function;
@@ -181,7 +181,7 @@ fn auipc_pairs_yield_data_and_string_xrefs() {
         );
     }
     let f = a.functions.get(&0x10000).expect("function");
-    let owned: Vec<binscout::disasm::Insn> =
+    let owned: Vec<binscout::decode::disasm::Insn> =
         f.blocks.values().flat_map(|b| b.insns.clone()).collect();
     let rows = lift_range(Arch::Riscv64, &owned);
     assert_eq!(rows.len(), owned.len());

@@ -12,7 +12,7 @@
 //!   plus the pointer stored there.
 
 use binscout::analysis::{DiscoveryReason, XrefKind, analyze};
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::format::loader::{ArmHints, BinaryFormat, LoadedBinary, Segment, load};
 use binscout::ir::lift_range;
 use binscout::pseudo::render_function;
@@ -178,7 +178,7 @@ fn movw_movt_pair_yields_xref_ir_and_pseudo() {
         "combined address inside a string yields a string ref"
     );
     let f = a.functions.get(&0x8000).expect("function");
-    let owned: Vec<binscout::disasm::Insn> =
+    let owned: Vec<binscout::decode::disasm::Insn> =
         f.blocks.values().flat_map(|b| b.insns.clone()).collect();
     let rows = lift_range(Arch::Arm32, &owned);
     assert_eq!(rows.len(), owned.len());

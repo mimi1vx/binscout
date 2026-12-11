@@ -8,7 +8,7 @@ use std::path::Path;
 
 use binscout::Project;
 use binscout::db::{self, StoredMapping};
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::format::loader::RawOptions;
 use redb::ReadableTable;
 

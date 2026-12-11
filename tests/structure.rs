@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 use serde_json::{Value, json};
 
 use binscout::analysis::{STRUCTURE_WARNING, analyze_raw};
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::format::loader::RawOptions;
 
 use common::{binscout_bin, cleanup, mcp_bin, temp_db, tmpdir, write_bin};

@@ -73,7 +73,7 @@ fn fixture_blobs_byte_identical() {
 
 #[test]
 fn pe32_basic_loads_with_expected_shape() {
-    use binscout::disasm::Arch;
+    use binscout::decode::disasm::Arch;
     use binscout::format::loader::{BinaryFormat, load};
 
     let bytes = common::fixture_bytes(builders::BASIC_NAME);
@@ -135,7 +135,7 @@ fn pe32_basic_opens_end_to_end() {
 
 #[test]
 fn pe32_ordinals_loads_ordinal_and_mangled_imports() {
-    use binscout::disasm::Arch;
+    use binscout::decode::disasm::Arch;
     use binscout::format::loader::{BinaryFormat, load};
 
     let bytes = common::fixture_bytes(builders::ORDINALS_NAME);
@@ -179,7 +179,10 @@ fn le_fixture_opens_and_analyzes_as_x86_32() {
         p.snapshot().binary().format,
         binscout::format::loader::BinaryFormat::Le
     );
-    assert_eq!(p.snapshot().binary().arch, binscout::disasm::Arch::X86_32);
+    assert_eq!(
+        p.snapshot().binary().arch,
+        binscout::decode::disasm::Arch::X86_32
+    );
     assert_eq!(p.snapshot().binary().entry, Some(0x10000));
     assert_eq!(p.snapshot().binary().sections.len(), 1);
     assert!(
@@ -220,13 +223,16 @@ fn unrecognized_bytes_still_fall_back_to_raw() {
         p.snapshot().binary().format,
         binscout::format::loader::BinaryFormat::Raw
     );
-    assert_eq!(p.snapshot().binary().arch, binscout::disasm::Arch::X86_64);
+    assert_eq!(
+        p.snapshot().binary().arch,
+        binscout::decode::disasm::Arch::X86_64
+    );
     common::cleanup(&dir);
 }
 
 #[test]
 fn garbage_fixture_has_noise_strings_and_decode_stop() {
-    use binscout::disasm::{Arch, disasm_range};
+    use binscout::decode::disasm::{Arch, disasm_range};
     use binscout::error::Error;
     use binscout::scan::strings::extract;
 

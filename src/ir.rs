@@ -332,7 +332,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use crate::arch::Arch;
-use crate::disasm::{
+use crate::decode::disasm::{
     ARM_CBRANCH, ARM_CONDS, ARM_RETURN, ARM32_STORE, ControlFlow, Insn, MIPS_CALL, MIPS_CBRANCH,
     Operand, PPC_CBRANCH_BASES, RISCV_CALL, RISCV_CBRANCH, X86_CALL, X86_JCC, X86_RETURN,
     control_flow, is_arm_call, is_arm_cbranch, is_arm_return, is_arm32_ldm, is_arm32_store,
@@ -341,7 +341,7 @@ use crate::disasm::{
     resolve_adrp_pair, resolve_auipc_pair, resolve_mips_pair, resolve_movw_pair,
 };
 
-pub use crate::disasm::{Operand as IrOperand, stack_slot};
+pub use crate::decode::disasm::{Operand as IrOperand, stack_slot};
 
 /// Minimal P-code-inspired operation set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -3113,7 +3113,7 @@ const ARM_CMP: &[&str] = &[
     "caslh", "casah", "casalh", "casp", "caspl", "caspa", "caspal",
 ];
 /// Non-literal AArch64 members: `b.<cond>` / `bc.<cond>` match the
-/// [`crate::disasm::is_arm_cbranch`] prefix rule, so they publish as patterns, not mnemonics.
+/// [`crate::decode::disasm::is_arm_cbranch`] prefix rule, so they publish as patterns, not mnemonics.
 const ARM_CBRANCH_PATTERNS: &[&str] = &["b.<cond>", "bc.<cond>"];
 const ARM_NOP: &[&str] = &[
     "nop", "hint", "dmb", "dsb", "isb", "brk", "hlt", "sb", "ssbb", "pssbb", "clrex", "wfe", "wfi",

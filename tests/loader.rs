@@ -4,7 +4,7 @@
 
 mod common;
 
-use binscout::disasm::{Arch, disasm_range};
+use binscout::decode::disasm::{Arch, disasm_range};
 use binscout::error::Error;
 use binscout::format::loader::{BinaryFormat, RawOptions, load, load_raw};
 use binscout::scan::strings::{Encoding, extract, extract_page};

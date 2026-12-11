@@ -6,7 +6,7 @@
 mod common;
 
 use binscout::db::{self, StoredMapping};
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::error::Error;
 use binscout::format::loader::{BinaryFormat, load, load_with_slice};
 

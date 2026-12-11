@@ -462,7 +462,7 @@ fn oversize_is_limit_not_invalid_never_raw_fallback() {
         &over,
         binscout::format::loader::RawOptions {
             base: 0,
-            arch: binscout::disasm::Arch::X86_64,
+            arch: binscout::decode::disasm::Arch::X86_64,
             entry: None,
         },
     );

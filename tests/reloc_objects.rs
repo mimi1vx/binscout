@@ -7,7 +7,7 @@
 mod common;
 
 use binscout::analysis::{DiscoveryReason, XrefKind, analyze};
-use binscout::disasm::disasm_range;
+use binscout::decode::disasm::disasm_range;
 use binscout::format::loader::{RELOC_BASE, load};
 
 fn put16(v: &mut [u8], off: usize, x: u16) {

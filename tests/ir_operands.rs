@@ -1,7 +1,7 @@
-use binscout::disasm::{Arch, Operand, disasm_range, stack_slot};
+use binscout::decode::disasm::{Arch, Operand, disasm_range, stack_slot};
 use binscout::ir::{IrOp, lift, resolve_const_indirect};
 
-fn x86_64_one(bytes: &[u8], va: u64) -> binscout::disasm::Insn {
+fn x86_64_one(bytes: &[u8], va: u64) -> binscout::decode::disasm::Insn {
     let insns = disasm_range(Arch::X86_64, bytes, va, 8).expect("x86_64 decodes");
     assert_eq!(insns.len(), 1, "{bytes:02x?}");
     insns.into_iter().next().unwrap()
@@ -169,7 +169,7 @@ fn non_x86_rows_carry_no_structured_operands() {
 
 #[test]
 fn legacy_json_without_operands_still_decodes() {
-    let insn: binscout::disasm::Insn = serde_json::from_value(serde_json::json!({
+    let insn: binscout::decode::disasm::Insn = serde_json::from_value(serde_json::json!({
         "addr": 4096, "size": 1, "bytes": [144], "mnem": "nop", "ops": [],
         "branch_target": null, "mem_target": null,
     }))

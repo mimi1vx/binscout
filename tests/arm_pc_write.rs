@@ -7,7 +7,7 @@
 //! into literal pools and jump tables, decoding data as code.
 
 use binscout::analysis::{DiagnosticKind, analyze_raw};
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 
 fn arm32(bytes: &[u8], base: u64) -> binscout::analysis::Analysis {
     analyze_raw(bytes, base, Arch::Arm32, Some(base)).expect("synthetic arm32 must analyze")

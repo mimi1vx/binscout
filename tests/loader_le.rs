@@ -4,7 +4,7 @@
 
 mod common;
 
-use binscout::disasm::{Arch, disasm_range};
+use binscout::decode::disasm::{Arch, disasm_range};
 use binscout::error::Error;
 use binscout::format::loader::le::{LeFixup, LeTarget, is_le, parse_le};
 
@@ -261,7 +261,10 @@ fn dos4gw_project_analysis_finds_entry_function() {
         p.snapshot().binary().format,
         binscout::format::loader::BinaryFormat::Le
     );
-    assert_eq!(p.snapshot().binary().arch, binscout::disasm::Arch::X86_32);
+    assert_eq!(
+        p.snapshot().binary().arch,
+        binscout::decode::disasm::Arch::X86_32
+    );
     let funcs = p.query().functions_resolved(0, 100);
     assert!(!funcs.is_empty(), "LE code must yield functions");
     assert!(

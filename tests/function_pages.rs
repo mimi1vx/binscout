@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::error::Error;
 use binscout::format::loader::RawOptions;
 use binscout::protocol::Page;

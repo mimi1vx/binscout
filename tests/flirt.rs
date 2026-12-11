@@ -8,7 +8,7 @@ use std::process::Command;
 use serde_json::Value;
 
 use binscout::analysis::analyze_raw;
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::flirt::{SIGNATURES, hints_for_analysis, match_leading};
 use binscout::format::loader::RawOptions;
 

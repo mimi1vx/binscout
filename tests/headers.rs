@@ -533,7 +533,7 @@ fn open_raw_headers(bin: &std::path::Path, db: &std::path::Path) -> Value {
         db,
         binscout::format::loader::RawOptions {
             base: 0x1000,
-            arch: binscout::disasm::Arch::X86_64,
+            arch: binscout::decode::disasm::Arch::X86_64,
             entry: None,
         },
     )

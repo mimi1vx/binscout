@@ -16,7 +16,7 @@ use crate::analysis::{
 };
 use crate::db::Annotation;
 use crate::db::ProjectInfo;
-use crate::disasm::{Disassembler, Insn, PartialDisasm, resolve_const_pair};
+use crate::decode::disasm::{Disassembler, Insn, PartialDisasm, resolve_const_pair};
 use crate::error::{Error, Result};
 use crate::flirt::FlirtHint;
 use crate::format::loader::LoadedBinary;
@@ -1338,7 +1338,7 @@ impl Query<'_, Snapshot> {
             }
             let window =
                 window.ok_or_else(|| Error::NotFound(format!("no bytes mapped at {va:#x}")))?;
-            let first = crate::disasm::disasm_first(arch, &window, va)?
+            let first = crate::decode::disasm::disasm_first(arch, &window, va)?
                 .ok_or_else(|| Error::Invalid(format!("no bytes at {va:#x}")))?;
             let old_len = first.size as usize;
             let old = window[..old_len].to_vec();
@@ -1835,7 +1835,7 @@ impl Query<'_, Snapshot> {
     /// display name (rename wins over symbol-table and import names, with
     /// a `func@0x...` fallback), data references append their string
     /// preview as `// "..."`, and annotations append as `// ...`. The
-    /// preview is escaped by [`crate::disasm::string_preview`] and hidden
+    /// preview is escaped by [`crate::decode::disasm::string_preview`] and hidden
     /// characters in the annotation suffix by
     /// [`crate::ident::display_text`], so neither survives raw into line
     /// text; plain text renders byte-identical. Lines
@@ -2826,7 +2826,7 @@ impl Query<'_, Snapshot> {
     ///
     /// Matches the analysis string-xref rule: the address may point
     /// anywhere inside the span, not just at its start. The preview is
-    /// escaped by [`crate::disasm::string_preview`] (controls and
+    /// escaped by [`crate::decode::disasm::string_preview`] (controls and
     /// bidirectional/format characters become visible escapes); the
     /// recovered string value itself stays raw in string listings.
     /// Pure read-only lookup for listings.
@@ -2836,7 +2836,7 @@ impl Query<'_, Snapshot> {
             .iter()
             .rev()
             .find(|(start, end, _)| addr >= *start && addr < *end)
-            .map(|(_, _, value)| crate::disasm::string_preview(value))
+            .map(|(_, _, value)| crate::decode::disasm::string_preview(value))
     }
     /// Fill a listing row's additive annotation fields in place.
     ///

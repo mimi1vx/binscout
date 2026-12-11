@@ -1,4 +1,4 @@
-use binscout::disasm::{Arch, disasm_range};
+use binscout::decode::disasm::{Arch, disasm_range};
 use binscout::ir::{IrOp, coverage, lift, lift_x86};
 
 mod common;
@@ -6,8 +6,8 @@ mod common;
 use common::{cleanup, temp_db, tmpdir, write_bin};
 
 /// Synthetic instruction: raw mnemonic plus operand strings, no decoding.
-fn synth(mnem: &str, ops: &[&str]) -> binscout::disasm::Insn {
-    binscout::disasm::Insn {
+fn synth(mnem: &str, ops: &[&str]) -> binscout::decode::disasm::Insn {
+    binscout::decode::disasm::Insn {
         addr: 0x1000,
         size: 1,
         bytes: vec![0x90],

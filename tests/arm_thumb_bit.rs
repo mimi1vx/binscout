@@ -7,7 +7,7 @@
 //! as Thumb, the walker reports the failure at the masked address.
 
 use binscout::analysis::{DiscoveryReason, analyze};
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::format::loader::{BinaryFormat, LoadedBinary, Segment};
 
 #[test]

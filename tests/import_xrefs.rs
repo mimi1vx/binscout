@@ -7,7 +7,7 @@ mod common;
 use std::process::Command;
 
 use binscout::analysis::{DiagnosticKind, XrefKind, analyze};
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::format::loader::{BinaryFormat, ImportRef, LoadedBinary, Segment, load};
 use binscout::{Project, parse_xref_kind};
 

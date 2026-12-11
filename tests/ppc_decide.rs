@@ -12,7 +12,7 @@
 //! disassembler contract (mnemonics are the powerpc crate's `simplified`
 //! names) plus the control-flow mapping.
 
-use binscout::disasm::{
+use binscout::decode::disasm::{
     Arch, ControlFlow, control_flow, disasm_first, disasm_range, disasm_range_partial,
 };
 use binscout::ir::{is_mapped, lift};

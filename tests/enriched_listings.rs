@@ -12,7 +12,7 @@ use std::process::Command;
 
 use serde_json::Value;
 
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::format::loader::RawOptions;
 
 use common::{binscout_bin, cleanup, temp_db, tmpdir, write_bin};
@@ -186,7 +186,7 @@ fn pseudo_renders_callee_names_and_string_literals() {
 
 #[test]
 fn legacy_rows_without_new_keys_still_decode() {
-    let insn: binscout::disasm::Insn = serde_json::from_value(serde_json::json!({
+    let insn: binscout::decode::disasm::Insn = serde_json::from_value(serde_json::json!({
         "addr": 4096, "size": 1, "bytes": [144], "mnem": "nop", "ops": [],
         "branch_target": null, "mem_target": null,
     }))

@@ -22,7 +22,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use binscout::analysis::{Analysis, StringsFilter, Xref, XrefKind};
-use binscout::disasm::{Arch, Insn};
+use binscout::decode::disasm::{Arch, Insn};
 use binscout::protocol::MAX_ROWS;
 use binscout::scan::strings::{Encoding, MAX_PATTERN_LEN, StringHit};
 use serde_json::{Value, json};

@@ -21,7 +21,7 @@ use binscout::analysis::{
     MAX_TABLE_ENTRIES_PER_SITE, MAX_TABLE_GUARD_BACKTRACK, MIN_TABLE_ENTRIES_PER_SITE, XrefKind,
     analyze, analyze_raw,
 };
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::format::loader::{BinaryFormat, LoadedBinary, RawOptions, Segment};
 
 fn x32(bytes: &[u8], base: u64, entry: Option<u64>) -> Analysis {
@@ -63,7 +63,7 @@ fn blocks_of(a: &Analysis, entry: u64) -> Vec<u64> {
         .collect::<Vec<_>>()
 }
 
-fn insn_at(a: &Analysis, entry: u64, addr: u64) -> &binscout::disasm::Insn {
+fn insn_at(a: &Analysis, entry: u64, addr: u64) -> &binscout::decode::disasm::Insn {
     a.functions[&entry]
         .blocks
         .values()

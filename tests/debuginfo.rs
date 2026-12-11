@@ -652,7 +652,7 @@ fn pdb_funcs_map_procedures_to_bounds() {
     let funcs = binscout::format::loader::debuginfo::pdb_funcs(
         pe,
         &pdb,
-        binscout::disasm::Arch::X86_64,
+        binscout::decode::disasm::Arch::X86_64,
         &mut meta,
     )
     .expect("fixture pdb must parse");

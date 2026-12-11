@@ -1,4 +1,4 @@
-use binscout::disasm::{Arch, Disassembler, disasm_range};
+use binscout::decode::disasm::{Arch, Disassembler, disasm_range};
 use binscout::ir::{IrOp, coverage, is_mapped, lift, lift_range, lift_riscv_with_prev};
 
 mod common;
@@ -36,8 +36,8 @@ fn arch_name(arch: Arch) -> &'static str {
 }
 
 /// Synthetic instruction: raw mnemonic plus operand strings, no decoding.
-fn synth(mnem: &str, ops: &[&str]) -> binscout::disasm::Insn {
-    binscout::disasm::Insn {
+fn synth(mnem: &str, ops: &[&str]) -> binscout::decode::disasm::Insn {
+    binscout::decode::disasm::Insn {
         addr: 0x1000,
         size: 1,
         bytes: vec![0x90],
@@ -81,15 +81,15 @@ fn thumb(bytes: &[u8], va: u64) -> Vec<binscout::ir::IrInsn> {
     lift(Arch::Thumb, &insns[0])
 }
 
-fn riscv64(bytes: &[u8], va: u64) -> Vec<binscout::disasm::Insn> {
+fn riscv64(bytes: &[u8], va: u64) -> Vec<binscout::decode::disasm::Insn> {
     disasm_range(Arch::Riscv64, bytes, va, 100).expect("valid riscv64 must decode")
 }
 
-fn mips32(bytes: &[u8], va: u64) -> Vec<binscout::disasm::Insn> {
+fn mips32(bytes: &[u8], va: u64) -> Vec<binscout::decode::disasm::Insn> {
     disasm_range(Arch::Mips32, bytes, va, 100).expect("valid mips32 must decode")
 }
 
-fn ppc32(bytes: &[u8], va: u64) -> Vec<binscout::disasm::Insn> {
+fn ppc32(bytes: &[u8], va: u64) -> Vec<binscout::decode::disasm::Insn> {
     disasm_range(Arch::Ppc32, bytes, va, 100).expect("valid ppc32 must decode")
 }
 

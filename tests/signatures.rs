@@ -7,7 +7,7 @@ use std::process::Command;
 
 use serde_json::Value;
 
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::flirt::{
     SIGNATURE_FILE_VERSION, crc32_ieee, generate_for_function, load_signature_file,
     match_leading_runtime,

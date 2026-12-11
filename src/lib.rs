@@ -7,8 +7,8 @@ pub mod annotations;
 pub mod arch;
 pub mod crypto;
 pub mod db;
+pub mod decode;
 pub mod diff;
-pub mod disasm;
 pub mod error;
 pub mod flirt;
 pub mod format;
@@ -48,7 +48,7 @@ pub fn version() -> &'static str {
 ///
 /// Accepts the ten disassembler modes (`x86_64`, `x86_32`, `aarch64`,
 /// `arm32`, `thumb`, `riscv32`, `riscv64`, `mips32`, `ppc32`, `ppc64`), case-insensitively.
-/// `mips32` decodes little-endian words (see [`crate::disasm`]).
+/// `mips32` decodes little-endian words (see [`crate::decode::disasm`]).
 ///
 /// # Errors
 /// [`Error::Invalid`] for anything else.

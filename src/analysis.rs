@@ -12,7 +12,7 @@
 //! fixpoint (see `plan_noreturn`).
 //!
 //! Control flow reuses the decode-layer classifier
-//! ([`crate::disasm::control_flow`]): `Branch`/`CBranch`/`Call`
+//! ([`crate::decode::disasm::control_flow`]): `Branch`/`CBranch`/`Call`
 //! carry their direct target, `Return` ends a path, everything else
 //! (including unlifted `Nop`) falls through. Known gaps: indirect jumps and
 //! `loop`-style branches have no target, so those edges are missing rather
@@ -32,7 +32,7 @@ use petgraph::graphmap::DiGraphMap;
 use serde::{Deserialize, Serialize};
 
 use crate::arch::Arch;
-use crate::disasm::{
+use crate::decode::disasm::{
     ControlFlow, Insn, arm_base_mnem, control_flow, resolve_const_pair, resolve_movw_pair,
 };
 use crate::error::{Error, Result};
@@ -853,8 +853,8 @@ impl Function {
     /// ascending block starts (gray means on the DFS stack); an edge to a
     /// gray node closes a cycle, grouped by header with sorted latches.
     /// Ifs are blocks whose terminator classifies (see
-    /// [`crate::disasm::control_flow`]) as
-    /// [`ControlFlow::CBranch`](crate::disasm::ControlFlow) with exactly two
+    /// [`crate::decode::disasm::control_flow`]) as
+    /// [`ControlFlow::CBranch`](crate::decode::disasm::ControlFlow) with exactly two
     /// direct-CFG successors. Pure
     /// read-only pass over `blocks`/`cfg` plus the control-flow check; inferred
     /// single-slot edges never participate.
@@ -1356,7 +1356,7 @@ pub fn layout(analysis: &Analysis) -> Vec<FunctionLayout> {
 /// Rebuild an analysis from persisted layouts by re-decoding each recorded
 /// instruction address from `bin`.
 ///
-/// Each address decodes independently with [`crate::disasm::disasm_first`]
+/// Each address decodes independently with [`crate::decode::disasm::disasm_first`]
 /// exactly as the analysis walker does, so the reproduced instructions are
 /// bit-identical to a fresh analysis of the same bytes — including blocks
 /// where recursive descent recorded overlapping decodes from different
@@ -1520,12 +1520,13 @@ fn decode_block(arch: Arch, space: &AddrSpace, layout: &BlockLayout) -> Result<B
                 layout.start
             ))
         })?;
-        let Some(insn) = crate::disasm::disasm_first(arch, bytes, boundary.addr).map_err(|e| {
-            Error::Storage(format!(
-                "snapshot block {:#x} does not decode: {e}",
-                layout.start
-            ))
-        })?
+        let Some(insn) =
+            crate::decode::disasm::disasm_first(arch, bytes, boundary.addr).map_err(|e| {
+                Error::Storage(format!(
+                    "snapshot block {:#x} does not decode: {e}",
+                    layout.start
+                ))
+            })?
         else {
             return Err(Error::Storage(format!(
                 "snapshot block {:#x} has no bytes at {:#x}",
@@ -2224,7 +2225,7 @@ impl Flow {
 }
 
 /// Control-flow effect of one instruction, without lifting (see
-/// [`crate::disasm::control_flow`]). Matches the decode-layer classifier
+/// [`crate::decode::disasm::control_flow`]). Matches the decode-layer classifier
 /// restricted to the control ops;
 /// hot paths call this instead of lifting per instruction to skip the
 /// IR allocation and the full mnemonic-table walk.
@@ -2627,7 +2628,7 @@ impl<'a> AddrSpace<'a> {
 ///
 /// Returns `None` when `va` has no executable bytes or they do not decode;
 /// undecodable bytes end that path, they are not an error. Decodes only the
-/// first instruction via [`crate::disasm::disasm_first`]: trailing bytes
+/// first instruction via [`crate::decode::disasm::disasm_first`]: trailing bytes
 /// cannot change the first decode, so no shrink-and-retry window over the
 /// whole executable tail is needed.
 fn decode_one(arch: Arch, space: &AddrSpace, va: u64) -> Result<Option<Insn>> {
@@ -2635,7 +2636,7 @@ fn decode_one(arch: Arch, space: &AddrSpace, va: u64) -> Result<Option<Insn>> {
         Some(b) if !b.is_empty() => b,
         _ => return Ok(None),
     };
-    match crate::disasm::disasm_first(arch, bytes, va) {
+    match crate::decode::disasm::disasm_first(arch, bytes, va) {
         Ok(v) => Ok(v),
         Err(Error::Invalid(_)) => Ok(None),
         Err(e) => Err(e),
@@ -2719,7 +2720,7 @@ fn range_start_mode(hints: &ArmHints, va: u64) -> Option<Arch> {
 /// Scans every non-executable segment at VA-aligned pointer strides (8
 /// bytes on 64-bit targets, 4 otherwise), reading little-endian values.
 /// A value seeds only when it lies in executable file-backed bytes that
-/// decode via [`crate::disasm::disasm_first`]. Zeroes, unmapped targets,
+/// decode via [`crate::decode::disasm::disasm_first`]. Zeroes, unmapped targets,
 /// and undecodable targets are skipped, never guessed. Output is sorted,
 /// deduplicated, and stops at [`MAX_POINTER_SEEDS`].
 ///
@@ -2769,7 +2770,7 @@ fn pointer_seeds(space: &AddrSpace, bin: &LoadedBinary) -> Vec<(u64, Arch)> {
             };
             for mode in modes {
                 if matches!(
-                    crate::disasm::disasm_first(*mode, bytes, canon),
+                    crate::decode::disasm::disasm_first(*mode, bytes, canon),
                     Ok(Some(_))
                 ) {
                     out.push((canon, *mode));
@@ -3440,7 +3441,7 @@ impl<'a> Walker<'a> {
             let Some(bytes) = self.space.code_bytes(va).filter(|b| !b.is_empty()) else {
                 continue;
             };
-            let insn = match crate::disasm::disasm_first(item_arch, bytes, va) {
+            let insn = match crate::decode::disasm::disasm_first(item_arch, bytes, va) {
                 Ok(Some(insn)) => insn,
                 Ok(None) => continue,
                 Err(Error::Invalid(_)) => {
@@ -3461,7 +3462,7 @@ impl<'a> Walker<'a> {
             // The stored `Insn` keeps its faithful decode; only the flow is
             // predicated (edge building reuses it below).
             let opens_it = if item_arch == Arch::Thumb {
-                crate::disasm::it_block_len(&insn.mnem)
+                crate::decode::disasm::it_block_len(&insn.mnem)
             } else {
                 None
             };
@@ -3542,7 +3543,7 @@ impl<'a> Walker<'a> {
                 if !delay_ok
                     && let Some(bytes) = self.space.code_bytes(delay).filter(|b| !b.is_empty())
                 {
-                    match crate::disasm::disasm_first(item_arch, bytes, delay) {
+                    match crate::decode::disasm::disasm_first(item_arch, bytes, delay) {
                         Ok(Some(dinsn)) => {
                             let dflow = flow_of(item_arch, &dinsn);
                             match dflow {
@@ -3849,7 +3850,7 @@ fn resolve_indirect_site(
     };
     let target_bytes = space.code_bytes(target)?;
     if !matches!(
-        crate::disasm::disasm_first(arch, target_bytes, target),
+        crate::decode::disasm::disasm_first(arch, target_bytes, target),
         Ok(Some(_))
     ) {
         return None;
@@ -4047,7 +4048,7 @@ fn table_slot_target(
     };
     let target_bytes = space.code_bytes(target)?;
     if !matches!(
-        crate::disasm::disasm_first(arch, target_bytes, target),
+        crate::decode::disasm::disasm_first(arch, target_bytes, target),
         Ok(Some(_))
     ) {
         return None;
@@ -4071,7 +4072,7 @@ fn relative_slot_target(
 ) -> Option<u64> {
     let target_bytes = space.code_bytes(target)?;
     if !matches!(
-        crate::disasm::disasm_first(arch, target_bytes, target),
+        crate::decode::disasm::disasm_first(arch, target_bytes, target),
         Ok(Some(_))
     ) {
         return None;
@@ -4410,7 +4411,7 @@ fn resolve_thumb_table_site(
 /// (`ldrh` with 2-byte slots decodes the same way.) The table holds byte or
 /// halfword offsets scaled by 4: `target[i] = base + (slot[i] << 2`, where
 /// `base` is the `adr` target and the table base reuses
-/// [`crate::disasm::resolve_adrp_pair`]. Register linkage is by number
+/// [`crate::decode::disasm::resolve_adrp_pair`]. Register linkage is by number
 /// (`xN`/`wN` alias); the `lsl #2` shift is the only accepted scale.
 /// Optional `mov` index copy and guard-bound exact-or-reject as above.
 fn resolve_aarch64_table_site(
@@ -4490,7 +4491,7 @@ fn resolve_aarch64_table_site(
     {
         return None;
     }
-    let table = crate::disasm::resolve_adrp_pair(adrp, add)?;
+    let table = crate::decode::disasm::resolve_adrp_pair(adrp, add)?;
     let (bound, cmp_reg) = guard_bound(decoded, entries, site, owner)?;
     if !bound_in_range(bound) {
         return None;

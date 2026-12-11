@@ -1,6 +1,6 @@
 mod common;
 
-use binscout::disasm::{
+use binscout::decode::disasm::{
     Arch, DEFAULT_MAX_INSNS, Insn, disasm_first, disasm_range, disasm_range_partial,
 };
 use binscout::error::Error;

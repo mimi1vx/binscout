@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use binscout::Project;
 use binscout::analysis::{Analysis, analyze};
-use binscout::disasm::Arch;
+use binscout::decode::disasm::Arch;
 use binscout::format::loader::{BinaryFormat, LoadedBinary, RawOptions, Segment, load_raw};
 
 use common::{cleanup, temp_db, tmpdir, write_bin};
