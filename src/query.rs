@@ -22,7 +22,7 @@ use crate::error::{Error, Result};
 use crate::flirt::FlirtHint;
 use crate::loader::LoadedBinary;
 use crate::loader::strings::{Encoding, StringHit};
-use crate::protocol::{MAX_ROWS, Page, page_envelope};
+use crate::protocol::{MAX_ROWS, Page, mint_page_token, page_envelope, resolve_page_offset};
 use crate::search::{ByteMatch, BytePattern};
 use crate::snapshot::{Snapshot, Source};
 use crate::{EnrichCtx, FunctionFilter, WIRE_PROTOCOL, db, read_input_bytes, version};
@@ -687,17 +687,77 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
         crate::analysis::filter_string_hits(self.source.strings(), filter)
     }
 
+    /// Stamp `page` with the pinned-pagination token continuing it on
+    /// this snapshot (see [`crate::protocol::Page::page_token`]).
+    fn stamp_page_token<T>(&self, page: &mut Page<T>) {
+        let offset = page.next_offset.unwrap_or(page.offset);
+        page.page_token = Some(mint_page_token(
+            self.source.content_hash(),
+            crate::analysis::ANALYSIS_REVISION,
+            offset,
+        ));
+    }
+
+    /// Effective strings filter for a possibly pinned request: with a
+    /// token, the token's offset wins (validated against this
+    /// snapshot and `requested_start`); without one, the requested
+    /// start (or the filter's own) applies as before.
+    fn pinned_filter<'f>(
+        &self,
+        filter: &'f StringsFilter,
+        requested_start: Option<usize>,
+        page_token: Option<&str>,
+    ) -> Result<std::borrow::Cow<'f, StringsFilter>> {
+        let effective = match page_token {
+            Some(token) => resolve_page_offset(
+                Some(token),
+                requested_start,
+                self.source.content_hash(),
+                crate::analysis::ANALYSIS_REVISION,
+            )?,
+            None => requested_start.unwrap_or(filter.start),
+        };
+        Ok(if effective == filter.start {
+            std::borrow::Cow::Borrowed(filter)
+        } else {
+            let mut owned = filter.clone();
+            owned.start = effective;
+            std::borrow::Cow::Owned(owned)
+        })
+    }
+
     /// Extracted strings, filtered then paged under the protocol-1 envelope.
     ///
     /// Default `strings` output on the CLI and MCP surfaces: `total` is
     /// the exact filtered count and `items` holds the requested page.
+    /// The page carries a pinned-pagination token for its next page.
     ///
     /// # Errors
     /// Same as [`Query::strings`].
     pub fn strings_envelope(&self, filter: &StringsFilter) -> Result<Page<StringHit>> {
-        let total = crate::analysis::count_string_hits(self.source.strings(), filter)?;
-        let items = crate::analysis::filter_string_hits(self.source.strings(), filter)?;
-        Ok(page_envelope(total, filter.start, filter.limit, items))
+        self.strings_envelope_pinned(filter, None, None)
+    }
+
+    /// [`Query::strings_envelope`] with an optional pinned-pagination
+    /// token: when `page_token` is present it must bind this snapshot
+    /// (else typed [`Error::Invalid`] "stale page token"), and it
+    /// determines the page offset unless `requested_start` repeats it.
+    ///
+    /// # Errors
+    /// Same as [`Query::strings`], plus [`Error::Invalid`] for a
+    /// malformed, stale, or offset-mismatched `page_token`.
+    pub fn strings_envelope_pinned(
+        &self,
+        filter: &StringsFilter,
+        requested_start: Option<usize>,
+        page_token: Option<&str>,
+    ) -> Result<Page<StringHit>> {
+        let filter = self.pinned_filter(filter, requested_start, page_token)?;
+        let total = crate::analysis::count_string_hits(self.source.strings(), &filter)?;
+        let items = crate::analysis::filter_string_hits(self.source.strings(), &filter)?;
+        let mut page = page_envelope(total, filter.start, filter.limit, items);
+        self.stamp_page_token(&mut page);
+        Ok(page)
     }
 
     /// Decoded-view strings: `strings --decode` over an in-memory transform.
@@ -720,6 +780,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
     /// Decoded-view strings under the protocol-1 envelope.
     ///
     /// Same page on both backends; see [`Query::strings_decoded`].
+    /// The page carries a pinned-pagination token for its next page.
     ///
     /// # Errors
     /// Same as [`Query::strings_decoded`].
@@ -728,10 +789,30 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
         filter: &StringsFilter,
         decode: crate::loader::strings::DecodeSpec,
     ) -> Result<Page<StringHit>> {
+        self.strings_decoded_envelope_pinned(filter, decode, None, None)
+    }
+
+    /// [`Query::strings_decoded_envelope`] with an optional
+    /// pinned-pagination token; see [`Query::strings_envelope_pinned`]
+    /// for the token semantics.
+    ///
+    /// # Errors
+    /// Same as [`Query::strings_decoded`], plus [`Error::Invalid`] for
+    /// a malformed, stale, or offset-mismatched `page_token`.
+    pub fn strings_decoded_envelope_pinned(
+        &self,
+        filter: &StringsFilter,
+        decode: crate::loader::strings::DecodeSpec,
+        requested_start: Option<usize>,
+        page_token: Option<&str>,
+    ) -> Result<Page<StringHit>> {
+        let filter = self.pinned_filter(filter, requested_start, page_token)?;
         let hits = crate::analysis::decoded_string_hits(self.source.binary(), decode);
-        let total = crate::analysis::count_string_hits(&hits, filter)?;
-        let items = crate::analysis::filter_string_hits(&hits, filter)?;
-        Ok(page_envelope(total, filter.start, filter.limit, items))
+        let total = crate::analysis::count_string_hits(&hits, &filter)?;
+        let items = crate::analysis::filter_string_hits(&hits, &filter)?;
+        let mut page = page_envelope(total, filter.start, filter.limit, items);
+        self.stamp_page_token(&mut page);
+        Ok(page)
     }
 
     /// Agent-facing summary; always JSON-serializable.
@@ -1395,9 +1476,48 @@ impl Query<'_, Snapshot> {
     /// the unbounded `calls` target array, so the page stays bounded for
     /// arbitrarily large callers. Direct callees remain one `callees`
     /// query away (`depth` 1). The [`Query::functions_filtered`] bare
-    /// array keeps the `calls` array unchanged.
+    /// array keeps the `calls` array unchanged. The page carries a
+    /// pinned-pagination token for its next page.
     #[must_use]
     pub fn functions_envelope(
+        &self,
+        filter: &FunctionFilter,
+        offset: usize,
+        limit: usize,
+    ) -> Page<serde_json::Value> {
+        let mut page = self.functions_envelope_at(filter, offset, limit);
+        self.stamp_page_token(&mut page);
+        page
+    }
+
+    /// [`Query::functions_envelope`] with an optional
+    /// pinned-pagination token: when `page_token` is present it must
+    /// bind this snapshot (else typed [`Error::Invalid`] "stale page
+    /// token"), and it determines the offset unless `offset` repeats
+    /// it.
+    ///
+    /// # Errors
+    /// [`Error::Invalid`] for a malformed, stale, or
+    /// offset-mismatched `page_token`.
+    pub fn functions_envelope_pinned(
+        &self,
+        filter: &FunctionFilter,
+        offset: Option<usize>,
+        limit: usize,
+        page_token: Option<&str>,
+    ) -> Result<Page<serde_json::Value>> {
+        let offset = resolve_page_offset(
+            page_token,
+            offset,
+            self.source.content_hash(),
+            crate::analysis::ANALYSIS_REVISION,
+        )?;
+        let mut page = self.functions_envelope_at(filter, offset, limit);
+        self.stamp_page_token(&mut page);
+        Ok(page)
+    }
+
+    fn functions_envelope_at(
         &self,
         filter: &FunctionFilter,
         offset: usize,
@@ -2147,9 +2267,29 @@ impl Query<'_, Snapshot> {
         filter: &StringsFilter,
         with_xrefs: bool,
     ) -> Result<Page<StringRow>> {
-        let total = self.source.analysis().strings_count_filtered(filter)?;
-        let items = self.strings_rows(filter, with_xrefs)?;
-        Ok(page_envelope(total, filter.start, filter.limit, items))
+        self.strings_rows_envelope_pinned(filter, with_xrefs, None, None)
+    }
+
+    /// [`Query::strings_rows_envelope`] with an optional
+    /// pinned-pagination token; see [`Query::strings_envelope_pinned`]
+    /// for the token semantics.
+    ///
+    /// # Errors
+    /// Same as [`Query::strings`], plus [`Error::Invalid`] for a
+    /// malformed, stale, or offset-mismatched `page_token`.
+    pub fn strings_rows_envelope_pinned(
+        &self,
+        filter: &StringsFilter,
+        with_xrefs: bool,
+        requested_start: Option<usize>,
+        page_token: Option<&str>,
+    ) -> Result<Page<StringRow>> {
+        let filter = self.pinned_filter(filter, requested_start, page_token)?;
+        let total = self.source.analysis().strings_count_filtered(&filter)?;
+        let items = self.strings_rows(&filter, with_xrefs)?;
+        let mut page = page_envelope(total, filter.start, filter.limit, items);
+        self.stamp_page_token(&mut page);
+        Ok(page)
     }
     /// Decoded-view strings with an optional referencing-instruction list.
     ///
@@ -2192,13 +2332,34 @@ impl Query<'_, Snapshot> {
         decode: crate::loader::strings::DecodeSpec,
         with_xrefs: bool,
     ) -> Result<Page<StringRow>> {
+        self.strings_decoded_rows_envelope_pinned(filter, decode, with_xrefs, None, None)
+    }
+
+    /// [`Query::strings_decoded_rows_envelope`] with an optional
+    /// pinned-pagination token; see [`Query::strings_envelope_pinned`]
+    /// for the token semantics.
+    ///
+    /// # Errors
+    /// Same as [`Query::strings_decoded`], plus [`Error::Invalid`] for
+    /// a malformed, stale, or offset-mismatched `page_token`.
+    pub fn strings_decoded_rows_envelope_pinned(
+        &self,
+        filter: &StringsFilter,
+        decode: crate::loader::strings::DecodeSpec,
+        with_xrefs: bool,
+        requested_start: Option<usize>,
+        page_token: Option<&str>,
+    ) -> Result<Page<StringRow>> {
+        let filter = self.pinned_filter(filter, requested_start, page_token)?;
         let total = self.source.analysis().strings_decoded_count(
             self.source.binary(),
-            filter,
+            &filter,
             decode.clone(),
         )?;
-        let items = self.strings_decoded_rows(filter, decode, with_xrefs)?;
-        Ok(page_envelope(total, filter.start, filter.limit, items))
+        let items = self.strings_decoded_rows(&filter, decode, with_xrefs)?;
+        let mut page = page_envelope(total, filter.start, filter.limit, items);
+        self.stamp_page_token(&mut page);
+        Ok(page)
     }
     /// Recovered stack-constructed strings: runs of
     /// `mov [rsp/rbp+off], imm` within one block, reassembled with

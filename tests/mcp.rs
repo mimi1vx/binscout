@@ -2358,3 +2358,137 @@ fn import_root_env_confines_patch_out() {
     assert!(ok_out.exists(), "in-root patch file written");
     cleanup(&base);
 }
+
+/// Two-function raw blob: `func@0x0` calls `func@0x10`.
+fn two_func_blob() -> Vec<u8> {
+    let mut blob = vec![
+        0x55, 0x48, 0x89, 0xE5, 0xE8, 0x07, 0x00, 0x00, 0x00, 0x5D, 0xC3, 0x90, 0x90, 0x90, 0x90,
+        0x90, 0x90,
+    ];
+    blob.extend([
+        0x55, 0x48, 0x89, 0xE5, 0xB8, 0x01, 0x00, 0x00, 0x00, 0x5D, 0xC3,
+    ]);
+    blob
+}
+
+fn init_line() -> String {
+    req(
+        1,
+        "initialize",
+        json!({"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}),
+    )
+}
+
+fn initialized_line() -> String {
+    serde_json::to_string(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+        .expect("n")
+}
+
+/// Run `calls` in one server process; map numeric id -> response.
+fn session_by_id(calls: Vec<String>) -> std::collections::HashMap<u64, Value> {
+    let mut lines = vec![init_line(), initialized_line()];
+    lines.extend(calls);
+    session(&lines)
+        .iter()
+        .filter_map(|r| r["id"].as_u64().map(|id| (id, r.clone())))
+        .collect()
+}
+
+#[test]
+fn pinned_page_token_round_trip_and_stale() {
+    let dir = tmpdir("page-token-mcp");
+    let bin = write_bin(&dir, "two.bin", &two_func_blob())
+        .display()
+        .to_string();
+    let db = temp_db(&dir, "two").display().to_string();
+    let other = write_fixture(&dir, "pe32-basic.exe").display().to_string();
+    let db_other = temp_db(&dir, "other").display().to_string();
+
+    // Page 1 (functions, limit 1) mints the token for page 2.
+    let page1 = tool_once(2, "functions", json!({"binary": bin, "db": db, "limit": 1}));
+    assert_eq!(page1["total"], 2, "{page1}");
+    let token = page1["page_token"]
+        .as_str()
+        .expect("page 1 mints a page_token")
+        .to_string();
+    assert!(token.starts_with("v1:"), "{token}");
+    assert!(token.ends_with(":1"), "token binds offset 1: {token}");
+
+    // One server process: token-only page 2, untokened page 2, a
+    // cross-binary stale token, and a malformed token.
+    let resps = session_by_id(vec![
+        call(
+            3,
+            "functions",
+            json!({"binary": bin, "db": db, "limit": 1, "page_token": token}),
+        ),
+        call(
+            4,
+            "functions",
+            json!({"binary": bin, "db": db, "limit": 1, "offset": 1}),
+        ),
+        call(
+            5,
+            "functions",
+            json!({"binary": other, "db": db_other, "limit": 1, "page_token": token}),
+        ),
+        call(
+            6,
+            "functions",
+            json!({"binary": bin, "db": db, "limit": 1, "page_token": "garbage"}),
+        ),
+    ]);
+    let pinned2: Value = serde_json::from_str(tool_text(resps.get(&3).expect("id 3 response")))
+        .expect("page 2 json");
+    let plain2: Value = serde_json::from_str(tool_text(resps.get(&4).expect("id 4 response")))
+        .expect("page 2 json");
+    assert_eq!(pinned2["offset"], 1, "{pinned2}");
+    assert_eq!(pinned2["items"], plain2["items"], "{pinned2} vs {plain2}");
+    for field in ["protocol", "total", "offset", "limit", "next_offset"] {
+        assert_eq!(pinned2[field], plain2[field], "{field}");
+    }
+
+    // Cross-binary token: typed-invalid "stale page token", no mixed rows.
+    let err = &resps.get(&5).expect("id 5 response")["error"];
+    assert_eq!(err["data"]["kind"], "invalid", "{err}");
+    assert!(
+        err["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("stale page token")),
+        "{err}"
+    );
+
+    // Malformed token: typed-invalid, never a panic or silent fallback.
+    let err = &resps.get(&6).expect("id 6 response")["error"];
+    assert_eq!(err["data"]["kind"], "invalid", "{err}");
+    assert!(
+        err["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("malformed page token")),
+        "{err}"
+    );
+
+    // Strings round-trip on the pe32 fixture (4 strings).
+    let spage1 = tool_once(
+        7,
+        "strings",
+        json!({"binary": other, "db": db_other, "limit": 1}),
+    );
+    let stoken = spage1["page_token"]
+        .as_str()
+        .expect("strings page 1 mints a page_token")
+        .to_string();
+    let spinned = tool_once(
+        8,
+        "strings",
+        json!({"binary": other, "db": db_other, "limit": 1, "page_token": stoken}),
+    );
+    let splain = tool_once(
+        9,
+        "strings",
+        json!({"binary": other, "db": db_other, "limit": 1, "start": 1}),
+    );
+    assert_eq!(spinned["offset"], 1, "{spinned}");
+    assert_eq!(spinned["items"], splain["items"], "{spinned} vs {splain}");
+    cleanup(&dir);
+}

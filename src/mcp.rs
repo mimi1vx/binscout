@@ -399,6 +399,11 @@ pub struct StringsParams {
     pub offset: Option<usize>,
     /// Max rows (capped at [`crate::protocol::MAX_ROWS`]).
     pub limit: Option<usize>,
+    /// Pinned-pagination token from a previous page's `page_token`
+    /// field: continues that page on the same snapshot identity
+    /// (stale tokens fail `invalid`); `start`/`offset`, if given, must
+    /// repeat the token's offset.
+    pub page_token: Option<String>,
     /// Deprecated, ignored: output is always the page envelope.
     pub envelope: Option<bool>,
     /// Case-sensitive substring, or `regex:`-prefixed expression.
@@ -460,6 +465,11 @@ pub struct FunctionsParams {
     pub offset: Option<usize>,
     /// Max rows (capped at [`crate::protocol::MAX_ROWS`]).
     pub limit: Option<usize>,
+    /// Pinned-pagination token from a previous page's `page_token`
+    /// field: continues that page on the same snapshot identity
+    /// (stale tokens fail `invalid`); `offset`, if given, must repeat
+    /// the token's offset.
+    pub page_token: Option<String>,
     /// Deprecated, ignored: output is always the page envelope.
     pub envelope: Option<bool>,
 }
@@ -1161,6 +1171,7 @@ struct BatchFunctions {
     range_end: Option<String>,
     offset: Option<usize>,
     limit: Option<usize>,
+    page_token: Option<String>,
     envelope: Option<bool>,
 }
 
@@ -1178,6 +1189,7 @@ struct BatchStrings {
     start: Option<usize>,
     offset: Option<usize>,
     limit: Option<usize>,
+    page_token: Option<String>,
     envelope: Option<bool>,
     pattern: Option<String>,
     min_len: Option<usize>,
@@ -1466,12 +1478,16 @@ fn run_batch_op(
             if a.envelope == Some(false) {
                 eprintln!("warning: functions envelope is always on; envelope:false is ignored");
             }
-            Ok(serde_json::to_value(proj.query().functions_envelope(
-                &filter,
-                a.offset.unwrap_or(0),
-                a.limit.unwrap_or(50),
-            ))
-            .expect("functions envelope serializes"))
+            let page = proj
+                .query()
+                .functions_envelope_pinned(
+                    &filter,
+                    a.offset,
+                    a.limit.unwrap_or(50),
+                    a.page_token.as_deref(),
+                )
+                .map_err(invalid_msg)?;
+            Ok(serde_json::to_value(page).expect("functions envelope serializes"))
         }
         "xrefs" => {
             let a: BatchXrefs = parse_op(tool, params)?;
@@ -1510,6 +1526,7 @@ fn run_batch_op(
                 .map(crate::loader::strings::parse_decode_spec)
                 .transpose()
                 .map_err(invalid_msg)?;
+            let requested_start = a.start.or(a.offset);
             let filter = crate::protocol::StringsRequest {
                 pattern: a.pattern,
                 min_len: a.min_len,
@@ -1525,10 +1542,19 @@ fn run_batch_op(
                 eprintln!("warning: strings envelope is always on; envelope:false is ignored");
             }
             let page = match decode {
-                Some(spec) => {
-                    proj.query().strings_decoded_rows_envelope(&filter, spec, with_xrefs)
-                }
-                None => proj.query().strings_rows_envelope(&filter, with_xrefs),
+                Some(spec) => proj.query().strings_decoded_rows_envelope_pinned(
+                    &filter,
+                    spec,
+                    with_xrefs,
+                    requested_start,
+                    a.page_token.as_deref(),
+                ),
+                None => proj.query().strings_rows_envelope_pinned(
+                    &filter,
+                    with_xrefs,
+                    requested_start,
+                    a.page_token.as_deref(),
+                ),
             }
             .map_err(invalid_msg)?;
             Ok(serde_json::to_value(page).expect("strings envelope serializes"))
@@ -1986,7 +2012,7 @@ impl BinscoutMcp {
 
     #[tool(
         name = "functions",
-        description = "List functions with rename-resolved names, filtered by query/caller/callee/range, paged by offset/limit. range_lo/range_hi are inclusive, range_start/range_end half-open; give one pair. Result is the protocol-1 page envelope with an exact total; rows carry calls_count, and direct callees are one callees query away (depth 1)"
+        description = "List functions with rename-resolved names, filtered by query/caller/callee/range, paged by offset/limit. range_lo/range_hi are inclusive, range_start/range_end half-open; give one pair. Result is the protocol-1 page envelope with an exact total; rows carry calls_count, and direct callees are one callees query away (depth 1). Pass a previous page's page_token to continue on the same snapshot (stale tokens are invalid; offset, if given, must repeat the token's)"
     )]
     async fn functions(&self, p: Parameters<FunctionsParams>) -> Result<String, ErrorData> {
         let p = all_params(p);
@@ -1995,7 +2021,18 @@ impl BinscoutMcp {
         }
         // Cloned before the move into the open so filter errors keep their
         // post-open precedence (a missing binary still reports first).
-        let (query, caller, callee, range_lo, range_hi, range_start, range_end, offset, limit) = (
+        let (
+            query,
+            caller,
+            callee,
+            range_lo,
+            range_hi,
+            range_start,
+            range_end,
+            offset,
+            limit,
+            page_token,
+        ) = (
             p.query.clone(),
             p.caller.clone(),
             p.callee.clone(),
@@ -2005,6 +2042,7 @@ impl BinscoutMcp {
             p.range_end.clone(),
             p.offset,
             p.limit,
+            p.page_token.clone(),
         );
         let entry = self
             .open_owned(
@@ -2035,12 +2073,11 @@ impl BinscoutMcp {
             callee: opt_addr(callee)?,
             range,
         };
-        ok(serde_json::to_value(proj.query().functions_envelope(
-            &filter,
-            offset.unwrap_or(0),
-            limit.unwrap_or(50),
-        ))
-        .expect("functions envelope serializes"))
+        let page = proj
+            .query()
+            .functions_envelope_pinned(&filter, offset, limit.unwrap_or(50), page_token.as_deref())
+            .map_err(error_data)?;
+        ok(serde_json::to_value(page).expect("functions envelope serializes"))
     }
 
     #[tool(
@@ -2420,7 +2457,7 @@ impl BinscoutMcp {
 
     #[tool(
         name = "strings",
-        description = "Extracted strings ordered by address, filtered by pattern/min-len/section, paged by start/limit. Hits in executable memory are hidden unless pattern, section, or include_code is given. Decode renders a read-only obfuscated view: xor:<byte>, xor:0x<HEXKEY> (rolling multi-byte key), add:<byte>, rot:<0-7>, or bare base64 (blob plaintext). offset is a deprecated alias of start. Result is the protocol-1 page envelope with an exact total. With with_xrefs, each row carries its bounded referencing-instruction list"
+        description = "Extracted strings ordered by address, filtered by pattern/min-len/section, paged by start/limit. Hits in executable memory are hidden unless pattern, section, or include_code is given. Decode renders a read-only obfuscated view: xor:<byte>, xor:0x<HEXKEY> (rolling multi-byte key), add:<byte>, rot:<0-7>, or bare base64 (blob plaintext). offset is a deprecated alias of start. Result is the protocol-1 page envelope with an exact total. With with_xrefs, each row carries its bounded referencing-instruction list. Pass a previous page's page_token to continue on the same snapshot (stale tokens are invalid; start, if given, must repeat the token's)"
     )]
     async fn strings(&self, p: Parameters<StringsParams>) -> Result<String, ErrorData> {
         let p = all_params(p);
@@ -2438,7 +2475,7 @@ impl BinscoutMcp {
             .map_err(error_data)?;
         // Cloned before the move into the open; the decode error above keeps
         // its pre-open precedence.
-        let (pattern, min_len, section, include_code, start, offset, limit, with_xrefs) = (
+        let (pattern, min_len, section, include_code, start, offset, limit, with_xrefs, page_token) = (
             p.pattern.clone(),
             p.min_len,
             p.section.clone(),
@@ -2447,6 +2484,7 @@ impl BinscoutMcp {
             p.offset,
             p.limit,
             p.with_xrefs.unwrap_or(false),
+            p.page_token.clone(),
         );
         let entry = self
             .open_owned(
@@ -2458,6 +2496,7 @@ impl BinscoutMcp {
             )
             .await?;
         let proj = entry.lock_project();
+        let requested_start = start.or(offset);
         let filter = crate::protocol::StringsRequest {
             pattern,
             min_len,
@@ -2469,10 +2508,19 @@ impl BinscoutMcp {
         }
         .into();
         let page = match decode {
-            Some(spec) => proj
-                .query()
-                .strings_decoded_rows_envelope(&filter, spec, with_xrefs),
-            None => proj.query().strings_rows_envelope(&filter, with_xrefs),
+            Some(spec) => proj.query().strings_decoded_rows_envelope_pinned(
+                &filter,
+                spec,
+                with_xrefs,
+                requested_start,
+                page_token.as_deref(),
+            ),
+            None => proj.query().strings_rows_envelope_pinned(
+                &filter,
+                with_xrefs,
+                requested_start,
+                page_token.as_deref(),
+            ),
         }
         .map_err(error_data)?;
         ok(serde_json::to_value(page).expect("strings envelope serializes"))
