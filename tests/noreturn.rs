@@ -8,10 +8,11 @@
 
 mod common;
 
+use binscout::Project;
 use binscout::decode::disasm::Arch;
 use binscout::engine::analysis::{DiagnosticKind, analyze, analyze_raw};
 use binscout::format::loader::{BinaryFormat, ImportRef, LoadedBinary, Segment, load};
-use binscout::{FunctionFilter, Project};
+use binscout::project::query::FunctionFilter;
 
 use common::{cleanup, temp_db, tmpdir, write_bin};
 

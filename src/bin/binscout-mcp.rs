@@ -10,7 +10,7 @@ use rmcp::transport::io::stdio;
 /// this must sit above the largest line the handler still answers with a
 /// proper error — a maxed-out `annotations_import` document plus its
 /// JSON-RPC envelope.
-const MAX_LINE_BYTES: usize = binscout::annotations::MAX_TRANSFER_BYTES + 1024 * 1024;
+const MAX_LINE_BYTES: usize = binscout::project::annotations::MAX_TRANSFER_BYTES + 1024 * 1024;
 
 /// Print usage without panicking on a closed stdout pipe: `println!`
 /// panics with exit 101 on EPIPE, but a gone consumer asking for help

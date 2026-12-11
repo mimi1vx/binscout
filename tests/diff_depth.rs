@@ -139,10 +139,10 @@ fn propagation_pairs_unique_neighbours() {
         "fixture B shape"
     );
 
-    let r = binscout::diff::queries(&pa.query(), &pb.query());
+    let r = binscout::project::diff::queries(&pa.query(), &pb.query());
     assert_eq!(
         r.summary,
-        binscout::diff::DiffSummary {
+        binscout::project::diff::DiffSummary {
             matched: 2,
             changed: 2,
             added: 0,
@@ -156,10 +156,16 @@ fn propagation_pairs_unique_neighbours() {
     let first = &r.changed.items[0];
     let second = &r.changed.items[1];
     assert_eq!((first.entry_a, first.entry_b), (0x0B, 0x0B));
-    assert_eq!(first.reason, binscout::diff::MatchReason::Propagated);
+    assert_eq!(
+        first.reason,
+        binscout::project::diff::MatchReason::Propagated
+    );
     assert!(first.similarity.is_none());
     assert_eq!((second.entry_a, second.entry_b), (0x10, 0x19));
-    assert_eq!(second.reason, binscout::diff::MatchReason::Propagated);
+    assert_eq!(
+        second.reason,
+        binscout::project::diff::MatchReason::Propagated
+    );
     assert!(second.similarity.is_none());
     cleanup(&dir);
 }
@@ -169,7 +175,8 @@ fn diff_func_reports_hash_and_position_blocks_with_edits() {
     let dir = tmpdir("diffdepth-branch");
     let (pa, pb) = open_pair(&dir, &branch_a(), &branch_b());
 
-    let r = binscout::diff::diff_func(&pa.query(), 0x0, &pb.query(), 0x0).expect("diff-func");
+    let r =
+        binscout::project::diff::diff_func(&pa.query(), 0x0, &pb.query(), 0x0).expect("diff-func");
     assert_eq!((r.entry_a, r.entry_b), (0x0, 0x0));
     assert_eq!(r.summary.matched_blocks, 3);
     assert_eq!(r.summary.added_blocks, 0);
@@ -178,13 +185,14 @@ fn diff_func_reports_hash_and_position_blocks_with_edits() {
 
     // Head block hash-matches (same IR under shifted targets); the two
     // IR-distinct blocks pair by address-order position.
-    let kinds: Vec<binscout::diff::BlockMatchKind> = r.blocks.iter().map(|b| b.kind).collect();
+    let kinds: Vec<binscout::project::diff::BlockMatchKind> =
+        r.blocks.iter().map(|b| b.kind).collect();
     assert_eq!(
         kinds,
         vec![
-            binscout::diff::BlockMatchKind::Hash,
-            binscout::diff::BlockMatchKind::Position,
-            binscout::diff::BlockMatchKind::Position,
+            binscout::project::diff::BlockMatchKind::Hash,
+            binscout::project::diff::BlockMatchKind::Position,
+            binscout::project::diff::BlockMatchKind::Position,
         ]
     );
     // Head block: four identical rows plus the shifted jump as changed.
@@ -193,28 +201,30 @@ fn diff_func_reports_hash_and_position_blocks_with_edits() {
         r.blocks[0]
             .edits
             .iter()
-            .filter(|e| e.kind == binscout::diff::EditKind::Same)
+            .filter(|e| e.kind == binscout::project::diff::EditKind::Same)
             .count()
             == 4
     );
     // Middle block: mov aligned against xor/inc becomes changed + added,
     // with the shared ret staying same.
-    let kinds: Vec<binscout::diff::EditKind> = r.blocks[1].edits.iter().map(|e| e.kind).collect();
+    let kinds: Vec<binscout::project::diff::EditKind> =
+        r.blocks[1].edits.iter().map(|e| e.kind).collect();
     assert_eq!(
         kinds,
         vec![
-            binscout::diff::EditKind::Changed,
-            binscout::diff::EditKind::Added,
-            binscout::diff::EditKind::Same,
+            binscout::project::diff::EditKind::Changed,
+            binscout::project::diff::EditKind::Added,
+            binscout::project::diff::EditKind::Same,
         ]
     );
     // Taken block: mov against xor-zero becomes changed, ret stays same.
-    let kinds: Vec<binscout::diff::EditKind> = r.blocks[2].edits.iter().map(|e| e.kind).collect();
+    let kinds: Vec<binscout::project::diff::EditKind> =
+        r.blocks[2].edits.iter().map(|e| e.kind).collect();
     assert_eq!(
         kinds,
         vec![
-            binscout::diff::EditKind::Changed,
-            binscout::diff::EditKind::Same,
+            binscout::project::diff::EditKind::Changed,
+            binscout::project::diff::EditKind::Same,
         ]
     );
     assert_eq!(r.summary.same_insns, 6);
@@ -223,11 +233,12 @@ fn diff_func_reports_hash_and_position_blocks_with_edits() {
     assert_eq!(r.summary.removed_insns, 0);
 
     // Interior addresses snap to their containing entries.
-    let snapped = binscout::diff::diff_func(&pa.query(), 0x2, &pb.query(), 0xD).expect("snap");
+    let snapped =
+        binscout::project::diff::diff_func(&pa.query(), 0x2, &pb.query(), 0xD).expect("snap");
     assert_eq!((snapped.entry_a, snapped.entry_b), (0x0, 0x0));
 
     // Unknown addresses are NotFound, not a panic.
-    assert!(binscout::diff::diff_func(&pa.query(), 0x9999, &pb.query(), 0x0).is_err());
+    assert!(binscout::project::diff::diff_func(&pa.query(), 0x9999, &pb.query(), 0x0).is_err());
     cleanup(&dir);
 }
 
@@ -236,30 +247,39 @@ fn diff_func_on_changed_pair_shows_ir_match_edits() {
     let dir = tmpdir("diffdepth-irpair");
     let (pa, pb) = open_pair(&dir, &transfer_a(), &transfer_b());
 
-    let r = binscout::diff::diff_func(&pa.query(), 0xB, &pb.query(), 0xB).expect("diff-func");
+    let r =
+        binscout::project::diff::diff_func(&pa.query(), 0xB, &pb.query(), 0xB).expect("diff-func");
     assert!(r.paired);
-    assert_eq!(r.reason, Some(binscout::diff::MatchReason::IrMatch));
+    assert_eq!(
+        r.reason,
+        Some(binscout::project::diff::MatchReason::IrMatch)
+    );
     assert_eq!(r.blocks.len(), 1);
-    assert_eq!(r.blocks[0].kind, binscout::diff::BlockMatchKind::Hash);
+    assert_eq!(
+        r.blocks[0].kind,
+        binscout::project::diff::BlockMatchKind::Hash
+    );
     // push/mov/mov-imm/pop/ret: only the bumped immediate differs, and the
     // IR keys agree there, so it reports changed rather than added/removed.
     assert_eq!(r.blocks[0].edits.len(), 5);
     let changed: Vec<_> = r.blocks[0]
         .edits
         .iter()
-        .filter(|e| e.kind == binscout::diff::EditKind::Changed)
+        .filter(|e| e.kind == binscout::project::diff::EditKind::Changed)
         .collect();
     assert_eq!(changed.len(), 1);
     assert_ne!(changed[0].text_a, changed[0].text_b);
     assert!(!r.blocks[0].truncated);
 
     // The byte-identical pair reports no reason but still pairs.
-    let same = binscout::diff::diff_func(&pa.query(), 0x0, &pb.query(), 0x0).expect("identical");
+    let same =
+        binscout::project::diff::diff_func(&pa.query(), 0x0, &pb.query(), 0x0).expect("identical");
     assert!(same.paired);
     assert_eq!(same.reason, None);
 
     // An unpaired combination still gets a block delta.
-    let mixed = binscout::diff::diff_func(&pa.query(), 0x0, &pb.query(), 0xB).expect("mixed");
+    let mixed =
+        binscout::project::diff::diff_func(&pa.query(), 0x0, &pb.query(), 0xB).expect("mixed");
     assert!(!mixed.paired);
     assert_eq!(mixed.reason, None);
     assert!(!mixed.blocks.is_empty());
@@ -277,7 +297,8 @@ fn transfer_renames_round_trips_through_import() {
         .rename_function(0xB, "second")
         .expect("rename changed");
 
-    let doc = binscout::diff::transfer_renames(&pa.query(), &pb.query()).expect("transfer");
+    let doc =
+        binscout::project::diff::transfer_renames(&pa.query(), &pb.query()).expect("transfer");
     assert_eq!(doc.annotations.len(), 2);
     assert_eq!(doc.annotations[0].addr, 0x0);
     assert_eq!(doc.annotations[0].rename.as_deref(), Some("first"));
@@ -302,7 +323,8 @@ fn transfer_renames_round_trips_through_import() {
 fn transfer_carries_no_rows_without_renames() {
     let dir = tmpdir("diffdepth-transfer-empty");
     let (pa, pb) = open_pair(&dir, &transfer_a(), &transfer_b());
-    let doc = binscout::diff::transfer_renames(&pa.query(), &pb.query()).expect("transfer");
+    let doc =
+        binscout::project::diff::transfer_renames(&pa.query(), &pb.query()).expect("transfer");
     assert!(doc.annotations.is_empty());
     cleanup(&dir);
 }
@@ -318,7 +340,7 @@ fn diff_pages_lists_under_the_envelope() {
     }
     let (pa, pb) = open_pair(&dir, &[0xC3], &blob);
 
-    let p1 = binscout::diff::queries_page(&pa.query(), &pb.query(), 0, 50);
+    let p1 = binscout::project::diff::queries_page(&pa.query(), &pb.query(), 0, 50);
     assert_eq!(p1.added.total, N);
     assert_eq!(p1.added.items.len(), 50);
     assert_eq!(p1.added.offset, 0);
@@ -329,20 +351,20 @@ fn diff_pages_lists_under_the_envelope() {
     assert_eq!(p1.added.items[49].entry, 49 * STUB.len() as u64);
     assert!(p1.summary.truncated);
 
-    let p2 = binscout::diff::queries_page(&pa.query(), &pb.query(), 1050, 100);
+    let p2 = binscout::project::diff::queries_page(&pa.query(), &pb.query(), 1050, 100);
     assert_eq!(p2.added.total, N);
     assert_eq!(p2.added.items.len(), 50);
     assert_eq!(p2.added.next_offset, None);
 
     // Limits clip to the shared budget; the envelope reports the clip.
-    let p3 = binscout::diff::queries_page(&pa.query(), &pb.query(), 0, 5000);
+    let p3 = binscout::project::diff::queries_page(&pa.query(), &pb.query(), 0, 5000);
     assert_eq!(p3.added.total, N);
     assert_eq!(p3.added.limit, 1024);
     assert_eq!(p3.added.items.len(), 1024);
     assert_eq!(p3.added.next_offset, Some(1024));
 
     // An offset past the end is a normal empty page.
-    let p4 = binscout::diff::queries_page(&pa.query(), &pb.query(), 5000, 10);
+    let p4 = binscout::project::diff::queries_page(&pa.query(), &pb.query(), 5000, 10);
     assert_eq!(p4.added.total, N);
     assert!(p4.added.items.is_empty());
     assert_eq!(p4.added.next_offset, None);

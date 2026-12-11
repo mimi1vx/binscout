@@ -3,14 +3,14 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::annotate::Annotate;
 use crate::engine::analysis::{AnalysisSummary, Xref};
 use crate::error::Result;
 use crate::format::loader::RawOptions;
+use crate::project::annotate::Annotate;
 use crate::project::open::{DebugOptions, OpenInputs, read_open_inputs, reload_binary};
+use crate::project::query::Query;
 use crate::project::snapshot::{LoaderSnapshot, Snapshot, Source};
 use crate::project::store;
-use crate::query::Query;
 use crate::scan::strings::StringHit;
 
 /// Outcome counts from stored snapshot rows, without decoding.
@@ -94,7 +94,7 @@ impl LoaderOpened {
 /// | `p.annotate(addr, rename, comment)` | `p.annotate().set(addr, rename, comment)` |
 /// | `p.save()`, `p.path()`, `p.binary()`, … (identity/persistence) | `p.snapshot().…` |
 /// | `p.snapshot_fresh()` | `p.snapshot().is_fresh()` |
-/// | `binscout::Page`, `binscout::StringsFilter`, row types, `MAX_*` caps | `binscout::protocol::Page`, `binscout::protocol::StringsRequest`, `binscout::query::…` |
+/// | `binscout::Page`, `binscout::StringsFilter`, row types, `MAX_*` caps | `binscout::protocol::Page`, `binscout::protocol::StringsRequest`, `binscout::project::query::…` |
 #[derive(Debug)]
 pub struct Project {
     pub(crate) snapshot: Snapshot,

@@ -14,11 +14,11 @@ use std::process::{Command, Stdio};
 use serde_json::{Value, json};
 
 use binscout::Project;
-use binscout::annotations::{
+use binscout::error::Error;
+use binscout::project::annotations::{
     TYPE_HINT_PREFIX, TypeField, TypeHint, format_type_hint, parse_type_hint, parse_type_hint_json,
     type_hint_json,
 };
-use binscout::error::Error;
 use binscout::project::store::MAX_ANNOTATION_BYTES;
 
 fn sample_hint() -> TypeHint {

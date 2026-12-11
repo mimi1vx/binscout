@@ -34,7 +34,7 @@ pub const PSEUDO_WARNING: &str = "approximate pseudo-C over thin IR: lossy rende
 /// the resolved import name when the source instruction calls through an
 /// import slot or stub, and is absent otherwise. `target_name`, `comment`,
 /// and `string` are render-time listing annotations (see
-/// [`crate::decode::disasm::Insn`]) filled by [`crate::query::Query::pseudo_of`):
+/// [`crate::decode::disasm::Insn`]) filled by [`crate::project::query::Query::pseudo_of`):
 /// the direct target's display name, the annotation at `addr`, and the
 /// referenced string preview. Old rows without these keys still
 /// deserialize.
@@ -215,7 +215,7 @@ pub fn render_rows(rows: &[IrInsn]) -> PseudoRender {
 /// `addi`/`addiw`/`lw`/`ld`/`sw` after `auipc`;
 /// anything else renders unchanged.
 ///
-/// [`crate::query::Query::pseudo_of`] enriches these rows further at render
+/// [`crate::project::query::Query::pseudo_of`] enriches these rows further at render
 /// time (target names in call/goto text, string-literal and comment
 /// suffixes, plus the additive `target_name`/`comment`/`string` fields).
 ///

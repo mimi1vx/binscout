@@ -1,7 +1,7 @@
 //! Bindiff-lite: function-level diff between two binaries, plus
 //! per-function block/instruction detail.
 //!
-//! Takes two read-only [`crate::query::Query`]s and matches their
+//! Takes two read-only [`crate::project::query::Query`]s and matches their
 //! functions by content, never by address: two builds of one fixture may
 //! shift every entry, so entry equality proves nothing. Each function gets
 //! a fingerprint of its raw bytes, its normalized IR, and its xref shape;
@@ -55,8 +55,8 @@
 //! blocks pair by address-order position, and every matched block carries
 //! a bounded instruction-level edit script. [`transfer_renames`] maps side-A
 //! renames through the pairing to side-B entries and wraps them in an
-//! [`crate::annotations::AnnotationDocument`] for side B, ready for
-//! [`crate::annotate::Annotate::import_annotations`].
+//! [`crate::project::annotations::AnnotationDocument`] for side B, ready for
+//! [`crate::project::annotate::Annotate::import_annotations`].
 //!
 //! Strictly read-only: this module only reads the two in-memory projects,
 //! which callers must open without saving. The transfer document is data,
@@ -72,7 +72,8 @@ use crate::decode::disasm::Insn;
 use crate::decode::ir::IrOp;
 use crate::engine::analysis::{BasicBlock, Function};
 use crate::error::{Error, Result};
-use crate::{protocol::addr_hex, query::Query};
+use crate::project::query::Query;
+use crate::protocol::addr_hex;
 
 /// Minimum IR-op multiset Jaccard similarity for a fuzzy `changed` pair.
 ///
@@ -239,7 +240,7 @@ pub struct DiffReport {
     /// Matched-but-differing pairs, ordered by `(entry_a, entry_b)` (paged).
     pub changed: crate::protocol::Page<ChangedRow>,
     /// Side-B rename transfer document, when requested.
-    pub transfer: Option<crate::annotations::AnnotationDocument>,
+    pub transfer: Option<crate::project::annotations::AnnotationDocument>,
 }
 
 /// How one pair of blocks in [`diff_func`] was matched.
@@ -930,7 +931,7 @@ fn match_all(a: &Query<'_>, b: &Query<'_>, fa: &[Fingerprint], fb: &[Fingerprint
 /// Every identical and `changed` pair maps side A's stored rename (raw
 /// export/symbol names are never transferred, only analyst renames) onto
 /// the side-B entry; the result carries side B's SHA-256, size, and loader
-/// mapping, so it imports through [`crate::annotate::Annotate::import_annotations`]
+/// mapping, so it imports through [`crate::project::annotate::Annotate::import_annotations`]
 /// unchanged. Pairs with no side-A rename contribute no row. Read-only:
 /// neither project nor sidecar is touched — the caller applies the
 /// document explicitly (CLI `--transfer-renames` embeds it in the report;
@@ -942,7 +943,7 @@ fn match_all(a: &Query<'_>, b: &Query<'_>, fa: &[Fingerprint], fb: &[Fingerprint
 pub fn transfer_renames(
     a: &Query<'_>,
     b: &Query<'_>,
-) -> Result<crate::annotations::AnnotationDocument> {
+) -> Result<crate::project::annotations::AnnotationDocument> {
     let fa = fingerprints(a);
     let fb = fingerprints(b);
     let full = match_all(a, b, &fa, &fb);
@@ -960,14 +961,14 @@ pub fn transfer_renames(
             .and_then(|ann| ann.name.clone())
             .filter(|s| !s.is_empty())
         {
-            rows.push(crate::annotations::AnnotationRow {
+            rows.push(crate::project::annotations::AnnotationRow {
                 addr: fb[j].entry,
                 rename: Some(name),
                 comment: None,
             });
         }
     }
-    crate::annotations::transfer_document(
+    crate::project::annotations::transfer_document(
         rows,
         &|addr| b.analysis().functions.contains_key(&addr),
         b.ensure_sha256()?,

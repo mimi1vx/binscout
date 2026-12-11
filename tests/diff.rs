@@ -64,10 +64,10 @@ fn lib_diff_reports_added_removed_changed() {
         "fixture B shape"
     );
 
-    let r = binscout::diff::queries(&pa.query(), &pb.query());
+    let r = binscout::project::diff::queries(&pa.query(), &pb.query());
     assert_eq!(
         r.summary,
-        binscout::diff::DiffSummary {
+        binscout::project::diff::DiffSummary {
             matched: 1,
             changed: 1,
             added: 1,
@@ -81,7 +81,7 @@ fn lib_diff_reports_added_removed_changed() {
     assert_eq!(r.changed.items.len(), 1);
     let c = &r.changed.items[0];
     assert_eq!((c.entry_a, c.entry_b), (0x14, 0x14));
-    assert_eq!(c.reason, binscout::diff::MatchReason::IrMatch);
+    assert_eq!(c.reason, binscout::project::diff::MatchReason::IrMatch);
     assert!(c.similarity.is_none(), "only fuzzy sets similarity");
     assert_eq!(c.ir_hash_a, c.ir_hash_b);
     assert_ne!(c.bytes_hash_a, c.bytes_hash_b);
@@ -120,14 +120,14 @@ fn lib_diff_same_export_new_body_is_name_match() {
     assert_eq!(p1.snapshot().analysis().functions.len(), 1);
     assert_eq!(p2.snapshot().analysis().functions.len(), 1);
 
-    let r = binscout::diff::queries(&p1.query(), &p2.query());
+    let r = binscout::project::diff::queries(&p1.query(), &p2.query());
     assert_eq!(r.summary.matched, 0);
     assert_eq!(r.summary.added, 0);
     assert_eq!(r.summary.removed, 0);
     assert_eq!(r.changed.total, 1);
     let c = &r.changed.items[0];
     assert_eq!((c.entry_a, c.entry_b), (BASIC_ENTRY_VA, BASIC_ENTRY_VA));
-    assert_eq!(c.reason, binscout::diff::MatchReason::NameMatch);
+    assert_eq!(c.reason, binscout::project::diff::MatchReason::NameMatch);
     assert_eq!(c.name_a.as_deref(), Some("basic_entry"));
     assert_eq!(c.name_b.as_deref(), Some("basic_entry"));
     cleanup(&dir);
@@ -169,7 +169,7 @@ fn lib_diff_func_rows_carry_renames_without_affecting_pairing() {
         .rename_function(0x14, "beta")
         .expect("rename changed B");
 
-    let r = binscout::diff::queries(&pa.query(), &pb.query());
+    let r = binscout::project::diff::queries(&pa.query(), &pb.query());
     assert_eq!(r.summary.matched, 1);
     assert_eq!(r.summary.changed, 1);
     assert_eq!(r.summary.added, 1);
@@ -187,7 +187,7 @@ fn lib_diff_func_rows_carry_renames_without_affecting_pairing() {
     assert_eq!(r.changed.total, 1);
     let c = &r.changed.items[0];
     assert_eq!((c.entry_a, c.entry_b), (0x14, 0x14));
-    assert_eq!(c.reason, binscout::diff::MatchReason::IrMatch);
+    assert_eq!(c.reason, binscout::project::diff::MatchReason::IrMatch);
     cleanup(&dir);
 }
 
@@ -240,7 +240,7 @@ fn cli_diff_reports_added_removed_changed_and_writes_nothing() {
 
 #[test]
 fn diff_match_threshold_is_documented_value() {
-    assert_eq!(binscout::diff::FUZZY_SIMILARITY_THRESHOLD, 0.8);
+    assert_eq!(binscout::project::diff::FUZZY_SIMILARITY_THRESHOLD, 0.8);
 }
 
 /// Caller plus leaf on both sides; the caller is byte-identical while
@@ -285,14 +285,14 @@ fn lib_diff_fuzzy_pairs_leaf_with_extra_nop() {
         "fixture B shape"
     );
 
-    let r = binscout::diff::queries(&pa.query(), &pb.query());
+    let r = binscout::project::diff::queries(&pa.query(), &pb.query());
     assert_eq!(r.summary.matched, 0);
     assert_eq!(r.summary.added, 0);
     assert_eq!(r.summary.removed, 0);
     assert_eq!(r.changed.items.len(), 1);
     let c = &r.changed.items[0];
     assert_eq!((c.entry_a, c.entry_b), (0, 0));
-    assert_eq!(c.reason, binscout::diff::MatchReason::Fuzzy);
+    assert_eq!(c.reason, binscout::project::diff::MatchReason::Fuzzy);
     let sim = c.similarity.expect("fuzzy records similarity");
     assert!((sim - 5.0 / 6.0).abs() < 1e-9, "got {sim}");
     assert_ne!(c.bytes_hash_a, c.bytes_hash_b);
@@ -320,10 +320,10 @@ fn lib_diff_fuzzy_pairs_called_leaf_with_extra_nop() {
         "fixture B shape"
     );
 
-    let r = binscout::diff::queries(&pa.query(), &pb.query());
+    let r = binscout::project::diff::queries(&pa.query(), &pb.query());
     assert_eq!(
         r.summary,
-        binscout::diff::DiffSummary {
+        binscout::project::diff::DiffSummary {
             matched: 1,
             changed: 1,
             added: 0,
@@ -334,7 +334,7 @@ fn lib_diff_fuzzy_pairs_called_leaf_with_extra_nop() {
     assert_eq!(r.changed.items.len(), 1);
     let c = &r.changed.items[0];
     assert_eq!((c.entry_a, c.entry_b), (0x14, 0x14));
-    assert_eq!(c.reason, binscout::diff::MatchReason::Fuzzy);
+    assert_eq!(c.reason, binscout::project::diff::MatchReason::Fuzzy);
     let sim = c.similarity.expect("fuzzy records similarity");
     assert!((sim - 5.0 / 6.0).abs() < 1e-9, "got {sim}");
     cleanup(&dir);
@@ -366,7 +366,7 @@ fn lib_diff_large_identical_pair_matches_all() {
         "fixture B shape"
     );
 
-    let r = binscout::diff::queries(&pa.query(), &pb.query());
+    let r = binscout::project::diff::queries(&pa.query(), &pb.query());
     assert_eq!(r.summary.matched, N);
     assert_eq!(r.summary.changed, 0);
     assert_eq!(r.summary.added, 0);
@@ -404,7 +404,7 @@ fn lib_diff_summary_counts_survive_truncation() {
         "fixture B shape"
     );
 
-    let r = binscout::diff::queries(&pa.query(), &pb.query());
+    let r = binscout::project::diff::queries(&pa.query(), &pb.query());
     assert_eq!(r.summary.matched, 0);
     assert_eq!(r.summary.changed, 0);
     assert_eq!(r.summary.removed, 1);
@@ -425,7 +425,7 @@ fn lib_diff_summary_counts_survive_truncation() {
     );
 
     // Second page walks on from next_offset with its own total.
-    let p2 = binscout::diff::queries_page(&pa.query(), &pb.query(), 1024, 1024);
+    let p2 = binscout::project::diff::queries_page(&pa.query(), &pb.query(), 1024, 1024);
     assert_eq!(p2.added.total, N);
     assert_eq!(p2.added.items.len(), N - 1024);
     assert_eq!(p2.added.next_offset, None);

@@ -616,9 +616,11 @@ fn pdb_end_to_end_names_and_bounds() {
         2,
         "two pdb rows attach"
     );
-    let rows = p
-        .query()
-        .functions_filtered(&binscout::FunctionFilter::default(), 0, 1024);
+    let rows = p.query().functions_filtered(
+        &binscout::project::query::FunctionFilter::default(),
+        0,
+        1024,
+    );
     let names: Vec<String> = rows
         .iter()
         .filter_map(|f| f["name"].as_str().map(str::to_string))

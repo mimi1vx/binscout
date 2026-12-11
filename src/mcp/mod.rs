@@ -34,8 +34,9 @@ use rmcp::ErrorData;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{ServerHandler, tool, tool_handler, tool_router};
 
+use crate::project::query::FunctionFilter;
 use crate::protocol::{MAX_BATCH_BYTES, MAX_BATCH_OPS, parse_addr};
-use crate::{FunctionFilter, Project, parse_xref_kind};
+use crate::{Project, parse_xref_kind};
 
 /// Explicit raw mapping for MCP binary-taking tools.
 ///
@@ -301,7 +302,7 @@ fn hint_envelope(proj: &Project, addr: u64) -> Result<serde_json::Value, ErrorDa
     Ok(serde_json::json!({
         "addr": addr_json,
         "addr_hex": addr_hex,
-        "hint": hint.map(|h| crate::annotations::type_hint_json(&h)),
+        "hint": hint.map(|h| crate::project::annotations::type_hint_json(&h)),
     }))
 }
 
@@ -1695,13 +1696,13 @@ impl BinscoutMcp {
             .map(crate::parse_bytes_as)
             .transpose()
             .map_err(error_data)?
-            .unwrap_or(crate::query::BytesAs::U8);
+            .unwrap_or(crate::project::query::BytesAs::U8);
         let endian = endian_s
             .as_deref()
             .map(crate::parse_bytes_endian)
             .transpose()
             .map_err(error_data)?
-            .unwrap_or(crate::query::BytesEndian::Le);
+            .unwrap_or(crate::project::query::BytesEndian::Le);
         match as_type {
             Some(hint) => proj
                 .query()
@@ -2607,10 +2608,11 @@ impl BinscoutMcp {
         let (entry_a, entry_b) = (entry_a?, entry_b?);
         let report = if Arc::ptr_eq(&entry_a, &entry_b) {
             let proj = entry_a.lock_project();
-            let mut report = crate::diff::queries_page(&proj.query(), &proj.query(), offset, limit);
+            let mut report =
+                crate::project::diff::queries_page(&proj.query(), &proj.query(), offset, limit);
             if transfer {
                 report.transfer = Some(
-                    crate::diff::transfer_renames(&proj.query(), &proj.query())
+                    crate::project::diff::transfer_renames(&proj.query(), &proj.query())
                         .map_err(error_data)?,
                 );
             }
@@ -2618,20 +2620,24 @@ impl BinscoutMcp {
         } else if Arc::as_ptr(&entry_a) < Arc::as_ptr(&entry_b) {
             let a = entry_a.lock_project();
             let b = entry_b.lock_project();
-            let mut report = crate::diff::queries_page(&a.query(), &b.query(), offset, limit);
+            let mut report =
+                crate::project::diff::queries_page(&a.query(), &b.query(), offset, limit);
             if transfer {
                 report.transfer = Some(
-                    crate::diff::transfer_renames(&a.query(), &b.query()).map_err(error_data)?,
+                    crate::project::diff::transfer_renames(&a.query(), &b.query())
+                        .map_err(error_data)?,
                 );
             }
             report
         } else {
             let b = entry_b.lock_project();
             let a = entry_a.lock_project();
-            let mut report = crate::diff::queries_page(&a.query(), &b.query(), offset, limit);
+            let mut report =
+                crate::project::diff::queries_page(&a.query(), &b.query(), offset, limit);
             if transfer {
                 report.transfer = Some(
-                    crate::diff::transfer_renames(&a.query(), &b.query()).map_err(error_data)?,
+                    crate::project::diff::transfer_renames(&a.query(), &b.query())
+                        .map_err(error_data)?,
                 );
             }
             report
@@ -2667,16 +2673,18 @@ impl BinscoutMcp {
         let (entry_a, entry_b) = (entry_a?, entry_b?);
         let report = if Arc::ptr_eq(&entry_a, &entry_b) {
             let proj = entry_a.lock_project();
-            crate::diff::diff_func(&proj.query(), addr_a, &proj.query(), addr_b)
+            crate::project::diff::diff_func(&proj.query(), addr_a, &proj.query(), addr_b)
                 .map_err(error_data)?
         } else if Arc::as_ptr(&entry_a) < Arc::as_ptr(&entry_b) {
             let a = entry_a.lock_project();
             let b = entry_b.lock_project();
-            crate::diff::diff_func(&a.query(), addr_a, &b.query(), addr_b).map_err(error_data)?
+            crate::project::diff::diff_func(&a.query(), addr_a, &b.query(), addr_b)
+                .map_err(error_data)?
         } else {
             let b = entry_b.lock_project();
             let a = entry_a.lock_project();
-            crate::diff::diff_func(&a.query(), addr_a, &b.query(), addr_b).map_err(error_data)?
+            crate::project::diff::diff_func(&a.query(), addr_a, &b.query(), addr_b)
+                .map_err(error_data)?
         };
         ok(serde_json::to_value(report).expect("func diff report serializes"))
     }
@@ -2713,9 +2721,9 @@ impl BinscoutMcp {
         let proj = entry.lock_project();
         let addr = parse_addr(&addr_s).map_err(error_data)?;
         let input = match (asm, bytes) {
-            (Some(text), None) => crate::patch::PatchInput::Asm(text),
-            (None, Some(text)) => crate::patch::PatchInput::Bytes(
-                crate::patch::parse_patch_bytes(&text).map_err(error_data)?,
+            (Some(text), None) => crate::project::patch::PatchInput::Asm(text),
+            (None, Some(text)) => crate::project::patch::PatchInput::Bytes(
+                crate::project::patch::parse_patch_bytes(&text).map_err(error_data)?,
             ),
             (Some(_), Some(_)) => {
                 return Err(invalid_params("patch takes exactly one of asm/bytes"));
@@ -2729,8 +2737,10 @@ impl BinscoutMcp {
         let mut value = serde_json::to_value(&preview).expect("patch preview serializes");
         if let Some(out) = &out_confined {
             let fmt = match format {
-                Some(name) => crate::patch::parse_patch_format(&name).map_err(error_data)?,
-                None => crate::patch::PatchFileFormat::Json,
+                Some(name) => {
+                    crate::project::patch::parse_patch_format(&name).map_err(error_data)?
+                }
+                None => crate::project::patch::PatchFileFormat::Json,
             };
             let summary = proj
                 .query()

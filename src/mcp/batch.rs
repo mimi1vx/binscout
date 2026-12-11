@@ -1,7 +1,8 @@
 use std::path::Path;
 
+use crate::project::query::FunctionFilter;
 use crate::protocol::parse_addr;
-use crate::{FunctionFilter, Project, parse_xref_kind};
+use crate::{Project, parse_xref_kind};
 
 use super::{confine_with_root, warn};
 
@@ -262,7 +263,7 @@ pub(super) fn run_batch_op(
             Ok(serde_json::json!({
                 "addr": addr_json,
                 "addr_hex": addr_hex,
-                "hint": hint.map(|h| crate::annotations::type_hint_json(&h)),
+                "hint": hint.map(|h| crate::project::annotations::type_hint_json(&h)),
             }))
         }
         "blocks" => {
@@ -322,14 +323,14 @@ pub(super) fn run_batch_op(
                 .map(crate::parse_bytes_as)
                 .transpose()
                 .map_err(invalid_msg)?
-                .unwrap_or(crate::query::BytesAs::U8);
+                .unwrap_or(crate::project::query::BytesAs::U8);
             let endian = a
                 .endian
                 .as_deref()
                 .map(crate::parse_bytes_endian)
                 .transpose()
                 .map_err(invalid_msg)?
-                .unwrap_or(crate::query::BytesEndian::Le);
+                .unwrap_or(crate::project::query::BytesEndian::Le);
             match as_type {
                 Some(hint) => proj
                     .query().bytes_view_as_type(addr, a.len, as_, endian, hint)

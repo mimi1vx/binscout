@@ -1,7 +1,7 @@
 //! Write view over one snapshot: renames, comments, seeds, imports.
 //!
 //! [`Annotate`] borrows a [`Snapshot`] mutably and
-//! owns every persisting operation; reads live on [`Query`](crate::query::Query).
+//! owns every persisting operation; reads live on [`Query`](crate::project::query::Query).
 //! Writers validate fully before touching memory or disk, persist through
 //! the single-row fast path or a full snapshot rewrite, and update memory
 //! only after the commit succeeds.
@@ -63,9 +63,9 @@ impl<'a> Annotate<'a> {
     /// single-row transaction when the cached snapshot matches, else a full
     /// snapshot rewrite. Structured struct-layout/sizeof hints also travel
     /// through this channel: format them with
-    /// [`crate::annotations::format_type_hint`] (or store them directly
+    /// [`crate::project::annotations::format_type_hint`] (or store them directly
     /// with [`Annotate::set_type_hint`]) and read them back with
-    /// [`crate::query::Query::type_hint_at`]; they are never validated against the
+    /// [`crate::project::query::Query::type_hint_at`]; they are never validated against the
     /// binary.
     ///
     /// # Errors
@@ -148,7 +148,7 @@ impl<'a> Annotate<'a> {
         };
         match fast {
             store::AnnotationSave::Fast => {
-                crate::annotations::apply_changes(&mut self.0.annotations, &changes);
+                crate::project::annotations::apply_changes(&mut self.0.annotations, &changes);
             }
             store::AnnotationSave::NeedsFull => {
                 self.persist_merged(changes, BTreeMap::new())?;
@@ -221,7 +221,7 @@ impl<'a> Annotate<'a> {
     }
     /// Store a structured struct-layout/sizeof hint at `addr`.
     ///
-    /// Formats `hint` with [`crate::annotations::format_type_hint`] and
+    /// Formats `hint` with [`crate::project::annotations::format_type_hint`] and
     /// stores it as an ordinary comment, so the any-address contract, the
     /// 8 KiB cap, the immediate persistence, and the export/import
     /// round-trip all behave exactly like [`Annotate::set_comment`]. There
@@ -232,15 +232,19 @@ impl<'a> Annotate<'a> {
     /// [`Error::Invalid`] on hint shape violations,
     /// [`Error::Limit`] when the formatted hint exceeds 8 KiB,
     /// [`Error::Storage`] when the annotation cannot be persisted.
-    pub fn set_type_hint(&mut self, addr: u64, hint: &crate::annotations::TypeHint) -> Result<()> {
-        let comment = crate::annotations::format_type_hint(hint)?;
+    pub fn set_type_hint(
+        &mut self,
+        addr: u64,
+        hint: &crate::project::annotations::TypeHint,
+    ) -> Result<()> {
+        let comment = crate::project::annotations::format_type_hint(hint)?;
         self.set_comment(addr, &comment)
     }
     /// Store a structured struct-layout/sizeof hint from its wire JSON.
     ///
     /// Parses `json` as the `{"kind":"struct",..}` object
-    /// [`crate::annotations::format_type_hint`] emits (see
-    /// [`crate::annotations::parse_type_hint_json`]) and stores it exactly
+    /// [`crate::project::annotations::format_type_hint`] emits (see
+    /// [`crate::project::annotations::parse_type_hint_json`]) and stores it exactly
     /// like [`Annotate::set_type_hint`]: any address, the 8 KiB cap,
     /// immediate persistence, and the export/import round-trip. An empty
     /// (or whitespace-only) `json` clears the hint, mirroring the empty
@@ -258,16 +262,16 @@ impl<'a> Annotate<'a> {
                 .0
                 .annotation(addr)
                 .and_then(|a| a.comment.as_deref())
-                .is_some_and(|c| c.starts_with(crate::annotations::TYPE_HINT_PREFIX));
+                .is_some_and(|c| c.starts_with(crate::project::annotations::TYPE_HINT_PREFIX));
             if carries {
                 self.set_comment(addr, "")?;
             }
             return Ok(());
         }
-        let hint = crate::annotations::parse_type_hint_json(json)?;
+        let hint = crate::project::annotations::parse_type_hint_json(json)?;
         self.set_type_hint(addr, &hint)
     }
-    /// Import a document from [`crate::query::Query::export_annotations`] atomically.
+    /// Import a document from [`crate::project::query::Query::export_annotations`] atomically.
     ///
     /// The whole document is validated before a single transaction:
     /// identity, mapping, duplicates, budgets, rename targets, seed modes,
@@ -294,10 +298,10 @@ impl<'a> Annotate<'a> {
         &mut self,
         document: &str,
         overwrite: bool,
-    ) -> Result<crate::annotations::ImportSummary> {
-        let doc = crate::annotations::parse_document(document)?;
+    ) -> Result<crate::project::annotations::ImportSummary> {
+        let doc = crate::project::annotations::parse_document(document)?;
         let is_function = |addr: u64| self.0.analysis.functions.contains_key(&addr);
-        let changes = crate::annotations::validate_document(
+        let changes = crate::project::annotations::validate_document(
             &doc,
             self.0.ensure_sha256()?,
             self.0.size(),
@@ -306,13 +310,13 @@ impl<'a> Annotate<'a> {
             &self.0.annotations,
             overwrite,
         )?;
-        let seed_changes = crate::annotations::validate_seed_rows(
+        let seed_changes = crate::project::annotations::validate_seed_rows(
             &doc.func_seeds,
             self.0.binary().arch,
             &self.0.func_seeds,
             overwrite,
         )?;
-        let summary = crate::annotations::ImportSummary {
+        let summary = crate::project::annotations::ImportSummary {
             rows: doc.annotations.len() + doc.func_seeds.len(),
             changed: changes.len() + seed_changes.len(),
         };
@@ -326,7 +330,7 @@ impl<'a> Annotate<'a> {
             };
             match fast {
                 store::AnnotationSave::Fast => {
-                    crate::annotations::apply_changes(&mut self.0.annotations, &changes);
+                    crate::project::annotations::apply_changes(&mut self.0.annotations, &changes);
                 }
                 store::AnnotationSave::NeedsFull => {
                     self.persist_merged(changes, BTreeMap::new())?;
@@ -403,7 +407,7 @@ impl<'a> Annotate<'a> {
         )?;
         db.compact(redb::CompactionMode::Balanced)
             .map_err(|e| Error::Storage(format!("compact {}: {e}", self.0.db_path().display())))?;
-        crate::annotations::apply_changes(&mut self.0.annotations, &ann_changes);
+        crate::project::annotations::apply_changes(&mut self.0.annotations, &ann_changes);
         // Seeds adopt the merged map wholesale: the saved analysis was
         // taken over exactly these rows.
         self.0.func_seeds = merged_seeds;
@@ -452,15 +456,15 @@ impl<'a> Annotate<'a> {
         };
         match base {
             Some((mut annotations, mut seeds)) => {
-                crate::annotations::apply_changes(&mut annotations, ann_changes);
-                crate::annotations::apply_seed_changes(&mut seeds, seed_changes);
+                crate::project::annotations::apply_changes(&mut annotations, ann_changes);
+                crate::project::annotations::apply_seed_changes(&mut seeds, seed_changes);
                 Ok((annotations, seeds))
             }
             None => {
                 let mut annotations = self.0.annotations.clone();
-                crate::annotations::apply_changes(&mut annotations, ann_changes);
+                crate::project::annotations::apply_changes(&mut annotations, ann_changes);
                 let mut seeds = self.0.func_seeds.clone();
-                crate::annotations::apply_seed_changes(&mut seeds, seed_changes);
+                crate::project::annotations::apply_seed_changes(&mut seeds, seed_changes);
                 Ok((annotations, seeds))
             }
         }

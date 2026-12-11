@@ -1932,7 +1932,7 @@ fn annotations_export_import_parity_and_atomicity() {
     // string before validation (residual allocation risk documented on the
     // tool), but the core 16 MiB cap still rejects it with no write.
     let db_d = temp_db(&dir, "d").display().to_string();
-    let huge = "x".repeat(binscout::annotations::MAX_TRANSFER_BYTES + 1);
+    let huge = "x".repeat(binscout::project::annotations::MAX_TRANSFER_BYTES + 1);
     let lines = vec![
         req(
             1,

@@ -1214,8 +1214,8 @@ fn functions_filter(
     caller: Option<String>,
     callee: Option<String>,
     range: Option<Vec<String>>,
-) -> binscout::error::Result<binscout::FunctionFilter> {
-    Ok(binscout::FunctionFilter {
+) -> binscout::error::Result<binscout::project::query::FunctionFilter> {
+    Ok(binscout::project::query::FunctionFilter {
         query,
         caller: caller
             .map(|s| binscout::protocol::parse_addr(&s))
@@ -1248,7 +1248,7 @@ fn functions(
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
-    filter: &binscout::FunctionFilter,
+    filter: &binscout::project::query::FunctionFilter,
     offset: Option<usize>,
     limit: usize,
     page_token: Option<&str>,
@@ -1426,7 +1426,7 @@ fn type_hint(
     Ok(serde_json::json!({
         "addr": addr_json,
         "addr_hex": addr_hex,
-        "hint": hint.map(|h| binscout::annotations::type_hint_json(&h)),
+        "hint": hint.map(|h| binscout::project::annotations::type_hint_json(&h)),
     }))
 }
 
@@ -2033,9 +2033,12 @@ fn bindiff(
         binscout::open_mapped_with_import_root(binary_a, db_a, raw, fat_arch, debug, import_root)?;
     let b =
         binscout::open_mapped_with_import_root(binary_b, db_b, raw, fat_arch, debug, import_root)?;
-    let mut report = binscout::diff::queries_page(&a.query(), &b.query(), offset, limit);
+    let mut report = binscout::project::diff::queries_page(&a.query(), &b.query(), offset, limit);
     if transfer_renames {
-        report.transfer = Some(binscout::diff::transfer_renames(&a.query(), &b.query())?);
+        report.transfer = Some(binscout::project::diff::transfer_renames(
+            &a.query(),
+            &b.query(),
+        )?);
     }
     Ok(serde_json::to_value(report).expect("diff report serializes"))
 }
@@ -2071,7 +2074,7 @@ fn diff_func(
         binscout::open_mapped_with_import_root(binary_a, db_a, raw, fat_arch, debug, import_root)?;
     let b =
         binscout::open_mapped_with_import_root(binary_b, db_b, raw, fat_arch, debug, import_root)?;
-    let report = binscout::diff::diff_func(
+    let report = binscout::project::diff::diff_func(
         &a.query(),
         binscout::protocol::parse_addr(addr_a)?,
         &b.query(),
@@ -2114,10 +2117,10 @@ fn patch(
         .transpose()?;
     let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     let input = match (asm, bytes) {
-        (Some(text), None) => binscout::patch::PatchInput::Asm(text.to_string()),
-        (None, Some(text)) => {
-            binscout::patch::PatchInput::Bytes(binscout::patch::parse_patch_bytes(text)?)
-        }
+        (Some(text), None) => binscout::project::patch::PatchInput::Asm(text.to_string()),
+        (None, Some(text)) => binscout::project::patch::PatchInput::Bytes(
+            binscout::project::patch::parse_patch_bytes(text)?,
+        ),
         (Some(_), Some(_)) => {
             return Err(binscout::error::Error::Invalid(
                 "--asm and --bytes are exclusive".to_string(),
@@ -2135,8 +2138,8 @@ fn patch(
     let mut value = serde_json::to_value(&preview).expect("patch preview serializes");
     if let Some(out) = out_confined.as_deref() {
         let fmt = match format {
-            Some(name) => binscout::patch::parse_patch_format(name)?,
-            None => binscout::patch::PatchFileFormat::Json,
+            Some(name) => binscout::project::patch::parse_patch_format(name)?,
+            None => binscout::project::patch::PatchFileFormat::Json,
         };
         let summary = p.query().write_patch_file(&preview, out, fmt)?;
         for (key, val) in summary.as_object().expect("summary is an object") {
@@ -2152,8 +2155,8 @@ fn patch(
 /// post-read length re-check closes stat-then-read growth races. The core
 /// import enforces the same cap again, so this is an allocation guard only.
 fn read_transfer_document(path: &std::path::Path) -> binscout::error::Result<String> {
-    use binscout::annotations::MAX_TRANSFER_BYTES;
     use binscout::error::Error;
+    use binscout::project::annotations::MAX_TRANSFER_BYTES;
     let meta = std::fs::metadata(path).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => Error::NotFound(path.display().to_string()),
         _ => Error::Io(format!("stat {}: {e}", path.display())),

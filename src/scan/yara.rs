@@ -6,7 +6,7 @@
 //! never bridge or double-report: hits deduplicate by
 //! `(addr, rule, pattern)`. Every hit maps to its virtual address plus the
 //! covering file-backed section and containing function (see
-//! [`Query::scan_yara`](crate::query::Query::scan_yara)).
+//! [`Query::scan_yara`](crate::project::query::Query::scan_yara)).
 //!
 //! The `yara` cargo feature (off by default) enables the real scanner with
 //! `yara-x` default features disabled: plain string/hex/regex rules work,
@@ -30,7 +30,7 @@ pub const MAX_YARA_HITS: usize = 100_000;
 
 /// File offset of the byte at `va`, if file-backed.
 ///
-/// Mirrors the [`Query::search_bytes`](crate::query::Query::search_bytes)
+/// Mirrors the [`Query::search_bytes`](crate::project::query::Query::search_bytes)
 /// provenance: the covering file-backed section first, the raw-blob offset
 /// for section-less raw mappings, else null.
 pub(crate) fn file_off_of(va: u64, binary: &LoadedBinary) -> Option<u64> {
@@ -80,7 +80,7 @@ pub(crate) fn section_of(va: u64, binary: &LoadedBinary) -> Option<String> {
 /// are recomputed on serialize and ignored on deserialize. `file_off` is
 /// the byte's file offset and `section` the covering file-backed section
 /// name (null for zero-fill/BSS and section-less ranges, following
-/// [`Query::search_bytes`](crate::query::Query::search_bytes)). `func` is the
+/// [`Query::search_bytes`](crate::project::query::Query::search_bytes)). `func` is the
 /// entry of the containing function (null when in no function) and
 /// `func_name` its rename-resolved display name.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]

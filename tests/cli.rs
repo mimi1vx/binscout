@@ -1629,7 +1629,7 @@ fn annotations_import_conflicts_mismatches_and_atomicity() {
         &dir.display().to_string(),
     ]);
     assert!(!ok && v.get("error").is_some(), "directory input: {v}");
-    let big = vec![b'x'; binscout::annotations::MAX_TRANSFER_BYTES + 1];
+    let big = vec![b'x'; binscout::project::annotations::MAX_TRANSFER_BYTES + 1];
     std::fs::write(dir.join("big.json"), &big).expect("write oversized");
     let (ok, v) = run(&[
         "--db",
@@ -1934,9 +1934,9 @@ fn loader_only_open_matches_full_open() {
         "type_hint_at"
     );
 
-    let as_u8 = binscout::query::BytesAs::U8;
-    let as_cstr = binscout::query::BytesAs::CStr;
-    let le = binscout::query::BytesEndian::Le;
+    let as_u8 = binscout::project::query::BytesAs::U8;
+    let as_cstr = binscout::project::query::BytesAs::CStr;
+    let le = binscout::project::query::BytesEndian::Le;
     for (addr, len, as_view) in [(0u64, 16usize, as_u8), (string_base, 32usize, as_cstr)] {
         assert_eq!(
             serde_json::to_value(
@@ -2117,8 +2117,8 @@ fn loader_opened_query_matches_cached_and_fresh() {
         "strings envelope"
     );
     let (as_u8, le) = (
-        binscout::query::BytesAs::U8,
-        binscout::query::BytesEndian::Le,
+        binscout::project::query::BytesAs::U8,
+        binscout::project::query::BytesEndian::Le,
     );
     assert_eq!(
         serde_json::to_value(

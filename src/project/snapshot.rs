@@ -509,7 +509,7 @@ impl Snapshot {
     /// Hex SHA-256 of the binary bytes the analysis was taken over.
     ///
     /// Cryptographic identity for portable annotation interchange (see
-    /// [`crate::query::Query::export_annotations`]); the 64-bit
+    /// [`crate::project::query::Query::export_annotations`]); the 64-bit
     /// [`Snapshot::content_hash`] only detects "binary changed, re-analyze".
     /// Together with [`Snapshot::size`] it gates the snapshot cache in
     /// [`store::load_cached`], so a hash collision cannot replay another

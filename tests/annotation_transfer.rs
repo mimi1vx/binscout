@@ -11,10 +11,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use binscout::Project;
-use binscout::annotations::MAX_TRANSFER_BYTES;
 use binscout::decode::disasm::Arch;
 use binscout::error::Error;
 use binscout::format::loader::RawOptions;
+use binscout::project::annotations::MAX_TRANSFER_BYTES;
 use binscout::project::store::{self, Annotation};
 
 fn basic_pair(dir: &Path, db_name: &str) -> (PathBuf, PathBuf) {
