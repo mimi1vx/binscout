@@ -712,8 +712,8 @@ pub fn queries_page(a: &Query<'_>, b: &Query<'_>, offset: usize, limit: usize) -
     DiffReport {
         binary_a: a.path().display().to_string(),
         binary_b: b.path().display().to_string(),
-        arch_a: crate::project::store::arch_name(a.binary().arch).to_string(),
-        arch_b: crate::project::store::arch_name(b.binary().arch).to_string(),
+        arch_a: crate::arch::arch_name(a.binary().arch).to_string(),
+        arch_b: crate::arch::arch_name(b.binary().arch).to_string(),
         summary,
         added,
         removed,
@@ -1133,8 +1133,8 @@ pub fn diff_func(a: &Query<'_>, addr_a: u64, b: &Query<'_>, addr_b: u64) -> Resu
     Ok(FuncDiffReport {
         binary_a: a.path().display().to_string(),
         binary_b: b.path().display().to_string(),
-        arch_a: crate::project::store::arch_name(arch_a).to_string(),
-        arch_b: crate::project::store::arch_name(arch_b).to_string(),
+        arch_a: crate::arch::arch_name(arch_a).to_string(),
+        arch_b: crate::arch::arch_name(arch_b).to_string(),
         entry_a,
         entry_b,
         name_a: a.function_name(entry_a),

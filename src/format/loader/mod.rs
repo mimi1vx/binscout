@@ -730,18 +730,7 @@ pub(super) fn merged_exec_ranges(sections: &[Section], segments: &[Segment]) -> 
 /// `arm32`, `thumb`, `riscv32`, `riscv64`, `mips32`, `ppc32`, `ppc64`).
 #[must_use]
 pub fn raw_arch_name(arch: Arch) -> &'static str {
-    match arch {
-        Arch::X86_64 => "x86_64",
-        Arch::X86_32 => "x86_32",
-        Arch::Aarch64 => "aarch64",
-        Arch::Arm32 => "arm32",
-        Arch::Thumb => "thumb",
-        Arch::Riscv32 => "riscv32",
-        Arch::Riscv64 => "riscv64",
-        Arch::Mips32 => "mips32",
-        Arch::Ppc32 => "ppc32",
-        Arch::Ppc64 => "ppc64",
-    }
+    crate::arch::arch_name(arch)
 }
 
 /// Required entry alignment in bytes for a raw [`Arch`].

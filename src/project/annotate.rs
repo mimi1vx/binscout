@@ -479,7 +479,7 @@ impl<'a> Annotate<'a> {
         {
             return Err(Error::Invalid(format!(
                 "func seed mode needs a 32-bit ARM project (arch {})",
-                crate::project::store::arch_name(self.0.binary().arch),
+                crate::arch::arch_name(self.0.binary().arch),
             )));
         }
         Ok(())

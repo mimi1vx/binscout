@@ -39,6 +39,50 @@ impl Arch {
     }
 }
 
+/// Canonical arch-name table: the single spelling list for every
+/// [`Arch`] mode. [`arch_name`], [`parse_arch`], and [`parse_raw_arch`]
+/// all read this table; only case handling and the error variant differ
+/// per entry point.
+const ARCH_NAMES: [(Arch, &str); 10] = [
+    (Arch::X86_64, "x86_64"),
+    (Arch::X86_32, "x86_32"),
+    (Arch::Aarch64, "aarch64"),
+    (Arch::Arm32, "arm32"),
+    (Arch::Thumb, "thumb"),
+    (Arch::Riscv32, "riscv32"),
+    (Arch::Riscv64, "riscv64"),
+    (Arch::Mips32, "mips32"),
+    (Arch::Ppc32, "ppc32"),
+    (Arch::Ppc64, "ppc64"),
+];
+
+/// Exact (case-sensitive) lookup in `ARCH_NAMES`.
+fn lookup_arch(s: &str) -> Option<Arch> {
+    ARCH_NAMES
+        .iter()
+        .find(|(_, name)| *name == s)
+        .map(|(arch, _)| *arch)
+}
+
+/// Canonical arch string used in [`crate::project::store::BinaryMeta`] and
+/// [`crate::protocol::ProjectInfo`].
+#[must_use]
+pub fn arch_name(arch: Arch) -> &'static str {
+    ARCH_NAMES
+        .iter()
+        .find(|(candidate, _)| *candidate == arch)
+        .map(|(_, name)| *name)
+        .expect("every Arch variant appears in ARCH_NAMES")
+}
+
+/// Inverse of [`arch_name`].
+///
+/// # Errors
+/// [`Error::Storage`] on an unknown persisted value (corrupt/forged DB).
+pub fn parse_arch(s: &str) -> Result<Arch> {
+    lookup_arch(s).ok_or_else(|| Error::Storage(format!("unknown arch in project db: {s}")))
+}
+
 /// Parse an explicit raw architecture name.
 ///
 /// Accepts the ten disassembler modes (`x86_64`, `x86_32`, `aarch64`,
@@ -48,19 +92,15 @@ impl Arch {
 /// # Errors
 /// [`Error::Invalid`] for anything else.
 pub fn parse_raw_arch(s: &str) -> Result<crate::arch::Arch> {
-    match s.to_lowercase().as_str() {
-        "x86_64" => Ok(crate::arch::Arch::X86_64),
-        "x86_32" => Ok(crate::arch::Arch::X86_32),
-        "aarch64" => Ok(crate::arch::Arch::Aarch64),
-        "arm32" => Ok(crate::arch::Arch::Arm32),
-        "thumb" => Ok(crate::arch::Arch::Thumb),
-        "riscv32" => Ok(crate::arch::Arch::Riscv32),
-        "riscv64" => Ok(crate::arch::Arch::Riscv64),
-        "mips32" => Ok(crate::arch::Arch::Mips32),
-        "ppc32" => Ok(crate::arch::Arch::Ppc32),
-        "ppc64" => Ok(crate::arch::Arch::Ppc64),
-        _ => Err(Error::Invalid(format!(
-            "unknown arch: {s:?} (expected one of x86_64, x86_32, aarch64, arm32, thumb, riscv32, riscv64, mips32, ppc32, ppc64)"
-        ))),
-    }
+    let lowered = s.to_lowercase();
+    lookup_arch(&lowered).ok_or_else(|| {
+        Error::Invalid(format!(
+            "unknown arch: {s:?} (expected one of {})",
+            ARCH_NAMES
+                .iter()
+                .map(|(_, name)| *name)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))
+    })
 }

@@ -363,7 +363,7 @@ impl Query<'_, Snapshot> {
         }
         Err(Error::Unsupported(format!(
             "patch supports x86 and aarch64 (binary arch is {})",
-            crate::project::store::arch_name(arch)
+            crate::arch::arch_name(arch)
         )))
     }
     /// Write a [`crate::project::patch::PatchPreview`] to `out` as JSON or IPS.
@@ -403,7 +403,7 @@ impl Query<'_, Snapshot> {
         let (bytes, name) = match format {
             crate::project::patch::PatchFileFormat::Json => {
                 let mut doc = serde_json::to_value(preview).expect("PatchPreview serializes");
-                doc["arch"] = crate::project::store::arch_name(self.binary().arch).into();
+                doc["arch"] = crate::arch::arch_name(self.binary().arch).into();
                 let mut bytes = serde_json::to_vec(&doc).expect("patch document serializes");
                 bytes.push(b'\n');
                 (bytes, "json")

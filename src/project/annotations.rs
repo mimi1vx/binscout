@@ -382,7 +382,7 @@ pub fn validate_seed_rows(
             return Err(Error::Invalid(format!(
                 "func seed mode at {:#x} needs a 32-bit ARM project (arch {})",
                 row.addr,
-                crate::project::store::arch_name(project_arch),
+                crate::arch::arch_name(project_arch),
             )));
         }
     }

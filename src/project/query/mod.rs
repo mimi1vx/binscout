@@ -255,7 +255,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
             protocol: WIRE_PROTOCOL,
             mode,
             base,
-            arch: store::arch_name(self.source.binary().arch).to_string(),
+            arch: crate::arch::arch_name(self.source.binary().arch).to_string(),
             format: store::format_name(self.source.binary().format).to_string(),
             entry: self.source.binary().entry,
             content_hash: self.source.content_hash(),
@@ -317,7 +317,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
             "mode": mode,
             "base": base,
             "base_hex": base_hex,
-            "arch": store::arch_name(self.source.binary().arch),
+            "arch": crate::arch::arch_name(self.source.binary().arch),
             "format": store::format_name(self.source.binary().format),
             "entry": entry,
             "entry_hex": entry_hex,
@@ -1277,8 +1277,8 @@ impl Query<'_, Snapshot> {
         if arch != self.source.binary().arch {
             return Err(Error::Invalid(format!(
                 "ir-coverage arch {} does not match binary arch {}",
-                crate::project::store::arch_name(arch),
-                crate::project::store::arch_name(self.source.binary().arch),
+                crate::arch::arch_name(arch),
+                crate::arch::arch_name(self.source.binary().arch),
             )));
         }
         let partial = self.disasm_at(addr, len)?;

@@ -345,7 +345,7 @@ impl Snapshot {
         let user = active_user_seeds(&seeds);
         let analysis = analyze_with_seeds(&loaded, &user)?;
         let current_path = binary.display().to_string();
-        let current_arch = store::arch_name(loaded.arch).to_string();
+        let current_arch = crate::arch::arch_name(loaded.arch).to_string();
         let current_format = store::format_name(loaded.format).to_string();
         let current_entry = loaded.entry;
         let (annotations, seeds, stale_annotations_dropped, stale_warning) = match stale_meta {
@@ -440,7 +440,7 @@ impl Snapshot {
             content_hash: self.content_hash,
             content_sha256: self.ensure_sha256()?.to_owned(),
             size: self.size,
-            arch: store::arch_name(self.binary.arch).to_string(),
+            arch: crate::arch::arch_name(self.binary.arch).to_string(),
             format: store::format_name(self.binary.format).to_string(),
             entry: self.binary.entry,
             supported: true,

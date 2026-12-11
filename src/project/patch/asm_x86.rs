@@ -36,7 +36,7 @@ pub fn assemble_x86(arch: Arch, va: u64, text: &str) -> Result<Vec<u8>> {
         _ => {
             return Err(Error::Unsupported(format!(
                 "patch --asm is x86-only (binary arch is {})",
-                crate::project::store::arch_name(arch)
+                crate::arch::arch_name(arch)
             )));
         }
     };

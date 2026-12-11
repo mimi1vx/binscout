@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use redb::{Database, ReadableDatabase, ReadableTable};
 
-use crate::arch::Arch;
+use crate::arch::{Arch, parse_arch};
 use crate::engine::analysis::{Analysis, FunctionLayout, Xref};
 use crate::error::{Error, Result};
 use crate::scan::strings::StringHit;
@@ -14,7 +14,7 @@ use super::meta::{
     FUNC_SEEDS, FUNCTIONS, FuncSeed, MAX_SNAPSHOT_ANNOTATIONS, MAX_SNAPSHOT_BLOCKS,
     MAX_SNAPSHOT_DIAGNOSTICS, MAX_SNAPSHOT_FUNCTIONS, MAX_SNAPSHOT_INFERRED_EDGES,
     MAX_SNAPSHOT_SEEDS, MAX_SNAPSHOT_STRINGS, MAX_SNAPSHOT_XREFS, META, SCHEMA_VERSION, STRINGS,
-    StoredMapping, XREFS, legacy_ambiguous, mapping_conflict, parse_arch, parse_format,
+    StoredMapping, XREFS, legacy_ambiguous, mapping_conflict, parse_format,
 };
 use super::write::check_annotation_text;
 

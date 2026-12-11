@@ -5,7 +5,6 @@ use redb::TableDefinition;
 use serde::{Deserialize, Serialize};
 use xxhash_rust::xxh3::xxh3_64;
 
-use crate::arch::Arch;
 use crate::error::{Error, Result};
 use crate::format::loader::BinaryFormat;
 
@@ -128,44 +127,9 @@ pub fn compact_db(path: &Path) -> Result<bool> {
         .map_err(|e| Error::Storage(format!("compact {}: {e}", path.display())))
 }
 
-/// Canonical arch string used in [`BinaryMeta`] and [`crate::protocol::ProjectInfo`].
-#[must_use]
-pub fn arch_name(arch: Arch) -> &'static str {
-    match arch {
-        Arch::X86_64 => "x86_64",
-        Arch::X86_32 => "x86_32",
-        Arch::Aarch64 => "aarch64",
-        Arch::Arm32 => "arm32",
-        Arch::Thumb => "thumb",
-        Arch::Riscv32 => "riscv32",
-        Arch::Riscv64 => "riscv64",
-        Arch::Mips32 => "mips32",
-        Arch::Ppc32 => "ppc32",
-        Arch::Ppc64 => "ppc64",
-    }
-}
-
-/// Inverse of [`arch_name`].
-///
-/// # Errors
-/// [`Error::Storage`] on an unknown persisted value (corrupt/forged DB).
-pub fn parse_arch(s: &str) -> Result<Arch> {
-    match s {
-        "x86_64" => Ok(Arch::X86_64),
-        "x86_32" => Ok(Arch::X86_32),
-        "aarch64" => Ok(Arch::Aarch64),
-        "arm32" => Ok(Arch::Arm32),
-        "thumb" => Ok(Arch::Thumb),
-        "riscv32" => Ok(Arch::Riscv32),
-        "riscv64" => Ok(Arch::Riscv64),
-        "mips32" => Ok(Arch::Mips32),
-        "ppc32" => Ok(Arch::Ppc32),
-        "ppc64" => Ok(Arch::Ppc64),
-        other => Err(Error::Storage(format!(
-            "unknown arch in project db: {other}"
-        ))),
-    }
-}
+/// Arch-name vocabulary: the canonical table lives in [`crate::arch`];
+/// re-exported here so persisted-meta callers keep one import site.
+pub use crate::arch::{arch_name, parse_arch};
 
 /// Canonical format string used in [`BinaryMeta`] and [`crate::protocol::ProjectInfo`].
 #[must_use]
@@ -534,6 +498,8 @@ pub fn seeds_hash(seeds: &BTreeMap<u64, FuncSeed>) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use crate::arch::Arch;
 
     #[test]
     fn hash_is_deterministic_and_sensitive() {
