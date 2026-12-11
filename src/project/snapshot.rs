@@ -616,6 +616,146 @@ impl Snapshot {
     }
 }
 
+/// Merged user rows for a full-snapshot rewrite.
+///
+/// Returned by [`Snapshot::merged_fallback_state`]: the sidecar rows with
+/// pending annotation/seed changes applied when the stored lineage is
+/// plausible, else the in-memory rows with the changes applied.
+pub(crate) struct MergedFallbackState {
+    pub(crate) annotations: BTreeMap<u64, Annotation>,
+    pub(crate) seeds: BTreeMap<u64, crate::project::store::FuncSeed>,
+}
+
+impl Snapshot {
+    /// Persist one changed annotation row, falling back to a full snapshot.
+    ///
+    /// Tries [`store::save_annotation`](crate::project::store::save_annotation) first: when
+    /// the sidecar holds a snapshot for this binary and mapping, only the
+    /// `annotations` row changes. Otherwise (fresh DB or same-mapping
+    /// content mismatch) rewrites the full snapshot, re-analyzing first
+    /// when the seeds diverged. The fallback merges
+    /// the single changed row onto the sidecar's current user rows when
+    /// the stored lineage is plausible (see [`store::stale_carry_plausible`),
+    /// so rows another process wrote in between are kept; an unrelated
+    /// sidecar is replaced with the in-memory state instead. A populated
+    /// sidecar under an incompatible mapping errors instead of
+    /// overwriting.
+    pub(crate) fn persist_annotation(&mut self, addr: u64) -> Result<()> {
+        let ann = self.annotations.get(&addr).filter(|a| !a.is_empty());
+        let fast = {
+            let db = store::open_db(self.db_path())?;
+            store::save_annotation(&db, &self.meta()?, addr, ann)?
+        };
+        match fast {
+            store::AnnotationSave::Fast => Ok(()),
+            store::AnnotationSave::NeedsFull => {
+                let changes = BTreeMap::from([(addr, ann.cloned())]);
+                self.persist_merged(changes, BTreeMap::new())
+            }
+        }
+    }
+    /// Merge pending changes over the sidecar state, re-analyze when the
+    /// seeds diverged, save, and adopt the merged seeds.
+    ///
+    /// Reads the sidecar's current user rows and, when the stored lineage
+    /// is plausible for this project, applies `ann_changes` and
+    /// `seed_changes` on top so concurrent rows survive. Otherwise (fresh
+    /// DB or unrelated sidecar) falls back to the in-memory rows with the
+    /// changes applied. When the merged seeds differ from the seeds the
+    /// in-memory analysis was taken over
+    /// (the in-memory seed hash), the analysis is rebuilt
+    /// from the current bytes before saving, so derived rows always match
+    /// the stored seeds. Memory adopts the merged seeds (and the rebuilt
+    /// analysis, if any); annotations keep the existing apply-changes
+    /// semantics. A populated sidecar under an incompatible mapping errors
+    /// from the save instead of overwriting.
+    pub(crate) fn persist_merged(
+        &mut self,
+        ann_changes: BTreeMap<u64, Option<Annotation>>,
+        seed_changes: BTreeMap<u64, Option<crate::project::store::FuncSeed>>,
+    ) -> Result<()> {
+        let mut db = store::open_db(self.db_path())?;
+        let MergedFallbackState {
+            annotations: merged_ann,
+            seeds: merged_seeds,
+        } = self.merged_fallback_state(&db, &ann_changes, &seed_changes)?;
+        let merged_hash = store::seeds_hash(&merged_seeds);
+        let analysis = if merged_hash != self.analysis_seeds_hash {
+            let user = active_user_seeds(&merged_seeds);
+            analyze_with_seeds(self.binary(), &user)?
+        } else {
+            self.analysis.clone()
+        };
+        store::save(
+            &db,
+            &self.meta_for(&analysis, &merged_seeds)?,
+            &analysis,
+            &merged_ann,
+            &merged_seeds,
+        )?;
+        db.compact(redb::CompactionMode::Balanced)
+            .map_err(|e| Error::Storage(format!("compact {}: {e}", self.db_path().display())))?;
+        crate::project::annotations::apply_changes(&mut self.annotations, &ann_changes);
+        // Seeds adopt the merged map wholesale: the saved analysis was
+        // taken over exactly these rows.
+        self.func_seeds = merged_seeds;
+        if merged_hash != self.analysis_seeds_hash {
+            self.analysis = analysis;
+            self.analysis_seeds_hash = merged_hash;
+        }
+        self.snapshot_fresh.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+    /// Merge fallback user rows for a full-snapshot rewrite.
+    ///
+    /// Reads the sidecar's current annotations and seeds and, when the
+    /// stored lineage is plausible for this project, applies `ann_changes`
+    /// (`None` deletes) and `seed_changes` on top so concurrent rows
+    /// survive. Otherwise (fresh DB or unrelated sidecar) falls back to the
+    /// in-memory rows with the changes applied. Annotation and seed write
+    /// paths share this helper.
+    pub(crate) fn merged_fallback_state(
+        &self,
+        db: &redb::Database,
+        ann_changes: &BTreeMap<u64, Option<Annotation>>,
+        seed_changes: &BTreeMap<u64, Option<crate::project::store::FuncSeed>>,
+    ) -> Result<MergedFallbackState> {
+        let ours = self.meta()?;
+        let base = match store::load_meta_and_annotations(db)? {
+            Some((persisted_meta, annotations, seeds)) => {
+                if persisted_meta.mapping != ours.mapping {
+                    None
+                } else {
+                    let plausible = persisted_meta.fast_write_eq(&ours)
+                        || store::stale_carry_plausible(
+                            &persisted_meta,
+                            &ours.binary_path,
+                            &ours.arch,
+                            &ours.format,
+                            ours.entry,
+                        );
+                    plausible.then_some((annotations, seeds))
+                }
+            }
+            None => None,
+        };
+        match base {
+            Some((mut annotations, mut seeds)) => {
+                crate::project::annotations::apply_changes(&mut annotations, ann_changes);
+                crate::project::annotations::apply_seed_changes(&mut seeds, seed_changes);
+                Ok(MergedFallbackState { annotations, seeds })
+            }
+            None => {
+                let mut annotations = self.annotations.clone();
+                crate::project::annotations::apply_changes(&mut annotations, ann_changes);
+                let mut seeds = self.func_seeds.clone();
+                crate::project::annotations::apply_seed_changes(&mut seeds, seed_changes);
+                Ok(MergedFallbackState { annotations, seeds })
+            }
+        }
+    }
+}
+
 /// Sealed backend for read-only queries: [`Snapshot`] and [`LoaderSnapshot`].
 ///
 /// The seal keeps the set of sources closed: downstream code (notably the
