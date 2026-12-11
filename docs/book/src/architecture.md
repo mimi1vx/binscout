@@ -90,3 +90,10 @@ IR, analysis, database — and both the CLI (`binscout`) and the MCP server
 | COFF relocatable (`.obj`) | none | synthetic, same as ELF `.o` | same as ELF `.o` | symbols, direct-call targets, prologue scan |
 | LE | bundle entry | objects at `reloc_base` | fixup targets (`#ordinal`, `@0xoff`) | entry, exports, prologue scan |
 | Raw | `--entry` or none | one `RWX` segment at `--base` | none | entry or first byte, prologue scan |
+
+## Licensing
+
+binscout is MIT OR Apache-2.0 overall, except files ported from zword
+are Apache-2.0 only and are not relicensed under MIT. See
+`THIRD-PARTY-NOTICES.md` at the repository root for the pinned zword
+commit and the ported-file list.
