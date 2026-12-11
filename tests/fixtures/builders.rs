@@ -290,6 +290,37 @@ pub fn pe32_ordinals() -> Vec<u8> {
     f
 }
 
+/// [`pe32_basic`] layout with the `.data` section repurposed as `.rsrc`
+/// (RVA [`DATA_RVA`]) holding `resource_bytes`, zero-padded to
+/// `FILE_ALIGN`. Sets the resource data directory (index 2) and grows
+/// `SizeOfImage` to cover the section; `.text`/`.rdata` are unchanged, so
+/// existing fixtures stay byte-identical. Panics if the section does not
+/// fit the u32 header fields.
+#[must_use]
+pub fn pe32_with_resources(resource_bytes: &[u8]) -> Vec<u8> {
+    let mut f = pe32_basic();
+    f.truncate(DATA_FILE_OFF);
+    f.extend_from_slice(resource_bytes);
+    let padded = resource_bytes.len().div_ceil(FILE_ALIGN as usize) * FILE_ALIGN as usize;
+    f.resize(DATA_FILE_OFF + padded, 0);
+    // Third section header (.rsrc at DATA_RVA, same file offset as .data).
+    let sh = 0x178 + 80;
+    f[sh..sh + 8].copy_from_slice(b".rsrc\0\0\0");
+    let padded32 = u32::try_from(padded).expect("resource section fits u32");
+    put32(&mut f, sh + 8, padded32); // VirtualSize
+    put32(&mut f, sh + 16, padded32); // SizeOfRawData
+    // Optional header (PE32 at 0x98): SizeOfImage, resource directory.
+    let o = 0x98;
+    let image_end = DATA_RVA
+        .checked_add(padded32.div_ceil(0x1000) * 0x1000)
+        .expect("image fits u32");
+    put32(&mut f, o + 56, image_end);
+    put32(&mut f, o + 96 + 2 * 8, DATA_RVA);
+    let size32 = u32::try_from(resource_bytes.len()).expect("resources fit u32");
+    put32(&mut f, o + 96 + 2 * 8 + 4, size32);
+    f
+}
+
 const LE_OFF: usize = 0x40;
 const LE_CODE: [u8; 4] = [0x55, 0x89, 0xE5, 0xC3]; // push ebp; mov ebp,esp; ret
 

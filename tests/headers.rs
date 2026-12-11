@@ -313,6 +313,13 @@ fn pe_basic_headers_pin_fixture_values() {
     assert_eq!(pe["authenticode"]["size"], 0);
     assert!(pe["pdb"].is_null());
     assert_eq!(pe["version_info"]["present"], false);
+    assert_eq!(
+        pe["resources"],
+        serde_json::json!({
+            "present": false, "types": [], "strings": [],
+            "truncated": false, "count": 0,
+        })
+    );
     assert!(pe["delay_load"].as_array().expect("array").is_empty());
     assert!(
         pe["export_forwarders"]
@@ -619,5 +626,229 @@ fn cli_zip_load_and_headers_are_unsupported_raw_bypass_reports_container() {
         v["container"]["members"],
         serde_json::json!(["a.txt", "b.bin"])
     );
+    cleanup(&dir);
+}
+
+/// Length-prefixed UTF-16LE slots for one `RT_STRING` block.
+fn encode_string_table(strings: &[&str]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for s in strings {
+        let units: Vec<u16> = s.encode_utf16().collect();
+        out.extend_from_slice(&(units.len() as u16).to_le_bytes());
+        for u in units {
+            out.extend_from_slice(&u.to_le_bytes());
+        }
+    }
+    out
+}
+
+fn dir_header(r: &mut [u8], off: usize, named: u16, ids: u16) {
+    put16(r, off + 12, named);
+    put16(r, off + 14, ids);
+}
+
+fn dir_entry(r: &mut [u8], off: usize, name_raw: u32, off_raw: u32) {
+    put32(r, off, name_raw);
+    put32(r, off + 4, off_raw);
+}
+
+fn data_entry(r: &mut [u8], off: usize, data_off: usize, size: usize) {
+    put32(r, off, common::builders::DATA_RVA + data_off as u32);
+    put32(r, off + 4, size as u32);
+}
+
+/// Resource section with three types: `RT_STRING` (block 1, lang 1033) with
+/// slots `""`, `"Hello"`, `"héllo→"`; `RT_RCDATA` (name 5, lang 1031); and a
+/// named type `"CUSTOM"` (name 7, lang 1033). With `corrupt_string` the
+/// `RT_STRING` language entry points at an unmapped data entry instead.
+fn resource_blob(corrupt_string: bool) -> Vec<u8> {
+    const SUB: u32 = 0x8000_0000;
+    let string_data = encode_string_table(&["", "Hello", "héllo→"]);
+    let rc_data = b"rcdata!";
+    let cust_data = b"custom-data";
+    let mut r = vec![0u8; 1024];
+    let mut next = 0usize;
+    let mut alloc = |n: usize| {
+        let at = next;
+        next += n;
+        at
+    };
+    let root = alloc(16 + 3 * 8);
+    let str_sub = alloc(16 + 8);
+    let str_lang = alloc(16 + 8);
+    let str_de = alloc(16);
+    let rc_sub = alloc(16 + 8);
+    let rc_lang = alloc(16 + 8);
+    let rc_de = alloc(16);
+    let cust_sub = alloc(16 + 8);
+    let cust_lang = alloc(16 + 8);
+    let cust_de = alloc(16);
+    let cust_name = alloc(2 + 12);
+    let str_data_off = alloc(string_data.len());
+    let rc_data_off = alloc(rc_data.len());
+    let cust_data_off = alloc(cust_data.len());
+
+    // Root: one named ("CUSTOM") entry, then IDs 6 (RT_STRING) and 10 (RCDATA).
+    dir_header(&mut r, root, 1, 2);
+    dir_entry(
+        &mut r,
+        root + 16,
+        SUB | cust_name as u32,
+        SUB | cust_sub as u32,
+    );
+    dir_entry(&mut r, root + 24, 6, SUB | str_sub as u32);
+    dir_entry(&mut r, root + 32, 10, SUB | rc_sub as u32);
+    // RT_STRING: block 1 -> lang 1033 -> data entry (or a bogus offset).
+    dir_header(&mut r, str_sub, 0, 1);
+    dir_entry(&mut r, str_sub + 16, 1, SUB | str_lang as u32);
+    dir_header(&mut r, str_lang, 0, 1);
+    let str_de_off = if corrupt_string {
+        0x7fff_fff0
+    } else {
+        str_de as u32
+    };
+    dir_entry(&mut r, str_lang + 16, 1033, str_de_off);
+    data_entry(&mut r, str_de, str_data_off, string_data.len());
+    // RT_RCDATA: name 5 -> lang 1031 -> data entry.
+    dir_header(&mut r, rc_sub, 0, 1);
+    dir_entry(&mut r, rc_sub + 16, 5, SUB | rc_lang as u32);
+    dir_header(&mut r, rc_lang, 0, 1);
+    dir_entry(&mut r, rc_lang + 16, 1031, rc_de as u32);
+    data_entry(&mut r, rc_de, rc_data_off, rc_data.len());
+    // Named type CUSTOM: name 7 -> lang 1033 -> data entry.
+    dir_header(&mut r, cust_sub, 0, 1);
+    dir_entry(&mut r, cust_sub + 16, 7, SUB | cust_lang as u32);
+    dir_header(&mut r, cust_lang, 0, 1);
+    dir_entry(&mut r, cust_lang + 16, 1033, cust_de as u32);
+    data_entry(&mut r, cust_de, cust_data_off, cust_data.len());
+
+    put16(&mut r, cust_name, 6);
+    for (i, u) in "CUSTOM".encode_utf16().enumerate() {
+        put16(&mut r, cust_name + 2 + 2 * i, u);
+    }
+    r[str_data_off..str_data_off + string_data.len()].copy_from_slice(&string_data);
+    r[rc_data_off..rc_data_off + rc_data.len()].copy_from_slice(rc_data);
+    r[cust_data_off..cust_data_off + cust_data.len()].copy_from_slice(cust_data);
+    r.truncate(next);
+    r
+}
+
+/// Root directory claiming 513 type entries (> the 512 per-level cap), each
+/// pointing at an unmapped subdirectory.
+fn truncated_resource_blob() -> Vec<u8> {
+    let mut r = vec![0u8; 16 + 513 * 8];
+    dir_header(&mut r, 0, 0, 513);
+    for i in 0..513u32 {
+        dir_entry(&mut r, 16 + 8 * i as usize, i + 1, 0x8000_0000 | 0xffff);
+    }
+    r
+}
+
+#[test]
+fn pe_resources_enumerates_types_and_decodes_rt_string() {
+    let dir = tmpdir("headers-resources");
+    let bin = write_bin(
+        &dir,
+        "resources.exe",
+        &common::builders::pe32_with_resources(&resource_blob(false)),
+    );
+    let db = common::temp_db(&dir, "res");
+    let v = headers_of(&bin, &db);
+    assert_eq!(v["format"], "pe");
+    assert_eq!(v["pe"]["version_info"]["present"], false);
+    let res = &v["pe"]["resources"];
+    assert_eq!(res["present"], true);
+    assert_eq!(res["truncated"], false);
+    assert_eq!(res["count"], 3);
+    assert_eq!(
+        res["types"],
+        serde_json::json!([
+            {"id": 6, "name": null, "count": 1,
+             "names": [{"id": 1, "name": null}],
+             "languages": [{"id": 1033, "name": null}]},
+            {"id": 10, "name": null, "count": 1,
+             "names": [{"id": 5, "name": null}],
+             "languages": [{"id": 1031, "name": null}]},
+            {"id": null, "name": "CUSTOM", "count": 1,
+             "names": [{"id": 7, "name": null}],
+             "languages": [{"id": 1033, "name": null}]},
+        ])
+    );
+    // Bead ID formula with zero-based block_id (name 1 -> block 0):
+    // slot index + 1, so ids 1, 2, 3 for slots 0, 1, 2.
+    assert_eq!(
+        res["strings"],
+        serde_json::json!([
+            {"id": 1, "text": ""},
+            {"id": 2, "text": "Hello"},
+            {"id": 3, "text": "héllo→"},
+        ])
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn pe_resources_truncates_above_per_level_cap() {
+    let dir = tmpdir("headers-resources-trunc");
+    let bin = write_bin(
+        &dir,
+        "truncated.exe",
+        &common::builders::pe32_with_resources(&truncated_resource_blob()),
+    );
+    let db = common::temp_db(&dir, "trunc");
+    let v = headers_of(&bin, &db);
+    let res = &v["pe"]["resources"];
+    assert_eq!(res["present"], true);
+    assert_eq!(res["truncated"], true);
+    assert_eq!(res["count"], 0);
+    let types = res["types"].as_array().expect("types");
+    assert_eq!(types.len(), 512);
+    assert_eq!(types[0]["id"], 1);
+    assert_eq!(types[511]["id"], 512);
+    assert!(
+        res["strings"].as_array().expect("strings").is_empty(),
+        "no readable subdirectories: {res}"
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn pe_resources_corrupt_leaf_is_partial_not_panic() {
+    let dir = tmpdir("headers-resources-corrupt");
+    let bin = write_bin(
+        &dir,
+        "corrupt.exe",
+        &common::builders::pe32_with_resources(&resource_blob(true)),
+    );
+    let db = common::temp_db(&dir, "corrupt");
+    // Must return a document (a panic or error here fails the test).
+    let v = headers_of(&bin, &db);
+    assert_eq!(v["format"], "pe");
+    let res = &v["pe"]["resources"];
+    assert_eq!(res["present"], true);
+    assert_eq!(res["truncated"], false);
+    assert_eq!(res["count"], 2, "only the intact leaves count: {res}");
+    assert!(
+        res["strings"].as_array().expect("strings").is_empty(),
+        "corrupt RT_STRING leaf contributes no strings: {res}"
+    );
+    let types = res["types"].as_array().expect("types");
+    let find = |id: u64| {
+        types
+            .iter()
+            .find(|t| t["id"].as_u64() == Some(id))
+            .unwrap_or_else(|| panic!("type {id} missing: {res}"))
+    };
+    let string_type = find(6);
+    assert_eq!(string_type["count"], 0);
+    assert_eq!(
+        string_type["names"],
+        serde_json::json!([{"id": 1, "name": null}])
+    );
+    assert_eq!(
+        string_type["languages"],
+        serde_json::json!([{"id": 1033, "name": null}])
+    );
+    assert_eq!(find(10)["count"], 1, "RCDATA leaf survives: {res}");
     cleanup(&dir);
 }

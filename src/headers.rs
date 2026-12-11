@@ -3,6 +3,7 @@
 //! [`headers_of`] parses the raw container bytes on demand and returns one
 //! JSON value with triage staples plus file hashes: PE timestamps,
 //! mitigations, Rich data, imphash, Authenticode/PDB/version resources,
+//! bounded resource enumeration with decoded `RT_STRING` strings,
 //! delay-load imports and export forwarders; ELF interpreter, needed
 //! libraries, RUNPATH/RPATH, RELRO/NX/PIE, build-id and stripped state;
 //! Mach-O load commands, dylibs, min-OS/SDK, code signature, entitlements
@@ -46,6 +47,18 @@ const MAX_DEBUG_ENTRIES: usize = 64;
 const MAX_RESOURCE_ENTRIES: usize = 512;
 /// Cap on bytes read for one version-info blob.
 const MAX_VERSION_BLOB: usize = 16384;
+/// Cap on bytes read for one decoded resource blob (shares the
+/// version-blob cap).
+const MAX_RESOURCE_BLOB: usize = MAX_VERSION_BLOB;
+/// Cap on leaf entries enumerated across the whole resource tree.
+const MAX_RESOURCE_TOTAL: usize = 1024;
+/// Cap on directory entries read across all resource levels (work bound
+/// against exponential fan-out through repeated subdirectories).
+const MAX_RESOURCE_WORK: usize = 4096;
+/// Cap on decoded `RT_STRING` items reported.
+const MAX_RESOURCE_STRINGS: usize = 512;
+/// Cap on UTF-16 code units read for one directory string name.
+const MAX_RESOURCE_NAME_UNITS: usize = 512;
 /// Cap on code-signature blob index entries when hunting entitlements.
 const MAX_SIG_BLOBS: usize = 64;
 
@@ -585,6 +598,336 @@ fn pe_version_info(bin: &LoadedBinary, image_base: u64, dir_rva: u32) -> (bool, 
     (true, Some(version))
 }
 
+/// One resource-directory key: a numeric ID or a UTF-16 string name.
+/// Ordering puts IDs ascending first, then names lexicographically, which
+/// is the deterministic order reported in the `resources` object.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum ResKey {
+    Id(u32),
+    Name(String),
+}
+
+fn res_key_json(key: &ResKey) -> serde_json::Value {
+    match key {
+        ResKey::Id(id) => serde_json::json!({"id": id, "name": null}),
+        ResKey::Name(name) => serde_json::json!({"id": null, "name": name}),
+    }
+}
+
+fn utf16_lossy(bytes: &[u8]) -> String {
+    let units: Vec<u16> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
+        .collect();
+    String::from_utf16_lossy(&units)
+}
+
+/// Decode one directory-entry key. String-name offsets are relative to the
+/// resource root; the length-prefixed UTF-16 name read is unit-capped and
+/// clipped to [`MAX_HEADER_STR`] characters.
+fn res_key(bin: &LoadedBinary, image_base: u64, root_rva: u32, raw: u32) -> Option<ResKey> {
+    if raw & 0x8000_0000 == 0 {
+        return Some(ResKey::Id(raw));
+    }
+    let str_rva = root_rva.checked_add(raw & 0x7fff_ffff)?;
+    let len_bytes = pe_rva(bin, image_base, str_rva, 2)?;
+    let units = (le16(len_bytes, 0)? as usize).min(MAX_RESOURCE_NAME_UNITS);
+    let name_rva = str_rva.checked_add(2)?;
+    let byte_len = units.checked_mul(2)?;
+    let raw_name = pe_rva_tail(bin, image_base, name_rva, byte_len)?;
+    if raw_name.len() < byte_len {
+        return None;
+    }
+    Some(ResKey::Name(clip(&utf16_lossy(raw_name))))
+}
+
+/// Entries of the resource directory at `dir_rva` as `(key, offset)` pairs.
+/// Counts above [`MAX_RESOURCE_ENTRIES`] and work above
+/// [`MAX_RESOURCE_WORK`] set `truncated`; unreadable entries are skipped
+/// (partial, never an error), mirroring [`pe_version_info`].
+fn res_entries(
+    bin: &LoadedBinary,
+    image_base: u64,
+    root_rva: u32,
+    dir_rva: u32,
+    work: &mut usize,
+    truncated: &mut bool,
+) -> Vec<(ResKey, u32)> {
+    let Some(hdr) = pe_rva(bin, image_base, dir_rva, 16) else {
+        return Vec::new();
+    };
+    let raw_total =
+        (le16(hdr, 12).unwrap_or(0) as u32).saturating_add(le16(hdr, 14).unwrap_or(0) as u32);
+    if raw_total > MAX_RESOURCE_ENTRIES as u32 {
+        *truncated = true;
+    }
+    let count = raw_total.min(MAX_RESOURCE_ENTRIES as u32);
+    let mut out = Vec::new();
+    for i in 0..count {
+        if *work >= MAX_RESOURCE_WORK {
+            *truncated = true;
+            break;
+        }
+        *work += 1;
+        let i = i as usize;
+        let Some(entry_end) = i
+            .checked_add(1)
+            .and_then(|n| n.checked_mul(8))
+            .and_then(|n| n.checked_add(16))
+        else {
+            break;
+        };
+        let Some(entry) = pe_rva(bin, image_base, dir_rva, entry_end)
+            .and_then(|d| d.get(entry_end - 8..entry_end))
+        else {
+            continue;
+        };
+        let (Some(key_raw), Some(off_raw)) = (le32(entry, 0), le32(entry, 4)) else {
+            continue;
+        };
+        if let Some(key) = res_key(bin, image_base, root_rva, key_raw) {
+            out.push((key, off_raw));
+        }
+    }
+    out
+}
+
+/// Decode one `RT_STRING` block into `strings`. The directory name is the
+/// 1-based block number; string `index` gets ID
+/// `(block_id * 16) + index + 1` with zero-based `block_id = name - 1`,
+/// per the S13 bead. Slots are length-prefixed UTF-16LE; a slot running
+/// past the (capped) blob ends the block. Duplicate IDs across languages
+/// keep the first decoded text.
+#[allow(clippy::too_many_arguments)]
+fn rt_strings(
+    bin: &LoadedBinary,
+    image_base: u64,
+    data_rva: u32,
+    data_size: u32,
+    block_id: u32,
+    strings: &mut Vec<(u32, String)>,
+    truncated: &mut bool,
+) {
+    let Some(zero_based) = block_id.checked_sub(1) else {
+        return;
+    };
+    if !(1..=4096).contains(&block_id) {
+        return;
+    }
+    let Some(base_id) = zero_based.checked_mul(16).and_then(|n| n.checked_add(1)) else {
+        return;
+    };
+    let blob_size = data_size.min(MAX_RESOURCE_BLOB as u32) as usize;
+    if blob_size == 0 {
+        return;
+    }
+    let Some(blob) = pe_rva_tail(bin, image_base, data_rva, blob_size) else {
+        return;
+    };
+    let mut at = 0usize;
+    for index in 0..16u32 {
+        let Some(units) = le16(blob, at) else {
+            break;
+        };
+        let Some(start) = at.checked_add(2) else {
+            break;
+        };
+        let Some(end) = start.checked_add(usize::from(units) * 2) else {
+            break;
+        };
+        let Some(raw) = blob.get(start..end) else {
+            break;
+        };
+        let Some(id) = base_id.checked_add(index) else {
+            break;
+        };
+        if !strings.iter().any(|(seen, _)| *seen == id) {
+            if strings.len() >= MAX_RESOURCE_STRINGS {
+                *truncated = true;
+                return;
+            }
+            strings.push((id, clip(&utf16_lossy(raw))));
+        }
+        at = end;
+    }
+}
+
+/// One enumerated resource type with its name keys, language keys and
+/// leaf (language-level data entry) count.
+struct ResType {
+    key: ResKey,
+    count: usize,
+    names: Vec<ResKey>,
+    languages: Vec<ResKey>,
+}
+
+/// Bounded three-level resource enumeration plus `RT_STRING` decoding as
+/// the additive `resources` object. Caps: [`MAX_RESOURCE_ENTRIES`] per
+/// level, [`MAX_RESOURCE_WORK`] directory entries read,
+/// [`MAX_RESOURCE_TOTAL`] leaves, [`MAX_RESOURCE_STRINGS`] strings; any
+/// cap sets `truncated` instead of dropping silently. Each directory RVA
+/// is visited once, and hostile sub-offsets skip only that branch, so the
+/// whole `headers` document still returns.
+fn pe_resources(
+    bin: &LoadedBinary,
+    image_base: u64,
+    resource_dir: Option<(u32, u32)>,
+) -> serde_json::Value {
+    let absent = |present: bool| {
+        serde_json::json!({
+            "present": present,
+            "types": [],
+            "strings": [],
+            "truncated": false,
+            "count": 0,
+        })
+    };
+    let Some((root_rva, _)) = resource_dir.filter(|(rva, _)| *rva != 0) else {
+        return absent(false);
+    };
+    if pe_rva(bin, image_base, root_rva, 16).is_none() {
+        return absent(false);
+    }
+    use std::collections::HashSet;
+    let mut truncated = false;
+    let mut work = 0usize;
+    let mut total = 0usize;
+    let mut visited: HashSet<u32> = HashSet::from([root_rva]);
+    let mut types: Vec<ResType> = Vec::new();
+    let mut strings: Vec<(u32, String)> = Vec::new();
+    let root_entries = res_entries(
+        bin,
+        image_base,
+        root_rva,
+        root_rva,
+        &mut work,
+        &mut truncated,
+    );
+    'walk: for (type_key, type_off) in root_entries {
+        let ty_idx = match types.iter().position(|t| t.key == type_key) {
+            Some(i) => i,
+            None => {
+                types.push(ResType {
+                    key: type_key.clone(),
+                    count: 0,
+                    names: Vec::new(),
+                    languages: Vec::new(),
+                });
+                types.len() - 1
+            }
+        };
+        if type_off & 0x8000_0000 == 0 {
+            continue;
+        }
+        let Some(sub_rva) = root_rva.checked_add(type_off & 0x7fff_ffff) else {
+            continue;
+        };
+        if !visited.insert(sub_rva) {
+            continue;
+        }
+        let name_entries = res_entries(
+            bin,
+            image_base,
+            root_rva,
+            sub_rva,
+            &mut work,
+            &mut truncated,
+        );
+        for (name_key, name_off) in name_entries {
+            types[ty_idx].names.push(name_key.clone());
+            if name_off & 0x8000_0000 == 0 {
+                continue;
+            }
+            let Some(lang_rva) = root_rva.checked_add(name_off & 0x7fff_ffff) else {
+                continue;
+            };
+            if !visited.insert(lang_rva) {
+                continue;
+            }
+            let lang_entries = res_entries(
+                bin,
+                image_base,
+                root_rva,
+                lang_rva,
+                &mut work,
+                &mut truncated,
+            );
+            for (lang_key, lang_off) in lang_entries {
+                types[ty_idx].languages.push(lang_key.clone());
+                if lang_off & 0x8000_0000 != 0 {
+                    continue;
+                }
+                if total >= MAX_RESOURCE_TOTAL {
+                    truncated = true;
+                    break 'walk;
+                }
+                let Some(de_rva) = root_rva.checked_add(lang_off) else {
+                    continue;
+                };
+                let Some(de) = pe_rva(bin, image_base, de_rva, 16) else {
+                    continue;
+                };
+                total += 1;
+                types[ty_idx].count += 1;
+                if type_key == ResKey::Id(6)
+                    && let ResKey::Id(block_id) = name_key
+                {
+                    let (data_rva, data_size) =
+                        (le32(de, 0).unwrap_or(0), le32(de, 4).unwrap_or(0));
+                    rt_strings(
+                        bin,
+                        image_base,
+                        data_rva,
+                        data_size,
+                        block_id,
+                        &mut strings,
+                        &mut truncated,
+                    );
+                }
+            }
+        }
+    }
+    for ty in &mut types {
+        ty.names.sort();
+        ty.names.dedup();
+        ty.languages.sort();
+        ty.languages.dedup();
+    }
+    types.sort_by(|a, b| a.key.cmp(&b.key));
+    strings.sort_by_key(|(id, _)| *id);
+    let types_json: Vec<serde_json::Value> = types
+        .iter()
+        .map(|ty| {
+            serde_json::json!({
+                "id": match &ty.key {
+                    ResKey::Id(id) => serde_json::json!(id),
+                    ResKey::Name(_) => serde_json::Value::Null,
+                },
+                "name": match &ty.key {
+                    ResKey::Id(_) => serde_json::Value::Null,
+                    ResKey::Name(name) => serde_json::json!(name),
+                },
+                "count": ty.count,
+                "names": ty.names.iter().map(res_key_json).collect::<Vec<_>>(),
+                "languages": ty.languages.iter().map(res_key_json).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let strings_json: Vec<serde_json::Value> = strings
+        .iter()
+        .map(|(id, text)| serde_json::json!({"id": id, "text": text}))
+        .collect();
+    serde_json::json!({
+        "present": true,
+        "types": types_json,
+        "strings": strings_json,
+        "truncated": truncated,
+        "count": total,
+    })
+}
+
 /// Delay-load imports via `object`: library plus bounded function names.
 fn pe_delay_load(bytes: &[u8]) -> Vec<serde_json::Value> {
     use object::read::pe::{PeFile32, PeFile64};
@@ -746,6 +1089,7 @@ fn pe_headers(bytes: &[u8], loaded: &LoadedBinary) -> Option<serde_json::Value> 
     let forwarders = export_dir
         .map(|(rva, size)| pe_forwarders(loaded, image_base, rva, size))
         .unwrap_or_default();
+    let resources = pe_resources(loaded, image_base, resource_dir);
     Some(serde_json::json!({
         "timestamp": timestamp,
         "subsystem": subsystem,
@@ -760,6 +1104,7 @@ fn pe_headers(bytes: &[u8], loaded: &LoadedBinary) -> Option<serde_json::Value> 
         "authenticode": {"present": auth_present, "size": auth_size},
         "pdb": pdb,
         "version_info": {"present": ver_present, "file_version": ver_version},
+        "resources": resources,
         "delay_load": pe_delay_load(bytes),
         "export_forwarders": forwarders,
     }))
@@ -1389,6 +1734,8 @@ fn detect_format(bytes: &[u8], loaded: &LoadedBinary) -> &'static str {
 ///   "rich": {"present": false}, "imphash": null,
 ///   "authenticode": {"present": false, "size": 0}, "pdb": null,
 ///   "version_info": {"present": false, "file_version": null},
+///   "resources": {"present": false, "types": [], "strings": [],
+///    "truncated": false, "count": 0},
 ///   "delay_load": [], "export_forwarders": []},
 ///  "elf": null, "macho": null, "container": null}
 /// ```
@@ -1399,6 +1746,14 @@ fn detect_format(bytes: &[u8], loaded: &LoadedBinary) -> &'static str {
 /// container — reachable on explicit-raw opens, since auto opens fail
 /// `Unsupported` in the loader first — and `null` otherwise. Additive
 /// only: no persisted shape changes.
+///
+/// PE `resources` is `{"present": bool, "types": [{"id", "name", "count",
+/// "names": [{"id", "name"}], "languages": [{"id", "name"}]}], "strings":
+/// [{"id", "text"}], "truncated": bool, "count": int}`: bounded
+/// three-level enumeration (512 entries per level, 4096 directory entries
+/// read, 1024 leaves, 512 strings) plus decoded `RT_STRING` blocks. MUI,
+/// icon, manifest and dialog payloads are enumerated by type/name/language
+/// only, never decoded.
 #[must_use]
 pub fn headers_of(bytes: &[u8], loaded: &LoadedBinary, sha256: &str) -> serde_json::Value {
     let format = detect_format(bytes, loaded);
