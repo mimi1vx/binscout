@@ -1,16 +1,16 @@
 # Architecture
 
-One engine, two interfaces. The pipeline runs loader → disasm →
-{ir ∥ analysis} → snapshot/db → query/annotate → diff/transports, and
+One engine, two interfaces. The pipeline runs `format/loader` → `decode/disasm` →
+{`decode/ir` ∥ `engine/analysis`} → `project/snapshot`/`project/store` → `project/query`/`project/annotate` → `project/diff`/transports, and
 both the CLI (`binscout`) and the MCP server (`binscout-mcp`) are thin
-adapters over it. The `ir` and `analysis` branches are parallel, both
-off `disasm`: analysis consumes decoded `Insn`s and loader output
-directly (plus `protocol::clip_limit`), never IR lifts, while `ir` is
-lifted on demand by `query` (ir view), `pseudo`, `stackstrings`, and
-`diff`. `protocol` and `error` are leaf kernels the other modules
+adapters over it. The `decode/ir` and `engine/analysis` branches are parallel, both
+off `decode/disasm`: analysis consumes decoded `Insn`s and loader output
+directly (plus `protocol::clip_limit`), never IR lifts, while `decode/ir` is
+lifted on demand by `project/query` (ir view), `engine/pseudo`, `engine/stackstrings`, and
+`project/diff`. `protocol` and `error` are leaf kernels the other modules
 depend on.
 
-- **Loader** (`loader`): sniffs ELF, PE, Mach-O, COFF, and LE, falling back to
+- **Loader** (`format/loader`): sniffs ELF, PE, Mach-O, COFF, and LE, falling back to
   flat raw bytes when nothing matches: unrecognized input opens as
   x86-64 at base 0, LE images analyze as 32-bit x86. Fat Mach-O
   containers analyze one explicitly selected slice (`--fat-arch` /
@@ -29,7 +29,7 @@ depend on.
   rolling multi-byte `xor:0x<HEXKEY>`, or bare `base64` blob-plaintext
   detection. Inputs over 512 MiB are rejected
   before parsing.
-- **Disassembler** (`disasm`): `x86_64` and `x86_32` via iced-x86,
+- **Disassembler** (`decode/disasm`): `x86_64` and `x86_32` via iced-x86,
   `aarch64`, `arm32`, and `thumb` via yaxpeax-arm, `riscv32`/`riscv64` via
   rvdasm, `mips32` via rabbitizer, and `ppc32`/`ppc64` via the `powerpc`
   crate. Each instruction becomes an `Insn` with its bytes,
@@ -42,17 +42,17 @@ depend on.
   (`thumb`); an adjacent same-block `movw` + `movt` pair resolves the
   same way, and ARM literal-pool loads resolve their pool word plus
   the pointer stored there.
-- **IR** (`ir`): lifts one instruction to one P-code-inspired `IrInsn`
+- **IR** (`decode/ir`): lifts one instruction to one P-code-inspired `IrInsn`
   (`COPY`, `LOAD`, `BRANCH`, `CALL`, ...). Unknown mnemonics become `NOP`
   with a warning instead of failing; a partial lift affects only the
-  IR-derived views that consume it (`query`'s ir view, `pseudo`,
-  `stackstrings`, `diff`), never analysis, which does not consume
+  IR-derived views that consume it (`project/query`'s ir view, `engine/pseudo`,
+  `engine/stackstrings`, `project/diff`), never analysis, which does not consume
   lifts. `ir_coverage` reports the implemented opcode families,
   explicit partial mappings, and limits (operand strings, flags,
   stack/calling-convention effects, no SSA/PHI) without opening a
   binary; with a range it adds decoded/lifted/unlifted counts from
   actual lifts.
-- **Analysis** (`analysis`): recursive descent from the entry point and
+- **Analysis** (`engine/analysis`): recursive descent from the entry point and
   export addresses over decoded instructions, plus a prologue scan for
   functions unreachable from those seeds. Mach-O stub entries seed
   their own functions under their import's name. Builds per-function CFGs, a
@@ -95,13 +95,13 @@ depend on.
   persist (store seeds) → annotate (edit seeds) → re-analysis. This is
   a deliberate cycle at the system level, decoupled when seen as two
   FRs: discover (phase 1), then incorporate-user-seeds (phase 2).
-- **Search** (`search`): bounded literal/`??`-wildcard scan over mapped
+- **Search** (`scan/search`): bounded literal/`??`-wildcard scan over mapped
   file-backed bytes (pattern cap 4096 bytes, 256 MiB scan cap,
   1024-row pages; gaps never bridged, BSS never materialized).
-- **Annotations** (`annotations`): versioned JSON export/import
+- **Annotations** (`project/annotations`): versioned JSON export/import
   (revision 1, SHA-256 + size + mapping identity, 16 MiB document
   cap, atomic all-or-nothing merge with fail-on-conflict default).
-- **Database** (`db`): caches the snapshot and the user annotations in a
+- **Database** (`project/store`): caches the snapshot and the user annotations in a
   `redb` sidecar; see [Sidecar format](sidecar-format.md). Cache
   identity covers content, loader mapping, explicit debug inputs, user
   function seeds, and analysis revision — a changed binary, a different
