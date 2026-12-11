@@ -126,6 +126,73 @@ pub fn big_blob() -> Vec<u8> {
     b
 }
 
+/// Stored (no compression) ZIP with `entries` as `(name, data)` pairs:
+/// local headers + central directory + EOCD. Empty slice yields the
+/// 22-byte empty archive (EOCD only).
+pub fn stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    fn put16(v: &mut Vec<u8>, x: u16) {
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    fn put32(v: &mut Vec<u8>, x: u32) {
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let mut centrals: Vec<u8> = Vec::new();
+    for (name, data) in entries {
+        let name = name.as_bytes();
+        let local_off = u32::try_from(out.len()).expect("fixture fits u32");
+        put32(&mut out, 0x0403_4b50); // local header sig
+        put16(&mut out, 20); // version needed
+        put16(&mut out, 0); // flags
+        put16(&mut out, 0); // method: stored
+        put16(&mut out, 0); // time
+        put16(&mut out, 0); // date
+        put32(&mut out, 0); // crc (sniffing does not validate data)
+        let size = u32::try_from(data.len()).expect("fixture fits u32");
+        put32(&mut out, size); // compressed
+        put32(&mut out, size); // uncompressed
+        put16(&mut out, u16::try_from(name.len()).expect("short name"));
+        put16(&mut out, 0); // extra
+        out.extend_from_slice(name);
+        out.extend_from_slice(data);
+
+        put32(&mut centrals, 0x0201_4b50); // central directory sig
+        put16(&mut centrals, 20); // version made by
+        put16(&mut centrals, 20); // version needed
+        put16(&mut centrals, 0); // flags
+        put16(&mut centrals, 0); // method
+        put16(&mut centrals, 0); // time
+        put16(&mut centrals, 0); // date
+        put32(&mut centrals, 0); // crc
+        put32(&mut centrals, size);
+        put32(&mut centrals, size);
+        put16(
+            &mut centrals,
+            u16::try_from(name.len()).expect("short name"),
+        );
+        put16(&mut centrals, 0); // extra
+        put16(&mut centrals, 0); // comment
+        put16(&mut centrals, 0); // disk start
+        put16(&mut centrals, 0); // internal attrs
+        put32(&mut centrals, 0); // external attrs
+        put32(&mut centrals, local_off);
+        centrals.extend_from_slice(name);
+    }
+    let cd_offset = u32::try_from(out.len()).expect("fixture fits u32");
+    out.extend_from_slice(&centrals);
+    let cd_size = u32::try_from(centrals.len()).expect("fixture fits u32");
+    let count = u16::try_from(entries.len()).expect("fixture fits u16");
+    put32(&mut out, 0x0605_4b50); // EOCD sig
+    put16(&mut out, 0); // disk
+    put16(&mut out, 0); // cd disk
+    put16(&mut out, count); // entries on this disk
+    put16(&mut out, count); // total entries
+    put32(&mut out, cd_size);
+    put32(&mut out, cd_offset);
+    put16(&mut out, 0); // comment
+    out
+}
+
 /// Ground-truth scan for X2/A4: virtual addresses in `code` (loaded at
 /// `code_base`) holding a 4-byte little-endian occurrence of `target`.
 /// Counts absolute `imm32` data refs like the two `push`es of

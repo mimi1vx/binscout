@@ -321,6 +321,10 @@ fn pe_basic_headers_pin_fixture_values() {
             .is_empty()
     );
     assert!(v["elf"].is_null() && v["macho"].is_null());
+    assert!(
+        v["container"].is_null(),
+        "non-container headers carry no container"
+    );
     cleanup(&dir);
 }
 
@@ -512,6 +516,108 @@ fn cache_hit_headers_rejects_replaced_binary() {
     assert!(
         err.to_string().contains("binary changed since open"),
         "unexpected error: {err}"
+    );
+    cleanup(&dir);
+}
+
+fn open_raw_headers(bin: &std::path::Path, db: &std::path::Path) -> Value {
+    let proj = binscout::Project::open_raw(
+        bin,
+        db,
+        binscout::loader::RawOptions {
+            base: 0x1000,
+            arch: binscout::disasm::Arch::X86_64,
+            entry: None,
+        },
+    )
+    .expect("explicit raw open");
+    serde_json::to_value(proj.query().headers_json().expect("headers")).expect("json")
+}
+
+#[test]
+fn zip_headers_via_explicit_raw_report_container() {
+    let dir = tmpdir("headers-zip-raw");
+    let bytes = common::stored_zip(&[("a.txt", b"hello"), ("b.bin", &[0x90, 0x90, 0xC3])]);
+    let bin = write_bin(&dir, "sample.zip", &bytes);
+    let db = common::temp_db(&dir, "zip");
+    let v = open_raw_headers(&bin, &db);
+    assert_eq!(v["format"], "raw");
+    assert_eq!(v["container"]["kind"], "zip");
+    assert_eq!(
+        v["container"]["members"],
+        serde_json::json!(["a.txt", "b.bin"])
+    );
+    assert!(v["pe"].is_null() && v["elf"].is_null() && v["macho"].is_null());
+    cleanup(&dir);
+}
+
+#[test]
+fn headers_container_members_capped_and_names_clipped() {
+    let dir = tmpdir("headers-zip-caps");
+    let owned: Vec<(String, &[u8])> = (0..200)
+        .map(|i| (format!("f{i:03}.txt"), b"x".as_slice()))
+        .collect();
+    let refs: Vec<(&str, &[u8])> = owned.iter().map(|(n, d)| (n.as_str(), *d)).collect();
+    let bin = write_bin(&dir, "many.zip", &common::stored_zip(&refs));
+    let db = common::temp_db(&dir, "many");
+    let v = open_raw_headers(&bin, &db);
+    let members = v["container"]["members"].as_array().expect("members");
+    assert_eq!(members.len(), binscout::loader::MAX_CONTAINER_MEMBERS);
+    assert_eq!(members[0], "f000.txt");
+    assert_eq!(members[127], "f127.txt");
+
+    let long_name = "a".repeat(300);
+    let bin = write_bin(&dir, "long.zip", &common::stored_zip(&[(&long_name, b"x")]));
+    let db = common::temp_db(&dir, "long");
+    let v = open_raw_headers(&bin, &db);
+    let member = v["container"]["members"][0].as_str().expect("member name");
+    assert_eq!(member.chars().count(), binscout::headers::MAX_HEADER_STR);
+    cleanup(&dir);
+}
+
+#[test]
+fn cli_zip_load_and_headers_are_unsupported_raw_bypass_reports_container() {
+    use std::process::Command;
+    let dir = tmpdir("headers-zip-cli");
+    let bytes = common::stored_zip(&[("a.txt", b"hello"), ("b.bin", b"world")]);
+    let bin = write_bin(&dir, "sample.zip", &bytes);
+    let bin_s = bin.display().to_string();
+    let db = common::temp_db(&dir, "zip");
+    let db_s = db.display().to_string();
+
+    for args in [
+        vec!["--db", &db_s, "load", &bin_s],
+        vec!["--db", &db_s, "headers", &bin_s],
+    ] {
+        let out = Command::new(binscout_bin())
+            .args(&args)
+            .output()
+            .expect("run binscout");
+        assert!(!out.status.success(), "{args:?} must fail on a zip");
+        let v: Value = serde_json::from_slice(&out.stdout).expect("one JSON value");
+        assert_eq!(v["kind"], "unsupported", "{v}");
+        let msg = v["error"].as_str().expect("error envelope");
+        assert!(msg.contains("zip") && msg.contains("2 entries"), "{v}");
+        assert!(v.get("functions").is_none(), "never raw functions: {v}");
+        assert!(!db.exists(), "failed open must not create a sidecar");
+    }
+
+    let out = Command::new(binscout_bin())
+        .args([
+            "--db", &db_s, "--raw", "--arch", "x86_64", "--base", "0x1000", "headers", &bin_s,
+        ])
+        .output()
+        .expect("run binscout --raw headers");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: Value = serde_json::from_slice(&out.stdout).expect("one JSON value");
+    assert_eq!(v["container"]["kind"], "zip");
+    assert_eq!(
+        v["container"]["members"],
+        serde_json::json!(["a.txt", "b.bin"])
     );
     cleanup(&dir);
 }

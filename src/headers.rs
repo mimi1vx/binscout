@@ -6,8 +6,11 @@
 //! delay-load imports and export forwarders; ELF interpreter, needed
 //! libraries, RUNPATH/RPATH, RELRO/NX/PIE, build-id and stripped state;
 //! Mach-O load commands, dylibs, min-OS/SDK, code signature, entitlements
-//! and UUID; plus `sha256` (the project's content identity) and `md5` for
-//! VirusTotal-style lookups. Nothing is persisted: the sidecar is never
+//! and UUID; plus a capped `container: {kind, members}` list for
+//! ZIP-class containers reachable here (explicit-raw opens; auto opens
+//! fail `Unsupported` in the loader first), `sha256` (the project's
+//! content identity) and `md5` for VirusTotal-style lookups.
+//! Nothing is persisted: the sidecar is never
 //! touched, and unparseable inputs degrade to `null` fields rather than
 //! errors. String outputs clip to [`MAX_HEADER_STR`] characters and every
 //! list carries a cap, so hostile headers cannot blow up the document.
@@ -1387,8 +1390,15 @@ fn detect_format(bytes: &[u8], loaded: &LoadedBinary) -> &'static str {
 ///   "authenticode": {"present": false, "size": 0}, "pdb": null,
 ///   "version_info": {"present": false, "file_version": null},
 ///   "delay_load": [], "export_forwarders": []},
-///  "elf": null, "macho": null}
+///  "elf": null, "macho": null, "container": null}
 /// ```
+///
+/// `container` is `{"kind": "zip", "members": [...]}` (member names
+/// capped at [`crate::loader::MAX_CONTAINER_MEMBERS`] and clipped to
+/// [`MAX_HEADER_STR`] characters) when the bytes sniff as an archive
+/// container — reachable on explicit-raw opens, since auto opens fail
+/// `Unsupported` in the loader first — and `null` otherwise. Additive
+/// only: no persisted shape changes.
 #[must_use]
 pub fn headers_of(bytes: &[u8], loaded: &LoadedBinary, sha256: &str) -> serde_json::Value {
     let format = detect_format(bytes, loaded);
@@ -1397,6 +1407,16 @@ pub fn headers_of(bytes: &[u8], loaded: &LoadedBinary, sha256: &str) -> serde_js
         "elf" => (None, elf_headers(bytes), None),
         "macho" => (None, None, macho_headers(bytes, loaded.arch)),
         _ => (None, None, None),
+    };
+    let container = match crate::loader::sniff_container(bytes) {
+        Ok(Some(info)) => Some(serde_json::json!({
+            "kind": info.kind,
+            "members": info.members.iter().map(|m| clip(m)).collect::<Vec<_>>(),
+        })),
+        Ok(None) => None,
+        // Truncated ZIP under an explicit-raw open: still name the kind.
+        Err(_) => crate::loader::container_kind(bytes)
+            .map(|kind| serde_json::json!({"kind": kind, "members": []})),
     };
     serde_json::json!({
         "protocol": crate::WIRE_PROTOCOL,
@@ -1407,6 +1427,7 @@ pub fn headers_of(bytes: &[u8], loaded: &LoadedBinary, sha256: &str) -> serde_js
         "pe": pe,
         "elf": elf,
         "macho": macho,
+        "container": container,
     })
 }
 
@@ -1493,6 +1514,10 @@ mod tests {
         let v = headers_of(b"nope", &loaded, "00");
         assert_eq!(v["format"], "raw");
         assert!(v["pe"].is_null() && v["elf"].is_null() && v["macho"].is_null());
+        assert!(
+            v["container"].is_null(),
+            "non-container has no container field"
+        );
         assert_eq!(v["md5"].as_str().expect("md5").len(), 32);
     }
 

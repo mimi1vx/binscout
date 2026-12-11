@@ -1008,7 +1008,9 @@ fn read_stream_capped(
 /// unrecognized input without a selection and without debug files falls
 /// back; recognized containers that fail to parse (LE included) report the
 /// parse error, and [`Error::Limit`]/[`Error::Unsupported`] propagate
-/// unchanged. LE images that parse flow to analysis as x86_32.
+/// unchanged. Archive containers (ZIP/gzip/DMG/IMG4) are sniffed in the
+/// loader and never fall back. LE images that parse flow to analysis as
+/// x86_32.
 fn load_or_raw(
     bytes: &[u8],
     fat_arch: Option<&str>,
