@@ -2011,7 +2011,7 @@ fn bindiff(
         binscout::open_mapped_with_import_root(binary_a, db_a, raw, fat_arch, debug, import_root)?;
     let b =
         binscout::open_mapped_with_import_root(binary_b, db_b, raw, fat_arch, debug, import_root)?;
-    let mut report = binscout::diff::diff_projects_page(&a.query(), &b.query(), offset, limit);
+    let mut report = binscout::diff::queries_page(&a.query(), &b.query(), offset, limit);
     if transfer_renames {
         report.transfer = Some(binscout::diff::transfer_renames(&a.query(), &b.query())?);
     }
