@@ -293,16 +293,25 @@ pub struct StringsRequest {
     pub limit: Option<usize>,
 }
 
+/// Continuous lowercase hex of `bytes` (two digits per byte, no separators).
+///
+/// The single hex encoder for byte slices: digests, preview byte strings,
+/// and range views all render through here so every hex string in the
+/// wire output is byte-identical in form.
+#[must_use]
+pub fn hex_of(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        out.push(char::from_digit(u32::from(*b >> 4), 16).expect("hex digit"));
+        out.push(char::from_digit(u32::from(*b & 0x0f), 16).expect("hex digit"));
+    }
+    out
+}
+
 /// Lowercase hex SHA-256 of `bytes` (64 chars, no extra dependency).
 #[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut s = String::with_capacity(64);
-    for b in digest {
-        s.push(char::from_digit(u32::from(b >> 4), 16).expect("hex digit"));
-        s.push(char::from_digit(u32::from(b & 0xf), 16).expect("hex digit"));
-    }
-    s
+    hex_of(&Sha256::digest(bytes))
 }
 
 /// Agent-facing project summary; always JSON-serializable (M6 CLI/MCP).
@@ -447,7 +456,7 @@ fn default_supported() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_ROWS, clip_limit, parse_addr, sha256_hex};
+    use super::{MAX_ROWS, clip_limit, hex_of, parse_addr, sha256_hex};
 
     #[test]
     fn clip_limit_caps_at_max_rows() {
@@ -467,6 +476,12 @@ mod tests {
             parse_addr("0x402100").expect("hex")
         );
         assert!(parse_addr("zz").is_err());
+    }
+    #[test]
+    fn hex_of_is_continuous_lowercase() {
+        assert_eq!(hex_of(b""), "");
+        assert_eq!(hex_of(&[0x00, 0x0f, 0xa5, 0xff]), "000fa5ff");
+        assert_eq!(hex_of(b"abc"), "616263");
     }
     #[test]
     fn digest_is_stable_lowercase_hex() {

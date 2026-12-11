@@ -341,12 +341,7 @@ impl BytesView {
     /// Range bytes as continuous lowercase hex.
     #[must_use]
     pub fn bytes_hex(&self) -> String {
-        let mut out = String::with_capacity(self.bytes.len() * 2);
-        for b in &self.bytes {
-            out.push(char::from_digit(u32::from(*b >> 4), 16).expect("hex digit"));
-            out.push(char::from_digit(u32::from(*b & 0x0f), 16).expect("hex digit"));
-        }
-        out
+        crate::protocol::hex_of(&self.bytes)
     }
 }
 

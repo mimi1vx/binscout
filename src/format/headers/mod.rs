@@ -176,14 +176,12 @@ pub(super) fn md5_hex(data: &[u8]) -> String {
         c0 = c0.wrapping_add(c);
         d0 = d0.wrapping_add(d);
     }
-    let mut out = String::with_capacity(32);
-    for w in [a0, b0, c0, d0] {
-        for b in w.to_le_bytes() {
-            out.push(char::from_digit(u32::from(b >> 4), 16).expect("hex digit"));
-            out.push(char::from_digit(u32::from(b & 0x0f), 16).expect("hex digit"));
-        }
-    }
-    out
+    let mut digest = [0u8; 16];
+    digest[0..4].copy_from_slice(&a0.to_le_bytes());
+    digest[4..8].copy_from_slice(&b0.to_le_bytes());
+    digest[8..12].copy_from_slice(&c0.to_le_bytes());
+    digest[12..16].copy_from_slice(&d0.to_le_bytes());
+    crate::protocol::hex_of(&digest)
 }
 
 /// Classic imphash over the loader's import table: lowercase
@@ -276,12 +274,7 @@ pub(super) fn cstr_at(bytes: &[u8], off: usize, max: usize) -> Option<&[u8]> {
 }
 
 pub(super) fn hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        out.push(char::from_digit(u32::from(*b >> 4), 16).expect("hex digit"));
-        out.push(char::from_digit(u32::from(*b & 0x0f), 16).expect("hex digit"));
-    }
-    out
+    crate::protocol::hex_of(bytes)
 }
 
 /// `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx` from 16 bytes.

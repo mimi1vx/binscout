@@ -224,11 +224,7 @@ pub(crate) fn bytes_view_as_type_of(
             let off = f.offset as usize;
             let end = off + f.size as usize;
             let bytes = &view.bytes[off..end];
-            let mut bytes_hex = String::with_capacity(bytes.len() * 2);
-            for b in bytes {
-                bytes_hex.push(char::from_digit(u32::from(*b >> 4), 16).expect("hex digit"));
-                bytes_hex.push(char::from_digit(u32::from(*b & 0x0f), 16).expect("hex digit"));
-            }
+            let bytes_hex = crate::protocol::hex_of(bytes);
             let (addr, addr_hex) = addr_pair(va + f.offset);
             let (value, value_hex) = if bytes.len() <= 8 {
                 let n = decode_int(bytes, le);

@@ -64,6 +64,24 @@ pub const MAX_SNAPSHOT_INFERRED_EDGES: usize = 100_000;
 /// 8 KiB holds pasted stack traces while keeping a single row trivial.
 pub const MAX_ANNOTATION_BYTES: usize = 8192;
 
+/// Reject one annotation field longer than [`MAX_ANNOTATION_BYTES`].
+///
+/// `what` is the site-specific subject rendered verbatim at the head of
+/// the message (`"rename"`, `"annotation comment"`, `"transfer rename"`,
+/// `"type hint"`, ...), so every call site keeps its exact error text:
+/// `"{what} of {len} bytes exceeds {MAX_ANNOTATION_BYTES}"`.
+///
+/// # Errors
+/// [`Error::Limit`] when `len` exceeds [`MAX_ANNOTATION_BYTES`].
+pub(crate) fn check_annotation_len(what: &str, len: usize) -> Result<()> {
+    if len > MAX_ANNOTATION_BYTES {
+        return Err(Error::Limit(format!(
+            "{what} of {len} bytes exceeds {MAX_ANNOTATION_BYTES}"
+        )));
+    }
+    Ok(())
+}
+
 pub(super) const META: TableDefinition<&str, String> = TableDefinition::new("meta");
 pub(super) const BINARIES: TableDefinition<u64, String> = TableDefinition::new("binaries");
 pub(super) const FUNCTIONS: TableDefinition<u64, Vec<u8>> = TableDefinition::new("functions");

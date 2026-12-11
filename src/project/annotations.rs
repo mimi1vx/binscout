@@ -136,14 +136,8 @@ pub fn build_document(
             return Err(Error::Limit("annotation export exceeds cap".to_string()));
         }
         for (label, s) in [("rename", &rename), ("comment", &comment)] {
-            if let Some(t) = s
-                && t.len() > store::MAX_ANNOTATION_BYTES
-            {
-                return Err(Error::Limit(format!(
-                    "annotation {label} of {} bytes exceeds {}",
-                    t.len(),
-                    store::MAX_ANNOTATION_BYTES
-                )));
+            if let Some(t) = s {
+                store::check_annotation_len(&format!("annotation {label}"), t.len())?;
             }
         }
         rows.push(AnnotationRow {
@@ -268,14 +262,8 @@ pub fn validate_document(
             )));
         }
         for (label, s) in [("rename", &row.rename), ("comment", &row.comment)] {
-            if let Some(t) = s
-                && t.len() > store::MAX_ANNOTATION_BYTES
-            {
-                return Err(Error::Limit(format!(
-                    "annotation {label} of {} bytes exceeds {}",
-                    t.len(),
-                    store::MAX_ANNOTATION_BYTES
-                )));
+            if let Some(t) = s {
+                store::check_annotation_len(&format!("annotation {label}"), t.len())?;
             }
         }
         if let Some(name) = &row.rename
@@ -484,14 +472,8 @@ pub fn transfer_document(
             )));
         }
         for (label, s) in [("rename", &row.rename), ("comment", &row.comment)] {
-            if let Some(t) = s
-                && t.len() > crate::project::store::MAX_ANNOTATION_BYTES
-            {
-                return Err(Error::Limit(format!(
-                    "transfer {label} of {} bytes exceeds {}",
-                    t.len(),
-                    crate::project::store::MAX_ANNOTATION_BYTES
-                )));
+            if let Some(t) = s {
+                crate::project::store::check_annotation_len(&format!("transfer {label}"), t.len())?;
             }
         }
         if let Some(name) = &row.rename

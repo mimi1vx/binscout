@@ -53,6 +53,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use read::read_meta_row;
 
+pub(crate) use meta::check_annotation_len;
 pub use meta::{
     ANALYSIS_REVISION, Annotation, BinaryMeta, DebugId, FuncSeed, MAX_ANNOTATION_BYTES,
     MAX_SNAPSHOT_ANNOTATIONS, MAX_SNAPSHOT_BLOCKS, MAX_SNAPSHOT_DIAGNOSTICS,

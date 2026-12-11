@@ -69,13 +69,13 @@ impl PatchPreview {
     /// Continuous lowercase hex of [`PatchPreview::old`].
     #[must_use]
     pub fn old_hex(&self) -> String {
-        hex_of(&self.old)
+        crate::protocol::hex_of(&self.old)
     }
 
     /// Continuous lowercase hex of [`PatchPreview::new`].
     #[must_use]
     pub fn new_hex(&self) -> String {
-        hex_of(&self.new)
+        crate::protocol::hex_of(&self.new)
     }
 }
 
@@ -94,17 +94,6 @@ impl Serialize for PatchPreview {
         st.serialize_field("size_ok", &self.size_ok)?;
         st.end()
     }
-}
-
-/// Continuous lowercase hex, as in [`crate::project::query::BytesView::bytes_hex`].
-fn hex_of(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for &b in bytes {
-        out.push(DIGITS[(b >> 4) as usize] as char);
-        out.push(DIGITS[(b & 0x0f) as usize] as char);
-    }
-    out
 }
 
 /// Patch file format for `--out` (see [`parse_patch_format`]).

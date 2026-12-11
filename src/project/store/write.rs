@@ -8,10 +8,10 @@ use crate::error::{Error, Result};
 use super::codec::{Writer, encode_function, encode_string};
 use super::meta::{
     ANNOTATIONS, Annotation, BINARIES, BinaryMeta, DIAGNOSTICS, FUNC_SEEDS, FUNCTIONS, FuncSeed,
-    MAX_ANNOTATION_BYTES, MAX_SNAPSHOT_ANNOTATIONS, MAX_SNAPSHOT_BLOCKS, MAX_SNAPSHOT_DIAGNOSTICS,
+    MAX_SNAPSHOT_ANNOTATIONS, MAX_SNAPSHOT_BLOCKS, MAX_SNAPSHOT_DIAGNOSTICS,
     MAX_SNAPSHOT_FUNCTIONS, MAX_SNAPSHOT_INFERRED_EDGES, MAX_SNAPSHOT_SEEDS, MAX_SNAPSHOT_STRINGS,
     MAX_SNAPSHOT_XREFS, META, SCHEMA_VERSION, STRINGS, STRINGS_PER_ROW, StoredMapping, XREFS,
-    XREFS_PER_ROW, legacy_ambiguous, mapping_conflict,
+    XREFS_PER_ROW, check_annotation_len, legacy_ambiguous, mapping_conflict,
 };
 use super::{decode, json};
 
@@ -20,13 +20,8 @@ use super::{decode, json};
 /// 8 KiB bounds a single row before it ever reaches the sidecar.
 pub(super) fn check_annotation_text(ann: &Annotation) -> Result<()> {
     for (label, s) in [("name", &ann.name), ("comment", &ann.comment)] {
-        if let Some(t) = s
-            && t.len() > MAX_ANNOTATION_BYTES
-        {
-            return Err(Error::Limit(format!(
-                "annotation {label} of {} bytes exceeds {MAX_ANNOTATION_BYTES}",
-                t.len()
-            )));
+        if let Some(t) = s {
+            check_annotation_len(&format!("annotation {label}"), t.len())?;
         }
     }
     Ok(())
@@ -164,7 +159,7 @@ pub enum AnnotationSave {
 ///
 /// # Errors
 /// [`Error::Limit`] when the annotation text exceeds
-/// [`MAX_ANNOTATION_BYTES`], [`Error::Storage`] on any `redb` or encoding
+/// [`MAX_ANNOTATION_BYTES`](super::meta::MAX_ANNOTATION_BYTES), [`Error::Storage`] on any `redb` or encoding
 /// failure (including write contention with another process) and on
 /// mapping conflicts holding live annotations.
 pub fn save_annotation(
@@ -264,7 +259,7 @@ pub fn save_annotation(
 ///
 /// # Errors
 /// [`Error::Limit`] when an annotation text exceeds
-/// [`MAX_ANNOTATION_BYTES`], [`Error::Storage`] on any `redb` or encoding
+/// [`MAX_ANNOTATION_BYTES`](super::meta::MAX_ANNOTATION_BYTES), [`Error::Storage`] on any `redb` or encoding
 /// failure (including write contention with another process) and on
 /// mapping conflicts holding live annotations.
 pub fn save_annotation_batch(

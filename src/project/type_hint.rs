@@ -232,13 +232,7 @@ pub fn format_type_hint(hint: &TypeHint) -> Result<String> {
     let json = serde_json::to_string(&wire)
         .map_err(|e| Error::Storage(format!("encode type hint: {e}")))?;
     let text = format!("{TYPE_HINT_PREFIX}{json}");
-    if text.len() > store::MAX_ANNOTATION_BYTES {
-        return Err(Error::Limit(format!(
-            "type hint of {} bytes exceeds {}",
-            text.len(),
-            store::MAX_ANNOTATION_BYTES
-        )));
-    }
+    store::check_annotation_len("type hint", text.len())?;
     Ok(text)
 }
 

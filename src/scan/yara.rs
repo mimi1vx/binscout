@@ -28,52 +28,6 @@ pub const MAX_YARA_RULES_BYTES: usize = 1 << 20;
 /// Cap on total YARA hits collected before paging.
 pub const MAX_YARA_HITS: usize = 100_000;
 
-/// File offset of the byte at `va`, if file-backed.
-///
-/// Mirrors the [`Query::search_bytes`](crate::project::query::Query::search_bytes)
-/// provenance: the covering file-backed section first, the raw-blob offset
-/// for section-less raw mappings, else null.
-pub(crate) fn file_off_of(va: u64, binary: &LoadedBinary) -> Option<u64> {
-    for sec in &binary.sections {
-        if sec.file_size == 0 || va < sec.vaddr {
-            continue;
-        }
-        let d = va - sec.vaddr;
-        if d < sec.file_size {
-            return sec.file_off.checked_add(d);
-        }
-    }
-    if binary.format == crate::format::loader::BinaryFormat::Raw {
-        for seg in &binary.segments {
-            if va < seg.vaddr {
-                continue;
-            }
-            let d = va - seg.vaddr;
-            if d < seg.data.len() as u64 {
-                return Some(d);
-            }
-        }
-    }
-    None
-}
-
-/// Name of the file-backed section covering `va`, if any.
-///
-/// Mirrors the search provenance: virtual-only (BSS) and section-less
-/// ranges report null.
-pub(crate) fn section_of(va: u64, binary: &LoadedBinary) -> Option<String> {
-    for sec in &binary.sections {
-        if sec.file_size == 0 || va < sec.vaddr {
-            continue;
-        }
-        let d = va - sec.vaddr;
-        if d < sec.file_size {
-            return Some(sec.name.clone());
-        }
-    }
-    None
-}
-
 /// One YARA pattern occurrence with VA/file provenance.
 ///
 /// JSON pairs `addr` with `addr_hex` and `func` with `func_hex`; the twins

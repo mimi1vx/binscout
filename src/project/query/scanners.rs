@@ -123,18 +123,14 @@ impl Query<'_, Snapshot> {
             raw.len()
         } else {
             raw.iter()
-                .filter(|m| {
-                    crate::scan::yara::section_of(m.addr, self.source.binary()).as_deref()
-                        == section
-                })
+                .filter(|m| super::bytes::section_of_in(self.source.binary(), m.addr) == section)
                 .count()
         };
         let items = raw
             .into_iter()
             .filter(|m| {
                 section.is_none_or(|want| {
-                    crate::scan::yara::section_of(m.addr, self.source.binary()).as_deref()
-                        == Some(want)
+                    super::bytes::section_of_in(self.source.binary(), m.addr) == Some(want)
                 })
             })
             .skip(offset)
@@ -145,8 +141,9 @@ impl Query<'_, Snapshot> {
                     rule: m.rule,
                     pattern: m.pattern,
                     addr: m.addr,
-                    file_off: crate::scan::yara::file_off_of(m.addr, self.source.binary()),
-                    section: crate::scan::yara::section_of(m.addr, self.source.binary()),
+                    file_off: super::bytes::file_off_of_in(self.source.binary(), m.addr),
+                    section: super::bytes::section_of_in(self.source.binary(), m.addr)
+                        .map(str::to_string),
                     len: m.len,
                     func,
                     func_name: func.and_then(|e| self.source.function_name(e)),

@@ -42,13 +42,7 @@ impl<'a> Annotate<'a> {
         if !self.0.analysis.functions.contains_key(&entry) {
             return Err(Error::NotFound(format!("function {entry:#x}")));
         }
-        if name.len() > crate::project::store::MAX_ANNOTATION_BYTES {
-            return Err(Error::Limit(format!(
-                "rename of {} bytes exceeds {}",
-                name.len(),
-                crate::project::store::MAX_ANNOTATION_BYTES
-            )));
-        }
+        crate::project::store::check_annotation_len("rename", name.len())?;
         let ann = self.0.annotations.entry(entry).or_default();
         ann.name = (!name.is_empty()).then(|| name.to_string());
         if ann.is_empty() {
@@ -72,13 +66,7 @@ impl<'a> Annotate<'a> {
     /// [`Error::Limit`] when the comment exceeds 8 KiB, [`Error::Storage`]
     /// when the annotation cannot be persisted.
     pub fn set_comment(&mut self, addr: u64, comment: &str) -> Result<()> {
-        if comment.len() > crate::project::store::MAX_ANNOTATION_BYTES {
-            return Err(Error::Limit(format!(
-                "comment of {} bytes exceeds {}",
-                comment.len(),
-                crate::project::store::MAX_ANNOTATION_BYTES
-            )));
-        }
+        crate::project::store::check_annotation_len("comment", comment.len())?;
         let ann = self.0.annotations.entry(addr).or_default();
         ann.comment = (!comment.is_empty()).then(|| comment.to_string());
         if ann.is_empty() {
@@ -107,23 +95,11 @@ impl<'a> Annotate<'a> {
         if rename.is_some() && !self.0.analysis.functions.contains_key(&addr) {
             return Err(Error::NotFound(format!("function {addr:#x}")));
         }
-        if let Some(name) = rename
-            && name.len() > crate::project::store::MAX_ANNOTATION_BYTES
-        {
-            return Err(Error::Limit(format!(
-                "rename of {} bytes exceeds {}",
-                name.len(),
-                crate::project::store::MAX_ANNOTATION_BYTES
-            )));
+        if let Some(name) = rename {
+            crate::project::store::check_annotation_len("rename", name.len())?;
         }
-        if let Some(text) = comment
-            && text.len() > crate::project::store::MAX_ANNOTATION_BYTES
-        {
-            return Err(Error::Limit(format!(
-                "comment of {} bytes exceeds {}",
-                text.len(),
-                crate::project::store::MAX_ANNOTATION_BYTES
-            )));
+        if let Some(text) = comment {
+            crate::project::store::check_annotation_len("comment", text.len())?;
         }
         if rename.is_none() && comment.is_none() {
             return Ok(());
