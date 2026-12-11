@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use binscout::analysis::{StringSpanIndex, XrefKind, analyze, analyze_raw};
 use binscout::disasm::Arch;
-use binscout::loader::strings::Encoding;
+use binscout::scan::strings::Encoding;
 
 use common::builders;
 

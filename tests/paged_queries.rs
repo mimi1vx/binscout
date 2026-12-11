@@ -23,8 +23,8 @@ use std::process::{Command, Stdio};
 
 use binscout::analysis::{Analysis, StringsFilter, Xref, XrefKind};
 use binscout::disasm::{Arch, Insn};
-use binscout::loader::strings::{Encoding, MAX_PATTERN_LEN, StringHit};
 use binscout::protocol::MAX_ROWS;
+use binscout::scan::strings::{Encoding, MAX_PATTERN_LEN, StringHit};
 use serde_json::{Value, json};
 
 use common::{binscout_bin, cleanup, mcp_bin, temp_db, tmpdir, write_bin, write_fixture};
@@ -339,7 +339,7 @@ fn empty_sets_page_empty() {
 
 fn filtered_oracle(a: &Analysis, filter: &StringsFilter) -> Result<Vec<StringHit>, String> {
     let show_code = filter.include_code || filter.section.is_some() || filter.pattern.is_some();
-    let mut matcher: Option<binscout::loader::strings::PatternMatcher<'_>> = None;
+    let mut matcher: Option<binscout::scan::strings::PatternMatcher<'_>> = None;
     let mut rows: Vec<StringHit> = Vec::new();
     for h in &a.strings {
         if h.executable && !show_code {
@@ -358,7 +358,7 @@ fn filtered_oracle(a: &Analysis, filter: &StringsFilter) -> Result<Vec<StringHit
         if let Some(pat) = &filter.pattern {
             if matcher.is_none() {
                 matcher = Some(
-                    binscout::loader::strings::PatternMatcher::compile(pat)
+                    binscout::scan::strings::PatternMatcher::compile(pat)
                         .map_err(|e| format!("{e:?}"))?,
                 );
             }

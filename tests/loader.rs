@@ -6,10 +6,8 @@ mod common;
 
 use binscout::disasm::{Arch, disasm_range};
 use binscout::error::Error;
-use binscout::loader::{
-    BinaryFormat, RawOptions, load, load_raw,
-    strings::{Encoding, extract, extract_page},
-};
+use binscout::loader::{BinaryFormat, RawOptions, load, load_raw};
+use binscout::scan::strings::{Encoding, extract, extract_page};
 use common::builders;
 
 fn put16(v: &mut [u8], off: usize, x: u16) {

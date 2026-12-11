@@ -32,7 +32,7 @@ fn run_cli(args: &[&str]) -> (bool, Value, String) {
     )
 }
 
-fn values(rows: &[binscout::loader::strings::StringHit]) -> Vec<&str> {
+fn values(rows: &[binscout::scan::strings::StringHit]) -> Vec<&str> {
     rows.iter().map(|h| h.value.as_str()).collect()
 }
 

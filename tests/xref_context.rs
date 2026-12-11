@@ -280,7 +280,7 @@ fn strings_with_xrefs_lists_referrers() {
 
 #[test]
 fn strings_decoded_rows_carry_optional_refs() {
-    use binscout::loader::strings::DecodeSpec;
+    use binscout::scan::strings::DecodeSpec;
     let dir = tmpdir("strings-xrefs-decode");
     let db = temp_db(&dir, "basic");
     let bin = write_fixture(&dir, builders::BASIC_NAME);

@@ -4,11 +4,10 @@
 //! `rsdbg-m1-loader-0tp`); the LE branch is a custom pure-Rust reader in
 //! [`le`] because `object` has no Linear Executable support. Raw blobs
 //! (firmware, shellcode, `--base` dumps) map via [`load_raw`]. Printable
-//! runs live in [`strings`].
+//! runs live in [`crate::scan::strings`].
 
 pub mod debuginfo;
 pub mod le;
-pub mod strings;
 
 use std::collections::{HashMap, HashSet};
 

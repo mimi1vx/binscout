@@ -22,6 +22,7 @@ pub mod patch;
 pub mod protocol;
 pub mod pseudo;
 pub mod query;
+pub mod scan;
 pub mod search;
 pub mod snapshot;
 pub mod stackstrings;
@@ -36,9 +37,9 @@ use std::sync::OnceLock;
 use crate::analysis::{AnalysisSummary, DiagnosticKind, SeedMode, Xref, XrefKind};
 use crate::annotate::Annotate;
 use crate::error::{Error, Result};
-use crate::loader::strings::StringHit;
 use crate::loader::{LoadedBinary, RawOptions, load_raw, load_raw_vec, load_with_debug};
 use crate::query::{BytesAs, BytesEndian, Query};
+use crate::scan::strings::StringHit;
 use crate::snapshot::{LoaderSnapshot, Snapshot, Source};
 
 /// Crate version, also served via CLI `--version` and MCP `project_info`.

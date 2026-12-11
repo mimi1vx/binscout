@@ -51,7 +51,7 @@ use crate::analysis::{Analysis, FunctionLayout, Xref};
 use crate::arch::Arch;
 use crate::error::{Error, Result};
 use crate::loader::BinaryFormat;
-use crate::loader::strings::StringHit;
+use crate::scan::strings::StringHit;
 
 /// Schema version stored under `meta["version"]`.
 ///
@@ -1131,7 +1131,7 @@ impl TryFrom<u8> for crate::analysis::DiagnosticKind {
     }
 }
 
-impl TryFrom<u8> for crate::loader::strings::Encoding {
+impl TryFrom<u8> for crate::scan::strings::Encoding {
     type Error = Error;
 
     fn try_from(v: u8) -> Result<Self> {
@@ -1311,7 +1311,7 @@ fn encode_string(h: &StringHit) -> Vec<u8> {
 fn decode_string(r: &mut Reader<'_>) -> Result<StringHit> {
     let offset = r.u32()? as usize;
     let vaddr = r.opt_u64()?;
-    let encoding = crate::loader::strings::Encoding::try_from(r.u8()?)?;
+    let encoding = crate::scan::strings::Encoding::try_from(r.u8()?)?;
     let value = r.str()?.to_string();
     let section = r.opt_string()?;
     let executable = match r.u8()? {
@@ -2565,7 +2565,7 @@ mod tests {
                 crate::analysis::XrefKind::try_from(v).unwrap_err(),
                 crate::analysis::DiagnosticKind::try_from(v).unwrap_err(),
                 crate::analysis::DiscoveryReason::try_from(v).unwrap_err(),
-                crate::loader::strings::Encoding::try_from(v).unwrap_err(),
+                crate::scan::strings::Encoding::try_from(v).unwrap_err(),
             ] {
                 assert!(
                     err.to_string().contains("decode row"),
@@ -2610,7 +2610,7 @@ mod tests {
         let hit = StringHit {
             offset: 12,
             vaddr: Some(0x1012),
-            encoding: crate::loader::strings::Encoding::Ascii,
+            encoding: crate::scan::strings::Encoding::Ascii,
             value: "hi".to_string(),
             section: Some(".text".to_string()),
             executable: true,
@@ -2619,7 +2619,7 @@ mod tests {
         let bare = StringHit {
             offset: 0,
             vaddr: None,
-            encoding: crate::loader::strings::Encoding::Utf16Le,
+            encoding: crate::scan::strings::Encoding::Utf16Le,
             value: "AB".to_string(),
             section: None,
             executable: false,

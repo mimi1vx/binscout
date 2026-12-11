@@ -11,7 +11,7 @@ use std::process::Command;
 use serde_json::Value;
 
 use binscout::analysis::StringsFilter;
-use binscout::loader::strings::{DecodeSpec, Encoding};
+use binscout::scan::strings::{DecodeSpec, Encoding};
 
 use common::{cleanup, temp_db, tmpdir, write_bin};
 

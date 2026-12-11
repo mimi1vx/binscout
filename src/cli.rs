@@ -791,7 +791,7 @@ impl Cli {
                     warn("warning: --offset is deprecated, use --start");
                 }
                 let decode = match decode
-                    .map(|s| binscout::loader::strings::parse_decode_spec(&s))
+                    .map(|s| binscout::scan::strings::parse_decode_spec(&s))
                     .transpose()
                 {
                     Ok(d) => d,
@@ -1580,7 +1580,7 @@ fn strings(
     import_root: Option<&std::path::Path>,
     filter: &binscout::protocol::StringsRequest,
     with_xrefs: bool,
-    decode: Option<binscout::loader::strings::DecodeSpec>,
+    decode: Option<binscout::scan::strings::DecodeSpec>,
     page_token: Option<&str>,
     _envelope: bool,
 ) -> binscout::error::Result<serde_json::Value> {
@@ -1599,7 +1599,7 @@ fn strings(
 fn strings_from_loader(
     p: &binscout::snapshot::LoaderSnapshot,
     filter: &binscout::protocol::StringsRequest,
-    decode: Option<binscout::loader::strings::DecodeSpec>,
+    decode: Option<binscout::scan::strings::DecodeSpec>,
     page_token: Option<&str>,
 ) -> binscout::error::Result<serde_json::Value> {
     let requested_start = filter.start.or(filter.offset);
@@ -1619,7 +1619,7 @@ fn strings_from_loader(
 fn strings_from_project(
     p: &binscout::Project,
     filter: &binscout::protocol::StringsRequest,
-    decode: Option<binscout::loader::strings::DecodeSpec>,
+    decode: Option<binscout::scan::strings::DecodeSpec>,
     with_xrefs: bool,
     page_token: Option<&str>,
 ) -> binscout::error::Result<serde_json::Value> {

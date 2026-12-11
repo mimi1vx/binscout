@@ -1541,7 +1541,7 @@ fn run_batch_op(
             let decode = a
                 .decode
                 .as_deref()
-                .map(crate::loader::strings::parse_decode_spec)
+                .map(crate::scan::strings::parse_decode_spec)
                 .transpose()
                 .map_err(invalid_msg)?;
             let requested_start = a.start.or(a.offset);
@@ -2493,7 +2493,7 @@ impl BinscoutMcp {
         let decode = p
             .decode
             .as_deref()
-            .map(crate::loader::strings::parse_decode_spec)
+            .map(crate::scan::strings::parse_decode_spec)
             .transpose()
             .map_err(error_data)?;
         // Cloned before the move into the open; the decode error above keeps

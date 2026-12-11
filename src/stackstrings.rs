@@ -9,7 +9,7 @@
 //! dataless pushes and unaddressed writes, which carry no slot offset).
 //! Writes sharing one base register with contiguous offsets form a run;
 //! runs of printable bytes at least
-//! [`DEFAULT_MIN_LEN`](crate::loader::strings::DEFAULT_MIN_LEN)
+//! [`DEFAULT_MIN_LEN`](crate::scan::strings::DEFAULT_MIN_LEN)
 //! characters long report with their function entry and the lowest
 //! contributing instruction address.
 //!
@@ -20,7 +20,7 @@
 //! stack-pointer adjustments (`sub rsp, …`) are not tracked, so slots
 //! addressed before and after an adjustment read as different offsets.
 //! ARM `str [sp, #off]` forms are out of scope for this pass. A separate
-//! query surface from [`extract`](crate::loader::strings::extract), so
+//! query surface from [`extract`](crate::scan::strings::extract), so
 //! recovered rows never disturb stored-string goldens.
 
 use std::collections::BTreeMap;
@@ -155,7 +155,7 @@ pub fn recover(analysis: &Analysis) -> Vec<StackString> {
             let flush = |run: &mut Vec<(i64, u8, u64)>,
                          run_base: &mut Option<StackBase>,
                          out: &mut Vec<StackString>| {
-                if run.len() >= crate::loader::strings::DEFAULT_MIN_LEN
+                if run.len() >= crate::scan::strings::DEFAULT_MIN_LEN
                     && run.iter().all(|&(_, b, _)| matches!(b, 0x20..=0x7E))
                 {
                     let raw: Vec<u8> = run.iter().map(|&(_, b, _)| b).collect();

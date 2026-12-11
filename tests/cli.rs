@@ -2036,7 +2036,7 @@ fn loader_only_open_matches_full_open() {
             "strings envelope"
         );
         let decode =
-            binscout::loader::strings::parse_decode_spec("xor:0x42").expect("decode spec parses");
+            binscout::scan::strings::parse_decode_spec("xor:0x42").expect("decode spec parses");
         assert_eq!(
             loader
                 .query()

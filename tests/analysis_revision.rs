@@ -59,8 +59,8 @@ fn diag_kind_name(k: binscout::analysis::DiagnosticKind) -> &'static str {
     }
 }
 
-fn encoding_name(e: binscout::loader::strings::Encoding) -> &'static str {
-    use binscout::loader::strings::Encoding as E;
+fn encoding_name(e: binscout::scan::strings::Encoding) -> &'static str {
+    use binscout::scan::strings::Encoding as E;
     match e {
         E::Ascii => "ascii",
         E::Utf16Le => "utf16le",

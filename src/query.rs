@@ -20,11 +20,11 @@ use crate::disasm::{Disassembler, Insn, PartialDisasm, resolve_const_pair};
 use crate::error::{Error, Result};
 use crate::flirt::FlirtHint;
 use crate::loader::LoadedBinary;
-use crate::loader::strings::{Encoding, StringHit};
 use crate::protocol::addr_pair;
 use crate::protocol::{
     Page, WIRE_PROTOCOL, clip_limit, mint_page_token, page_envelope, resolve_page_offset,
 };
+use crate::scan::strings::{Encoding, StringHit};
 use crate::search::{ByteMatch, BytePattern};
 use crate::snapshot::{LoaderSnapshot, Snapshot, Source};
 use crate::{EnrichCtx, FunctionFilter, db, read_input_bytes, version};
@@ -273,7 +273,7 @@ impl Serialize for StringXref {
 /// One extracted string with an optional referencing-instruction list.
 ///
 /// Without `with_xrefs` this serializes exactly like
-/// [`crate::loader::strings::StringHit`] (the `xrefs` key is
+/// [`crate::scan::strings::StringHit`] (the `xrefs` key is
 /// omitted); with it, `xrefs` carries the bounded [`StringXref`] list
 /// (empty when nothing refers to the string). Old rows without `xrefs`
 /// still decode.
@@ -779,7 +779,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
     pub fn strings_decoded(
         &self,
         filter: &StringsFilter,
-        decode: crate::loader::strings::DecodeSpec,
+        decode: crate::scan::strings::DecodeSpec,
     ) -> Result<Vec<StringHit>> {
         let hits = crate::analysis::decoded_string_hits(self.source.binary(), decode);
         crate::analysis::filter_string_hits(&hits, filter)
@@ -795,7 +795,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
     pub fn strings_decoded_envelope(
         &self,
         filter: &StringsFilter,
-        decode: crate::loader::strings::DecodeSpec,
+        decode: crate::scan::strings::DecodeSpec,
     ) -> Result<Page<StringHit>> {
         self.strings_decoded_envelope_pinned(filter, decode, None, None)
     }
@@ -810,7 +810,7 @@ impl<'a, S: Source + ?Sized> Query<'a, S> {
     pub fn strings_decoded_envelope_pinned(
         &self,
         filter: &StringsFilter,
-        decode: crate::loader::strings::DecodeSpec,
+        decode: crate::scan::strings::DecodeSpec,
         requested_start: Option<usize>,
         page_token: Option<&str>,
     ) -> Result<Page<StringHit>> {
@@ -2372,7 +2372,7 @@ impl Query<'_, Snapshot> {
     pub fn strings_decoded_rows(
         &self,
         filter: &StringsFilter,
-        decode: crate::loader::strings::DecodeSpec,
+        decode: crate::scan::strings::DecodeSpec,
         with_xrefs: bool,
     ) -> Result<Vec<StringRow>> {
         let hits =
@@ -2396,7 +2396,7 @@ impl Query<'_, Snapshot> {
     pub fn strings_decoded_rows_envelope(
         &self,
         filter: &StringsFilter,
-        decode: crate::loader::strings::DecodeSpec,
+        decode: crate::scan::strings::DecodeSpec,
         with_xrefs: bool,
     ) -> Result<Page<StringRow>> {
         self.strings_decoded_rows_envelope_pinned(filter, decode, with_xrefs, None, None)
@@ -2412,7 +2412,7 @@ impl Query<'_, Snapshot> {
     pub fn strings_decoded_rows_envelope_pinned(
         &self,
         filter: &StringsFilter,
-        decode: crate::loader::strings::DecodeSpec,
+        decode: crate::scan::strings::DecodeSpec,
         with_xrefs: bool,
         requested_start: Option<usize>,
         page_token: Option<&str>,

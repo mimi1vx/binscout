@@ -8,8 +8,8 @@
 mod common;
 
 use binscout::analysis::StringsFilter;
-use binscout::loader::strings::{MAX_PATTERN_LEN, matches_pattern};
 use binscout::protocol::MAX_ROWS;
+use binscout::scan::strings::{MAX_PATTERN_LEN, matches_pattern};
 
 use common::{builders, cleanup, temp_db, tmpdir, write_bin, write_fixture};
 

@@ -228,7 +228,7 @@ fn unrecognized_bytes_still_fall_back_to_raw() {
 fn garbage_fixture_has_noise_strings_and_decode_stop() {
     use binscout::disasm::{Arch, disasm_range};
     use binscout::error::Error;
-    use binscout::loader::strings::extract;
+    use binscout::scan::strings::extract;
 
     let bytes = common::fixture_bytes(builders::GARBAGE_NAME);
     let values: Vec<String> = extract(&bytes, 4, 100, None)

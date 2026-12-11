@@ -9,7 +9,7 @@ use std::process::Command;
 use serde_json::Value;
 
 use binscout::analysis::StringsFilter;
-use binscout::loader::strings::{DecodeSpec, Encoding, parse_decode_spec};
+use binscout::scan::strings::{DecodeSpec, Encoding, parse_decode_spec};
 
 use common::{binscout_bin, cleanup, temp_db, tmpdir, write_bin};
 
@@ -40,7 +40,7 @@ fn filter() -> StringsFilter {
 
 /// ASCII-channel values: decoded ASCII text carries a shifted
 /// BMP-letter twin, so decode assertions pin the Ascii rows.
-fn ascii_values(rows: &[binscout::loader::strings::StringHit]) -> Vec<&str> {
+fn ascii_values(rows: &[binscout::scan::strings::StringHit]) -> Vec<&str> {
     rows.iter()
         .filter(|h| h.encoding == Encoding::Ascii)
         .map(|h| h.value.as_str())

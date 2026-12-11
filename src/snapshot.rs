@@ -12,8 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::analysis::{Analysis, AnalysisSummary, analyze_with_seeds};
 use crate::db::{Annotation, BinaryMeta};
 use crate::error::{Error, Result};
-use crate::loader::strings::StringHit;
 use crate::loader::{LoadedBinary, RawOptions, load_raw_vec};
+use crate::scan::strings::StringHit;
 use crate::{
     DebugOptions, OpenDebug, OpenInputs, active_user_seeds, cache_sha256, db, load_or_raw,
     mapping_for, read_input_bytes, read_open_inputs, reload_binary,

@@ -36,9 +36,9 @@ use crate::disasm::{
     ControlFlow, Insn, arm_base_mnem, control_flow, resolve_const_pair, resolve_movw_pair,
 };
 use crate::error::{Error, Result};
-use crate::loader::strings::{self, Encoding, StringHit};
 use crate::loader::{ArmHints, BinaryFormat, LoadedBinary, RawOptions, Section, Segment, load_raw};
 use crate::protocol::clip_limit;
+use crate::scan::strings::{self, Encoding, StringHit};
 
 /// Cap on decoded instructions per [`analyze`] call.
 pub const MAX_TOTAL_INSNS: usize = 1_000_000;

@@ -11,7 +11,7 @@ mod common;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use binscout::loader::strings::{
+use binscout::scan::strings::{
     BMP_DIVERSITY_LEN, BMP_DIVERSITY_MIN, Encoding, MAX_BMP_RUN_CHARS, StringHit,
     bmp_distinct_units, bmp_letter_script, extract, suppress_bmp_shadows,
 };

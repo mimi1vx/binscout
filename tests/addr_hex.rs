@@ -365,7 +365,7 @@ fn legacy_rows_without_twins_still_decode() {
     );
 
     // Oldest string rows predate even `section`/`executable`.
-    let hit: binscout::loader::strings::StringHit =
+    let hit: binscout::scan::strings::StringHit =
         serde_json::from_str(r#"{"offset":1,"vaddr":4096,"encoding":"Ascii","value":"hi"}"#)
             .expect("oldest string row");
     let v = serde_json::to_value(&hit).expect("json");
@@ -374,7 +374,7 @@ fn legacy_rows_without_twins_still_decode() {
         (Some(4096), Some("0x1000"))
     );
 
-    let file_hit: binscout::loader::strings::StringHit = serde_json::from_value(json!({
+    let file_hit: binscout::scan::strings::StringHit = serde_json::from_value(json!({
         "offset": 0, "vaddr": null, "encoding": "Ascii", "value": "hi!!",
         "section": null, "executable": false,
     }))
