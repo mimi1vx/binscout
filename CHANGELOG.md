@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0](https://github.com/mimi1vx/binscout/compare/v0.10.1...v0.11.0) - 2026-12-12
+
+### Added
+
+- *(xrefs)* pinned page tokens on the xrefs paged surface
+- *(patch)* assemble arbitrary x86 asm text via iced encoder
+- *(mcp)* add binscout-mcp setup for detected MCP clients
+- *(protocol)* pin functions/strings pages with v1 page tokens
+- *(cli)* add opt-in --import-root path confinement (CLI/MCP)
+- *(headers)* enumerate PE resources and decode RT_STRING
+- *(loader)* emit plain Mach-O chained-fixup rebases as Data xrefs
+- *(loader)* port zword demangle_swift.rs for Swift symbol demangling
+- *(ident)* port zword ident.rs to sanitize untrusted names in rendered text
+
+### Fixed
+
+- *(mcp)* never panic on EPIPE in binscout-mcp help or stderr warnings
+- *(debuginfo)* load .debug_line so stmt_list CUs attach from Mach-O dSYMs
+- *(headers)* checked debug-dir RVA step so hostile PE cannot overflow panic
+- *(pseudo)* escape bidi/format chars in comment and string previews
+- *(loader)* sniff archive containers instead of raw-decoding them
+
+### Other
+
+- complete contributor, agent, and fixture inventories
+- sync patch, headers, stats, and version details with shipped binaries
+- document pinned page_token pagination
+- correct indirect-jump resolver scope and caps
+- *(project)* relocate annotate persistence cluster into Snapshot
+- re-export mirrored snapshot caps and share range-pair parsing
+- share hex, provenance and annotation-length helpers
+- *(arch)* consolidate arch-name vocabulary into one table
+- update module references for the pipeline-stage layout
+- *(project)* split query and patch, move annotate/diff/annotations
+- *(scan)* move search, crypto and yara into the scan stage
+- *(project)* extract project stage, split db into store
+- *(mcp)* extract setup and batch dispatch into mcp submodules
+- *(engine)* move pseudo/stackstrings/flirt to engine and ident to decode
+- *(engine)* scaffold engine stage and split analysis into submodules
+- *(decode)* split ir by architecture with thin is_mapped delegation
+- *(decode)* scaffold decode stage and split disasm by backend
+- *(format)* split headers by format, move gopclntab and demangle_swift
+- *(format)* scaffold format stage and split loader by format
+- *(scan)* move strings out of loader into the scan stage
+- document two-phase user-seed incorporation
+- *(query)* move Snapshot query() factories out of snapshot.rs
+- fix architecture data-flow and AGENTS module list drift
+- *(arch)* move Arch enum from disasm to leaf arch module
+- *(protocol)* move root helpers to protocol
+- *(protocol)* move page limit clip from analysis to protocol
+- *(diff)* [**breaking**] rename diff_projects* to queries*
+- *(loader)* add hostile-input harness (counting allocator + structured mutations)
+- *(license)* add THIRD-PARTY-NOTICES for Apache-2.0 zword ports
+
 ## [0.10.1](https://github.com/mimi1vx/binscout/compare/v0.10.0...v0.10.1) - 2026-12-10
 
 ### Other
