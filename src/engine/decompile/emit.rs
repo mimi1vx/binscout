@@ -12,6 +12,7 @@ use crate::engine::decompile::ir::{
     BinOp, CallTarget, Cond, Expr, FlagKind, LiftedInsn, Stmt, UnOp, Var,
 };
 use crate::engine::decompile::ssa::SsaFunc;
+use crate::engine::decompile::structure::Node;
 
 /// One line of decompiled C.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -418,12 +419,13 @@ fn stmt_lines(
     stmt: &Stmt,
     addr: u64,
     next: Option<u64>,
+    indent: u16,
     ctx: &mut Ctx,
     labels: &mut BTreeSet<u64>,
     body: &mut Vec<DecompLine>,
 ) {
     let push = |text: String, body: &mut Vec<DecompLine>| {
-        body.push(line(Some(addr), 1, text));
+        body.push(line(Some(addr), indent, text));
     };
     match stmt {
         Stmt::Assign { dst, src } => {
@@ -695,21 +697,12 @@ fn build_ctx(func: &SsaFunc) -> Ctx {
     }
 }
 
-/// Render a simplified SSA function as flat C lines.
-pub fn emit_ssa(func: &SsaFunc) -> Vec<DecompLine> {
-    let mut ctx = build_ctx(func);
-    let blocks: Vec<BlockView<'_>> = func
+/// Signature line text for an SSA function.
+fn ssa_signature(func: &SsaFunc) -> String {
+    let ret_bits: Option<u16> = func
         .blocks
         .values()
-        .map(|block| BlockView {
-            start: block.start,
-            insns: &block.insns,
-        })
-        .collect();
-
-    let ret_bits: Option<u16> = blocks
-        .iter()
-        .flat_map(|block| block.insns.iter())
+        .flat_map(|block| &block.insns)
         .flat_map(|insn| &insn.stmts)
         .filter_map(|stmt| match stmt {
             Stmt::Return { value: Some(value) } => Some(value.bits()),
@@ -738,7 +731,22 @@ pub fn emit_ssa(func: &SsaFunc) -> Vec<DecompLine> {
             .collect::<Vec<_>>()
             .join(", ")
     };
-    let signature = format!("{} {}({params})", ret_type, name_token(func.entry));
+    format!("{} {}({params})", ret_type, name_token(func.entry))
+}
+
+/// Render a simplified SSA function as flat C lines.
+pub fn emit_ssa(func: &SsaFunc) -> Vec<DecompLine> {
+    let mut ctx = build_ctx(func);
+    let blocks: Vec<BlockView<'_>> = func
+        .blocks
+        .values()
+        .map(|block| BlockView {
+            start: block.start,
+            insns: &block.insns,
+        })
+        .collect();
+
+    let signature = ssa_signature(func);
 
     // Declarations also cover defined singletons (call returns, plain
     // assigns); ctx.decls seeds from phi webs and grows while rendering.
@@ -762,7 +770,7 @@ fn render_body(
         let mut body = Vec::new();
         for insn in block.insns {
             for stmt in &insn.stmts {
-                stmt_lines(stmt, insn.addr, next, ctx, &mut labels, &mut body);
+                stmt_lines(stmt, insn.addr, next, 1, ctx, &mut labels, &mut body);
             }
         }
         bodies.push(body);
@@ -805,4 +813,151 @@ pub fn emit_lifted(func: &LiftedFunc) -> Vec<DecompLine> {
         .collect();
     let signature = format!("void {}(void)", name_token(func.entry));
     render_body(func.entry, signature, &blocks, &mut ctx, true)
+}
+
+/// True for a statement consumed by structuring rather than printed in a block.
+fn is_terminator(stmt: &Stmt) -> bool {
+    matches!(
+        stmt,
+        Stmt::Branch { .. }
+            | Stmt::CBranch { .. }
+            | Stmt::Return { .. }
+            | Stmt::IndirectJump { .. }
+    )
+}
+
+/// Render the non-terminator statements of block `addr`, or its terminator
+/// statement when `term` is set.
+fn block_stmt_lines(
+    func: &SsaFunc,
+    addr: u64,
+    term: bool,
+    indent: u16,
+    ctx: &mut Ctx,
+    out: &mut Vec<DecompLine>,
+) {
+    let Some(block) = func.blocks.get(&addr) else {
+        return;
+    };
+    let mut labels = BTreeSet::new();
+    for insn in &block.insns {
+        for stmt in &insn.stmts {
+            if is_terminator(stmt) != term {
+                continue;
+            }
+            stmt_lines(stmt, insn.addr, None, indent, ctx, &mut labels, out);
+        }
+    }
+}
+
+/// The single If inside a one-child [`Node::Seq`], or a bare If node.
+fn single_if(node: &Node) -> Option<&Node> {
+    match node {
+        Node::If { .. } => Some(node),
+        Node::Seq(children) if children.len() == 1 => match &children[0] {
+            n @ Node::If { .. } => Some(n),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Render an If node; `prefix` is `if` or `} else if`.
+fn render_if(
+    node: &Node,
+    prefix: &str,
+    indent: u16,
+    func: &SsaFunc,
+    ctx: &mut Ctx,
+    out: &mut Vec<DecompLine>,
+) {
+    let Node::If {
+        cond,
+        then,
+        els,
+        addr,
+    } = node
+    else {
+        return;
+    };
+    out.push(line(
+        Some(*addr),
+        indent,
+        format!("{prefix} ({}) {{", ctx.expr(cond, false)),
+    ));
+    render_node(then, indent + 1, func, ctx, out);
+    match els {
+        None => out.push(line(Some(*addr), indent, "}".to_owned())),
+        Some(els) => {
+            if let Some(inner) = single_if(els) {
+                render_if(inner, "} else if", indent, func, ctx, out);
+            } else {
+                out.push(line(Some(*addr), indent, "} else {".to_owned()));
+                render_node(els, indent + 1, func, ctx, out);
+                out.push(line(Some(*addr), indent, "}".to_owned()));
+            }
+        }
+    }
+}
+
+/// Render one structured node at `indent` (4 spaces per level in text).
+fn render_node(node: &Node, indent: u16, func: &SsaFunc, ctx: &mut Ctx, out: &mut Vec<DecompLine>) {
+    match node {
+        Node::Block(addr) => block_stmt_lines(func, *addr, false, indent, ctx, out),
+        Node::Seq(children) => {
+            for child in children {
+                render_node(child, indent, func, ctx, out);
+            }
+        }
+        Node::If { .. } => render_if(node, "if", indent, func, ctx, out),
+        Node::While { cond, body, addr } => {
+            out.push(line(
+                Some(*addr),
+                indent,
+                format!("while ({}) {{", ctx.expr(cond, false)),
+            ));
+            render_node(body, indent + 1, func, ctx, out);
+            out.push(line(Some(*addr), indent, "}".to_owned()));
+        }
+        Node::DoWhile { body, cond, addr } => {
+            out.push(line(Some(*addr), indent, "do {".to_owned()));
+            render_node(body, indent + 1, func, ctx, out);
+            out.push(line(
+                Some(*addr),
+                indent,
+                format!("}} while ({});", ctx.expr(cond, false)),
+            ));
+        }
+        Node::Loop { body, addr } => {
+            out.push(line(Some(*addr), indent, "while (1) {".to_owned()));
+            render_node(body, indent + 1, func, ctx, out);
+            out.push(line(Some(*addr), indent, "}".to_owned()));
+        }
+        Node::Break => out.push(line(None, indent, "break;".to_owned())),
+        Node::Continue => out.push(line(None, indent, "continue;".to_owned())),
+        Node::Goto(target) => out.push(line(None, indent, format!("goto L_{target:x};"))),
+        // Labels sit at column zero, as in the flat layout.
+        Node::Label(target) => out.push(line(Some(*target), 0, format!("L_{target:x}:"))),
+        Node::Term(addr) => block_stmt_lines(func, *addr, true, indent, ctx, out),
+    }
+}
+
+/// Render a simplified SSA function from its structured [`Node`] tree.
+pub fn emit_structured(func: &SsaFunc, node: &Node) -> Vec<DecompLine> {
+    let mut ctx = build_ctx(func);
+    // Render the body first so declarations gathered while rendering can
+    // precede it, as in the flat layout.
+    let mut body: Vec<DecompLine> = Vec::new();
+    render_node(node, 1, func, &mut ctx, &mut body);
+
+    let mut lines = vec![
+        line(Some(func.entry), 0, ssa_signature(func)),
+        line(None, 0, "{".to_owned()),
+    ];
+    for (name, bits) in &ctx.decls {
+        lines.push(line(None, 1, format!("{} {};", uint_type(*bits), name)));
+    }
+    lines.extend(body);
+    lines.push(line(None, 0, "}".to_owned()));
+    lines
 }

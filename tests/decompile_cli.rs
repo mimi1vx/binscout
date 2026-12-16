@@ -74,11 +74,11 @@ fn cli_decompile_ok() {
     assert_eq!(v["cached"], false);
     let text = v["decompile"]["text"].as_str().expect("text string");
     assert!(text.starts_with("uint"), "{text}");
-    // Hand-checked: eax=0, loop { eax++ (32-bit, zero-extended) } while
+    // Hand-checked: eax=0, do { eax++ (32-bit, zero-extended) } while
     // (int32)eax < 3, then return eax.
     assert_eq!(
         text,
-        "uint64_t sub_1000(void)\n{\n    uint64_t rax_1;\n    rax_1 = 0;\nL_1002:\n    rax_1 = (uint64_t)((uint32_t)rax_1 + 1);\n    if ((int32_t)(uint32_t)rax_1 < (int32_t)3) goto L_1002;\n    return rax_1;\n}"
+        "uint64_t sub_1000(void)\n{\n    uint64_t rax_1;\n    rax_1 = 0;\n    do {\n        rax_1 = (uint64_t)((uint32_t)rax_1 + 1);\n    } while ((int32_t)(uint32_t)rax_1 < (int32_t)3);\n    return rax_1;\n}"
     );
 
     let (ok, n) = run_decompile(&db, &bin, "x86_64", &base, &BASE.to_string());
