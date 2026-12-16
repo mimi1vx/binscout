@@ -682,6 +682,8 @@ fn fuse_pass(f: &mut SsaFunc) {
             for stmt in &insn.stmts {
                 if let Stmt::Assign { dst, src } = stmt
                     && matches!(src, Expr::FlagsOf { .. })
+                    // Leave memory-dependent flags to the barrier-aware inline pass.
+                    && !expr_any(src, &|e| matches!(e, Expr::Load { .. } | Expr::Intrinsic { .. }))
                 {
                     defs.insert(dst.clone(), src.clone());
                 }

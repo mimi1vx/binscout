@@ -77,6 +77,35 @@ fn assert_both(hex: &str, base: u64, inputs: &[(&str, u64)], expected: u64) {
 }
 
 #[test]
+fn oracle_logic_flags_use_result() {
+    // Each operation produces zero iff the following setz should return one.
+    for (op, input, expected) in [("83e001", 2, 1), ("83c801", 0, 0), ("83f001", 1, 1)] {
+        assert_both(
+            &format!("{op}0f94c00fb6c0c3"),
+            0x1000,
+            &[("rax", input)],
+            expected,
+        );
+    }
+}
+
+#[test]
+fn oracle_shift_flags_use_single_shift() {
+    assert_both("d1e00f94c00fb6c0c3", 0x1000, &[("rax", 0x4000_0000)], 0);
+}
+
+#[test]
+fn oracle_compare_before_store() {
+    // cmp dword [rdi],0; mov dword [rdi],1; setz al; movzx eax,al; ret
+    assert_both(
+        "833f00c707010000000f94c00fb6c0c3",
+        0x1000,
+        &[("rdi", 0x2000)],
+        1,
+    );
+}
+
+#[test]
 fn oracle_straight() {
     // mov eax,1; add eax,2; ret — the full rax result is 3.
     assert_both("b80100000083c002c3", 0x1000, &[], 3);
