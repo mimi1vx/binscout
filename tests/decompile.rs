@@ -654,6 +654,17 @@ fn struct_loop_do_while() {
 }
 
 #[test]
+fn struct_while_header_store_precedes_exit_test() {
+    // xor eax,eax; [rdi]=eax; cmp eax,10; jge exit; inc eax; jmp store; ret
+    let text = decomp("31c0890783f80a7d04ffc0ebf5c3", 0x3000).text();
+    let (header, _) = text.split_once("0xa").unwrap_or_else(|| panic!("{text}"));
+    assert!(
+        header.contains("*a1 = ") && text.contains("break;"),
+        "{text}"
+    );
+}
+
+#[test]
 fn struct_while() {
     // xor eax,eax; cmp eax,10; jge exit; inc eax; jmp back to cmp; ret.
     let d = decomp("31c083f80a7d04ffc0ebf7c3", 0x3000);

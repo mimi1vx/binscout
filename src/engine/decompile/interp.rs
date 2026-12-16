@@ -546,10 +546,10 @@ pub fn run_ssa(f: &SsaFunc, m: Machine, max_steps: usize) -> Outcome {
             let Stmt::Phi { dst, args } = stmt else {
                 return Outcome::Unsupported("phi".to_owned());
             };
-            let Some(pred) = prev else {
-                return Outcome::Unsupported("phi at entry".to_owned());
-            };
-            let Some((_, arg_var)) = args.iter().find(|(p, _)| *p == pred) else {
+            let Some((_, arg_var)) = args.iter().find(|(p, _)| match prev {
+                Some(pred) => *p == pred,
+                None => !block.preds.contains(p),
+            }) else {
                 return Outcome::Unsupported("phi predecessor".to_owned());
             };
             updates.push((dst.clone(), state.read_var(arg_var)));
