@@ -547,6 +547,13 @@ pub fn save(
 /// # Errors
 /// [`Error::Storage`] on any `redb` or encoding failure.
 pub fn save_decompiled(path: &Path, rows: &BTreeMap<u64, DecompiledRow>) -> Result<usize> {
+    save_decompiled_rows(path, rows.iter().map(|(&entry, row)| (entry, row)))
+}
+
+pub(crate) fn save_decompiled_rows<R: std::borrow::Borrow<DecompiledRow>>(
+    path: &Path,
+    rows: impl Iterator<Item = (u64, R)>,
+) -> Result<usize> {
     let db = open_db(path)?;
     let wtxn = db
         .begin_write()
@@ -561,10 +568,14 @@ pub fn save_decompiled(path: &Path, rows: &BTreeMap<u64, DecompiledRow>) -> Resu
         let mut t = wtxn
             .open_table(DECOMPILED)
             .map_err(|e| Error::Storage(format!("open decompiled: {e}")))?;
-        for (&entry, row) in rows.iter().take(MAX_SNAPSHOT_DECOMPILED) {
+        for (entry, row) in rows {
+            // Consume all rows for the load summary, even past the persistence cap.
+            if written == MAX_SNAPSHOT_DECOMPILED {
+                continue;
+            }
             // JSON like annotations: not hot-path, stays inspectable.
-            let encoded =
-                serde_json::to_vec(row).map_err(|e| Error::Storage(format!("encode row: {e}")))?;
+            let encoded = serde_json::to_vec(row.borrow())
+                .map_err(|e| Error::Storage(format!("encode row: {e}")))?;
             t.insert(entry, encoded)
                 .map_err(|e| Error::Storage(format!("write decompiled: {e}")))?;
             written += 1;

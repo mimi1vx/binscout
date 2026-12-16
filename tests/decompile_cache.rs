@@ -106,6 +106,23 @@ fn hit_after_load_decompile() {
 }
 
 #[test]
+fn rename_self_changes_builtin_prototype() {
+    let (dir, bin, db_path) = fixture("cache-rename-builtin");
+    let db = db_path.display().to_string();
+    load(&db, &bin, true);
+    for name in ["strlen", "my_main"] {
+        annotate(&db, &bin, "0x1000", "--rename", name);
+        let fresh = decompile(&db, &bin);
+        assert_eq!(fresh["cached"], false, "{fresh}");
+        load(&db, &bin, true);
+        let hit = decompile(&db, &bin);
+        assert_eq!(hit["cached"], true);
+        assert_eq!(fresh["decompile"], hit["decompile"]);
+    }
+    cleanup(&dir);
+}
+
+#[test]
 fn rename_self_still_hits() {
     let (dir, bin, db_path) = fixture("cache-rename-self");
     let db = db_path.display().to_string();
