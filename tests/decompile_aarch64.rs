@@ -178,6 +178,21 @@ fn lifted(words: &[u32]) -> LiftedFunc {
         .expect("aarch64 lifts")
 }
 
+#[test]
+fn oracle_ldpsw_stride() {
+    // ldpsw x1,x0,[x0]; ret
+    let mut f = lifted(&[0x6940_0001, 0xd65f_03c0]);
+    annotate_calls(&mut f, CallConv::Aapcs64, &|_| None);
+    let mut m = machine(0x2000);
+    for (offset, value) in [(0, 1_i32), (4, -2), (8, 3)] {
+        m.mem.extend((0x2000 + offset..).zip(value.to_le_bytes()));
+    }
+    assert_eq!(
+        run_lifted(&f, m, MAX_STEPS),
+        Outcome::Returned(Some(u64::MAX - 1))
+    );
+}
+
 fn machine(x0: u64) -> Machine {
     let mut regs = BTreeMap::new();
     regs.insert("x0".to_owned(), x0);
