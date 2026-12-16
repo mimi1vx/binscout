@@ -6,6 +6,7 @@ pub mod frame;
 pub mod func;
 pub mod ir;
 pub mod lift;
+pub mod ssa;
 
 /// Outcome status of decompiling one function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

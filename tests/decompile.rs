@@ -4,8 +4,10 @@ use binscout::engine::decompile::abi::{CallConv, annotate_calls, default_conv};
 use binscout::engine::decompile::frame::{Frame, recover_frame};
 use binscout::engine::decompile::func::{LiftedFunc, lift_function};
 use binscout::engine::decompile::ir::{CallTarget, Expr, LiftedInsn, Stmt, Var};
+use binscout::engine::decompile::ssa::{SsaFunc, build_ssa};
 use binscout::engine::decompile::{Budget, BudgetExceeded, Limits, Resource, Stage};
 use binscout::format::loader::BinaryFormat;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn bytes_of(hex: &str) -> Vec<u8> {
     (0..hex.len())
@@ -227,4 +229,192 @@ fn annotate_win64_call() {
 fn lift_unlifted_listed() {
     let func = lifted("0fa2c3", 0x1000);
     assert_eq!(func.unlifted, [(0x1000, "cpuid".to_owned())]);
+}
+
+fn ssa_of(hex: &str, base: u64) -> SsaFunc {
+    let (mut func, _frame) = lifted_frame(hex, base);
+    annotate_calls(&mut func, CallConv::SysV64);
+    let mut budget = Budget::new(Limits::default());
+    build_ssa(func, CallConv::SysV64, &mut budget).expect("within budget")
+}
+
+/// Base of a phi dst, unwrapping its SSA version.
+fn phi_base(stmt: &Stmt) -> Var {
+    let Stmt::Phi { dst, .. } = stmt else {
+        panic!("phi statement");
+    };
+    match dst {
+        Var::Ssa { base, .. } => (**base).clone(),
+        other => other.clone(),
+    }
+}
+
+const DIAMOND_HEX: &str = "31c083ff007407b801000000eb05b802000000c3";
+const LOOP_HEX: &str = "31c0ffc083f8037cf9c3";
+
+#[test]
+fn ssa_diamond_single_phi() {
+    // xor eax,eax; cmp edi,0; je +7 -> mov eax,2; mov eax,1; jmp -> ret.
+    let func = ssa_of(DIAMOND_HEX, 0x2000);
+    let starts: BTreeSet<u64> = func.blocks.keys().copied().collect();
+    assert_eq!(starts, BTreeSet::from([0x2000, 0x2007, 0x200e, 0x2013]));
+    assert_eq!(func.idom[&0x2013], 0x2000);
+    assert!(!func.idom.contains_key(&0x2000));
+
+    let join = &func.blocks[&0x2013];
+    assert_eq!(join.phis.len(), 1);
+    assert_eq!(phi_base(&join.phis[0]), Var::reg("rax", 64));
+    let Stmt::Phi { args, .. } = &join.phis[0] else {
+        panic!("phi statement");
+    };
+    let arg_preds: BTreeSet<u64> = args.iter().map(|(pred, _)| *pred).collect();
+    assert_eq!(arg_preds, BTreeSet::from([0x2007, 0x200e]));
+    for (_, var) in args {
+        let Var::Ssa { base, .. } = var else {
+            panic!("SSA phi arg, got {var:?}");
+        };
+        assert_eq!(**base, Var::reg("rax", 64));
+    }
+    for (start, block) in &func.blocks {
+        if *start != 0x2013 {
+            assert!(block.phis.is_empty(), "phis in {start:#x}");
+        }
+    }
+}
+
+#[test]
+fn ssa_loop_phis() {
+    // xor eax,eax; inc eax; cmp eax,3; jl back to inc; ret.
+    let func = ssa_of(LOOP_HEX, 0x1000);
+    let bases: BTreeSet<Var> = func.blocks[&0x1002].phis.iter().map(phi_base).collect();
+    assert_eq!(bases, BTreeSet::from([Var::reg("rax", 64), Var::Flags]));
+    assert!(!bases.contains(&Var::reg("rsp", 64)));
+    assert!(func.blocks[&0x1000].phis.is_empty());
+    assert!(func.blocks[&0x1009].phis.is_empty());
+}
+
+fn expr_uses(expr: &Expr, uses: &mut Vec<Var>) {
+    match expr {
+        Expr::Var(var) => uses.push(var.clone()),
+        Expr::Const { .. } => {}
+        Expr::Load { addr, .. } => expr_uses(addr, uses),
+        Expr::Un { a, .. } | Expr::Ext { a, .. } | Expr::Trunc { a, .. } => expr_uses(a, uses),
+        Expr::Bin { a, b, .. } | Expr::Cmp { a, b, .. } | Expr::FlagsOf { a, b, .. } => {
+            expr_uses(a, uses);
+            expr_uses(b, uses);
+        }
+        Expr::CondOf { flags, .. } => expr_uses(flags, uses),
+        Expr::Select { cond, t, f, .. } => {
+            expr_uses(cond, uses);
+            expr_uses(t, uses);
+            expr_uses(f, uses);
+        }
+        Expr::Intrinsic { args, .. } => {
+            for arg in args {
+                expr_uses(arg, uses);
+            }
+        }
+    }
+}
+
+fn assert_uses_defined(func: &SsaFunc) {
+    let mut defined: BTreeMap<Var, usize> = BTreeMap::new();
+    let mut uses: Vec<Var> = Vec::new();
+    let record = |var: &Var, defined: &mut BTreeMap<Var, usize>| {
+        *defined.entry(var.clone()).or_insert(0) += 1;
+    };
+    for block in func.blocks.values() {
+        for stmt in &block.phis {
+            let Stmt::Phi { dst, args } = stmt else {
+                panic!("phis hold only phis");
+            };
+            record(dst, &mut defined);
+            for (_, var) in args {
+                uses.push(var.clone());
+            }
+        }
+        for insn in &block.insns {
+            for stmt in &insn.stmts {
+                match stmt {
+                    Stmt::Assign { dst, src } => {
+                        record(dst, &mut defined);
+                        expr_uses(src, &mut uses);
+                    }
+                    Stmt::Store { addr, value, .. } => {
+                        expr_uses(addr, &mut uses);
+                        expr_uses(value, &mut uses);
+                    }
+                    Stmt::Call {
+                        target,
+                        args,
+                        ret,
+                        clobbers,
+                    } => {
+                        if let CallTarget::Indirect(expr) = target {
+                            expr_uses(expr, &mut uses);
+                        }
+                        for arg in args {
+                            expr_uses(arg, &mut uses);
+                        }
+                        if let Some(ret) = ret {
+                            record(ret, &mut defined);
+                        }
+                        for clobber in clobbers {
+                            record(clobber, &mut defined);
+                        }
+                    }
+                    Stmt::CBranch { cond, .. } => expr_uses(cond, &mut uses),
+                    Stmt::IndirectJump { addr } => expr_uses(addr, &mut uses),
+                    Stmt::Return { value } => {
+                        if let Some(value) = value {
+                            expr_uses(value, &mut uses);
+                        }
+                    }
+                    Stmt::Branch { .. } | Stmt::Phi { .. } | Stmt::Unlifted { .. } => {}
+                }
+            }
+        }
+    }
+    for var in &uses {
+        let Var::Ssa { version, .. } = var else {
+            panic!("use is not SSA-versioned: {var:?}");
+        };
+        if *version != 0 {
+            assert_eq!(
+                defined.get(var),
+                Some(&1),
+                "use {var:?} defined exactly once",
+            );
+        }
+    }
+}
+
+#[test]
+fn ssa_uses_are_defined() {
+    // Diamond merges rax from both arms; loop merges rax/flags on the
+    // back edge; the call's ret/clobbers define most caller-saved regs.
+    assert_uses_defined(&ssa_of(DIAMOND_HEX, 0x2000));
+    assert_uses_defined(&ssa_of(LOOP_HEX, 0x1000));
+    assert_uses_defined(&ssa_of(CALL_HEX, 0x1000));
+}
+
+#[test]
+fn ssa_return_value() {
+    // The join phi is the only rax reaching ret in the diamond.
+    let func = ssa_of(DIAMOND_HEX, 0x2000);
+    let join = &func.blocks[&0x2013];
+    let Stmt::Phi { dst, .. } = &join.phis[0] else {
+        panic!("phi statement");
+    };
+    let returns: Vec<&Stmt> = join
+        .insns
+        .iter()
+        .flat_map(|insn| &insn.stmts)
+        .filter(|stmt| matches!(stmt, Stmt::Return { .. }))
+        .collect();
+    assert_eq!(returns.len(), 1);
+    let Stmt::Return { value } = returns[0] else {
+        panic!("return statement");
+    };
+    assert_eq!(*value, Some(Expr::Var(dst.clone())));
 }
