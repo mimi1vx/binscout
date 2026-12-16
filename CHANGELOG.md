@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.1](https://github.com/mimi1vx/binscout/compare/v0.11.0...v0.11.1) - 2026-12-16
+
+### Added
+
+- *(decompile)* fill cache on load --decompile and serve hits on reads
+- *(decompile)* store decompiled rows in the sidecar
+- *(decompile)* lift x86_32 with stack arguments and stdcall
+- *(decompile)* lift AArch64 integer code end to end
+- *(decompile)* apply function prototypes to calls and signatures
+- *(decompile)* infer basic C types for variables, parameters, and returns
+- *(decompile)* recover structured control flow
+- *(decompile)* expose decompile through Query, CLI, MCP, and batch
+- *(decompile)* add IR interpreter proving lifted and SSA forms agree
+- *(decompile)* add flat C emitter and decompile_function pipeline
+- *(decompile)* simplify SSA with folding, flag fusion, and DCE
+- *(decompile)* build SSA form with phi placement and renaming
+- *(decompile)* choose calling conventions and annotate calls
+- *(decompile)* lift whole functions and recover stack frames
+- *(decompile)* lift x86_64 instructions to semantic IR
+- *(decompile)* add typed semantic IR
+- *(decompile)* add decompiler status and budget skeleton
+
+### Fixed
+
+- *(decompile)* keep streamed cache fills consistent with fresh reads
+- *(decompile)* use the memory width for AArch64 LDPSW pairs
+- *(decompile)* preserve loop entry values and header effects
+- *(decompile)* preserve flag values across writes and shifts
+
+### Other
+
+- *(decompile)* share CLI and MCP response checks across suites
+- *(mcp)* share binary options to prevent load schema drift
+- *(decompile)* document the decompiler pipeline, statuses, and cache
+
 ## [0.11.0](https://github.com/mimi1vx/binscout/compare/v0.10.1...v0.11.0) - 2026-12-12
 
 ### Added
