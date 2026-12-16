@@ -617,11 +617,30 @@ impl<'a> Structurer<'a> {
                     _ => info.header,
                 };
                 let inner = self.build_seq(entry, &inner_stop, &inner_stack)?;
-                // Head statements run before every test.
                 self.emitted.insert(info.header);
-                let mut children = vec![Node::Block(info.header)];
-                children.extend(seq_children(inner));
-                Node::Seq(children)
+                // A while condition cannot precede the header's side effects.
+                if self.f.blocks[&info.header]
+                    .insns
+                    .iter()
+                    .flat_map(|i| &i.stmts)
+                    .any(|s| !matches!(s, Stmt::CBranch { .. }))
+                {
+                    let mut children = vec![
+                        Node::Block(info.header),
+                        Node::If {
+                            cond: negate(cond),
+                            then: Box::new(Node::Break),
+                            els: None,
+                            addr,
+                        },
+                    ];
+                    children.extend(seq_children(inner));
+                    return Ok(Node::Loop {
+                        body: Box::new(Node::Seq(children)),
+                        addr,
+                    });
+                }
+                inner
             }
             LoopKind::DoWhile | LoopKind::Loop => {
                 self.build_seq(info.header, &inner_stop, &inner_stack)?

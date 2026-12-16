@@ -106,6 +106,12 @@ fn oracle_compare_before_store() {
 }
 
 #[test]
+fn oracle_entry_loop() {
+    // sub edi,1; jne entry; mov eax,edi; ret
+    assert_both("83ef0175fb89f8c3", 0x1000, &[("rdi", 3)], 0);
+}
+
+#[test]
 fn oracle_straight() {
     // mov eax,1; add eax,2; ret — the full rax result is 3.
     assert_both("b80100000083c002c3", 0x1000, &[], 3);

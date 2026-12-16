@@ -210,7 +210,7 @@ pub fn build_ssa(
         let Some(block_preds) = preds.get(&block) else {
             continue;
         };
-        if block_preds.len() < 2 {
+        if block_preds.len() < 2 && block != entry {
             continue;
         }
         let block_idom = idom.get(&block).copied();
@@ -261,6 +261,11 @@ pub fn build_ssa(
     }
 
     // Phi placement: seed from defining blocks, chase dominance frontiers.
+    // The implicit incoming edge needs a distinct phi slot, not a real CFG block.
+    let mut initial_edge = u64::MAX;
+    while reachable.contains(&initial_edge) {
+        initial_edge -= 1;
+    }
     let mut phis: BTreeMap<u64, Vec<Stmt>> = BTreeMap::new();
     for start in &reachable {
         phis.insert(*start, Vec::new());
@@ -278,7 +283,11 @@ pub fn build_ssa(
                     .any(|phi| matches!(phi, Stmt::Phi { dst, .. } if base_var(dst) == *var));
                 if !has_phi {
                     budget.spend(Stage::Ssa, Resource::Values, 1)?;
-                    let args = preds[&y].iter().map(|&pred| (pred, var.clone())).collect();
+                    let mut args: Vec<_> =
+                        preds[&y].iter().map(|&pred| (pred, var.clone())).collect();
+                    if y == entry {
+                        args.push((initial_edge, ssa_var(var.clone(), 0)));
+                    }
                     block_phis.push(Stmt::Phi {
                         dst: var.clone(),
                         args,
