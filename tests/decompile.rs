@@ -7,8 +7,10 @@ use binscout::engine::decompile::emit::Decompiled;
 use binscout::engine::decompile::frame::{Frame, recover_frame};
 use binscout::engine::decompile::func::{LiftedFunc, lift_function};
 use binscout::engine::decompile::ir::{CallTarget, Cond, Expr, LiftedInsn, Stmt, Var};
+use binscout::engine::decompile::protos::{Proto, builtin, normalize, parse_proto};
 use binscout::engine::decompile::simplify::simplify;
 use binscout::engine::decompile::ssa::{SsaFunc, build_ssa};
+use binscout::engine::decompile::types::CType;
 use binscout::engine::decompile::{
     Budget, BudgetExceeded, DecompileStatus, Limits, Resource, Stage, decompile_function,
 };
@@ -428,7 +430,7 @@ fn ssa_return_value() {
 fn simplified(hex: &str, base: u64) -> SsaFunc {
     let mut func = ssa_of(hex, base);
     let mut budget = Budget::new(Limits::default());
-    simplify(&mut func, &mut budget).expect("within budget");
+    simplify(&mut func, &mut budget, &BTreeMap::new()).expect("within budget");
     func
 }
 
@@ -575,15 +577,22 @@ fn simplify_idempotent() {
     let mut func = simplified(LOOP_HEX, 0x1000);
     let before = format!("{func:?}");
     let mut budget = Budget::new(Limits::default());
-    simplify(&mut func, &mut budget).expect("within budget");
+    simplify(&mut func, &mut budget, &BTreeMap::new()).expect("within budget");
     assert_eq!(before, format!("{func:?}"));
 }
 
 fn decomp(hex: &str, base: u64) -> Decompiled {
     let bytes = bytes_of(hex);
     let a = analyze_raw(&bytes, base, Arch::X86_64, Some(base)).expect("analyzes");
-    let mut d = decompile_function(Arch::X86_64, BinaryFormat::Elf, &a, base, Limits::default())
-        .expect("function exists");
+    let mut d = decompile_function(
+        Arch::X86_64,
+        BinaryFormat::Elf,
+        &a,
+        base,
+        Limits::default(),
+        &|_| None,
+    )
+    .expect("function exists");
     d.resolve_names(&|_| None);
     d
 }
@@ -706,8 +715,10 @@ fn struct_budget_fallback() {
         max_struct_iters: 0,
         ..Limits::default()
     };
-    let mut d = decompile_function(Arch::X86_64, BinaryFormat::Elf, &a, 0x1000, limits)
-        .expect("function exists");
+    let mut d = decompile_function(Arch::X86_64, BinaryFormat::Elf, &a, 0x1000, limits, &|_| {
+        None
+    })
+    .expect("function exists");
     d.resolve_names(&|_| None);
     assert_eq!(d.status, DecompileStatus::Partial);
     assert!(d.text().contains("goto"), "{}", d.text());
@@ -734,6 +745,7 @@ fn emit_names_resolve() {
         &a,
         0x1000,
         Limits::default(),
+        &|_| None,
     )
     .expect("function exists");
     d.resolve_names(&|addr| (addr == 0x1014).then(|| "helper".to_owned()));
@@ -746,8 +758,15 @@ fn emit_names_resolve() {
 fn emit_unsupported() {
     // bx lr on arm32: the lifter has no arm32 support.
     let a = analyze_raw(&[0x1e, 0xff, 0x2f, 0xe1], 0, Arch::Arm32, Some(0)).expect("analyzes");
-    let d = decompile_function(Arch::Arm32, BinaryFormat::Elf, &a, 0, Limits::default())
-        .expect("function exists");
+    let d = decompile_function(
+        Arch::Arm32,
+        BinaryFormat::Elf,
+        &a,
+        0,
+        Limits::default(),
+        &|_| None,
+    )
+    .expect("function exists");
     assert_eq!(d.status, DecompileStatus::Unsupported);
     assert_eq!(d.conv, None);
     assert!(d.lines.is_empty());
@@ -778,8 +797,10 @@ fn emit_budget_fallback() {
         max_values: 1,
         ..Limits::default()
     };
-    let d = decompile_function(Arch::X86_64, BinaryFormat::Elf, &a, 0x1000, limits)
-        .expect("function exists");
+    let d = decompile_function(Arch::X86_64, BinaryFormat::Elf, &a, 0x1000, limits, &|_| {
+        None
+    })
+    .expect("function exists");
     assert_eq!(d.status, DecompileStatus::Partial);
     assert!(
         d.warnings.iter().any(|w| w.contains("budget")),
@@ -877,6 +898,155 @@ fn types_win64_helper() {
     assert_eq!(
         v["decompile"]["text"],
         "uint32_t helper(uint32_t a1)\n{\n    return (a1 << 1) + 1;\n}"
+    );
+    common::cleanup(&dir);
+}
+
+#[test]
+fn normalize_names() {
+    // Hand-checked: each decorated spelling strips to the bare C name.
+    assert_eq!(normalize("_strlen"), "strlen");
+    assert_eq!(normalize("strlen@plt"), "strlen");
+    assert_eq!(normalize("__imp_CloseHandle"), "CloseHandle");
+    assert_eq!(normalize("_Sleep@4"), "Sleep");
+}
+
+#[test]
+fn builtin_strlen() {
+    // Hand-checked: strlen is size_t(char *), unsigned 64-bit on SysV64.
+    assert_eq!(
+        builtin("strlen", CallConv::SysV64),
+        Some(Proto {
+            ret: CType::Int {
+                bits: 64,
+                signed: Some(false)
+            },
+            params: vec![CType::Ptr(Box::new(CType::Int {
+                bits: 8,
+                signed: Some(true)
+            }))],
+            variadic: false,
+        })
+    );
+    assert_eq!(builtin("nope", CallConv::SysV64), None);
+}
+
+#[test]
+fn parse_proto_ok() {
+    // Hand-checked: int32_t return, one char* parameter, then ellipsis.
+    assert_eq!(
+        parse_proto("int32_t f(char *s, ...)").expect("parses"),
+        Proto {
+            ret: CType::Int {
+                bits: 32,
+                signed: Some(true)
+            },
+            params: vec![CType::Ptr(Box::new(CType::Int {
+                bits: 8,
+                signed: Some(true)
+            }))],
+            variadic: true,
+        }
+    );
+    // Hand-checked: a lone void parameter list means no parameters.
+    assert_eq!(
+        parse_proto("void g(void)").expect("parses"),
+        Proto {
+            ret: CType::Void,
+            params: vec![],
+            variadic: false,
+        }
+    );
+}
+
+#[test]
+fn parse_proto_err() {
+    // Hand-checked: float is outside the grammar's base types.
+    let error = parse_proto("int f(float x)").expect_err("float rejected");
+    assert!(error.contains("float"), "{error}");
+}
+
+#[test]
+fn call_strlen_trims_and_types() {
+    // Hand-checked: mov edi,1; mov esi,2; call 0x1014; ret — the strlen
+    // prototype trims the call to one argument and types its size_t
+    // result as the uint64_t rax_1 declaration.
+    let bytes = bytes_of(CALL_HEX);
+    let a = analyze_raw(&bytes, 0x1000, Arch::X86_64, Some(0x1000)).expect("analyzes");
+    let protos = |addr: u64| -> Option<Result<Proto, String>> {
+        (addr == 0x1014).then(|| Ok(builtin("strlen", CallConv::SysV64).expect("builtin strlen")))
+    };
+    let mut d = decompile_function(
+        Arch::X86_64,
+        BinaryFormat::Elf,
+        &a,
+        0x1000,
+        Limits::default(),
+        &protos,
+    )
+    .expect("function exists");
+    d.resolve_names(&|addr| (addr == 0x1014).then(|| "strlen".to_owned()));
+    let text = d.text();
+    assert!(text.contains("strlen(1)"), "{text}");
+    assert_eq!(
+        text,
+        "uint64_t sub_1000(void)\n{\n    uint64_t rax_1;\n    rax_1 = strlen(1);\n    return rax_1;\n}"
+    );
+}
+
+const SIGNED_HEX: &str = "83ff007c06b801000000c331c0c3";
+
+fn signed_project(tag: &str) -> (std::path::PathBuf, binscout::Project) {
+    let dir = common::tmpdir(tag);
+    let bin = common::write_bin(&dir, "signed.bin", &bytes_of(SIGNED_HEX));
+    let db = common::temp_db(&dir, "signed");
+    let project = binscout::Project::open_raw(
+        &bin,
+        &db,
+        binscout::format::loader::RawOptions {
+            base: 0x1000,
+            arch: Arch::X86_64,
+            entry: Some(0x1000),
+        },
+    )
+    .expect("signed blob opens");
+    (dir, project)
+}
+
+#[test]
+fn proto_comment_overrides() {
+    // Hand-checked: cmp edi,0; jl -> return 0, else return 1 — the proto
+    // comment retypes the inferred int32_t parameter and return as int64_t.
+    let (dir, mut p) = signed_project("proto-comment-overrides");
+    p.annotate()
+        .set_comment(0x1000, "proto: int64_t f(int64_t x)")
+        .expect("comment stored");
+    let v = p.query().decompile_of(0x1000).expect("decompiles");
+    assert_eq!(v["decompile"]["signature"], "int64_t sub_1000(int64_t a1)");
+    common::cleanup(&dir);
+}
+
+#[test]
+fn proto_comment_invalid_warns() {
+    // Hand-checked: `banana` is not a grammar type, so the inferred
+    // signature and complete status stand and only a warning is added.
+    let (dir, mut p) = signed_project("proto-comment-invalid");
+    p.annotate()
+        .set_comment(0x1000, "proto: banana")
+        .expect("comment stored");
+    let v = p.query().decompile_of(0x1000).expect("decompiles");
+    assert_eq!(v["decompile"]["status"], "complete");
+    let warnings: Vec<&str> = v["decompile"]["warnings"]
+        .as_array()
+        .expect("warnings array")
+        .iter()
+        .filter_map(|w| w.as_str())
+        .collect();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("invalid proto comment at 0x1000")),
+        "{warnings:?}"
     );
     common::cleanup(&dir);
 }

@@ -1117,15 +1117,45 @@ impl Query<'_, Snapshot> {
             BinaryFormat::Raw => BinaryFormat::Elf,
             format => format,
         };
+        let ctx = self.enrich_ctx();
+        // Unsupported arches return before any prototype lookup, and
+        // `default_conv` debug-asserts on them, so only ask it when supported.
+        let conv = match self.source.binary().arch {
+            crate::arch::Arch::X86_64 | crate::arch::Arch::X86_32 | crate::arch::Arch::Aarch64 => {
+                crate::engine::decompile::abi::default_conv(self.source.binary().arch, format)
+            }
+            _ => crate::engine::decompile::abi::CallConv::SysV64,
+        };
+        // A `proto:` comment overrides the built-in table by display name.
+        let protos = |target: u64| {
+            use crate::engine::decompile::protos::{PROTO_PREFIX, Proto, builtin, parse_proto};
+            if let Some(comment) = self
+                .source
+                .annotation(target)
+                .and_then(|annotation| annotation.comment.as_deref())
+                && let Some(text) = comment.strip_prefix(PROTO_PREFIX)
+            {
+                return Some(parse_proto(text));
+            }
+            let name = self.source.function_name(target).or_else(|| {
+                ctx.symbols
+                    .get(&target)
+                    .map(|symbol| (*symbol).to_owned())
+                    .or_else(|| ctx.imports.get(&target).map(|import| (*import).to_owned()))
+            });
+            name.as_deref()
+                .and_then(|name| builtin(name, conv))
+                .map(Ok::<Proto, String>)
+        };
         let mut d = crate::engine::decompile::decompile_function(
             self.source.binary().arch,
             format,
             self.source.analysis(),
             entry,
             crate::engine::decompile::Limits::default(),
+            &protos,
         )
         .ok_or_else(|| Error::NotFound(format!("function {entry:#x}")))?;
-        let ctx = self.enrich_ctx();
         // `target_name_in`'s `func@...` fallback is not a C identifier;
         // dropping it lets `resolve_names` supply the `sub_<hex>` default.
         d.resolve_names(&|a| {

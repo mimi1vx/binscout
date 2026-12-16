@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::engine::decompile::ir::{BinOp, CallTarget, Cond, Expr, Stmt, Var};
+use crate::engine::decompile::protos::Proto;
 use crate::engine::decompile::ssa::SsaFunc;
 use crate::engine::decompile::{Budget, BudgetExceeded, Resource, Stage};
 
@@ -659,7 +660,12 @@ fn narrowed_width(acc: &Acc, has_param: bool) -> Option<u16> {
 ///
 /// # Errors
 /// [`BudgetExceeded`] when constraint collection exceeds the value budget.
-pub fn infer(f: &SsaFunc, webs: &Webs, budget: &mut Budget) -> Result<TypeMap, BudgetExceeded> {
+pub fn infer(
+    f: &SsaFunc,
+    webs: &Webs,
+    budget: &mut Budget,
+    protos: &BTreeMap<u64, Proto>,
+) -> Result<TypeMap, BudgetExceeded> {
     let mut inf = Infer {
         webs,
         budget,
@@ -795,7 +801,7 @@ pub fn infer(f: &SsaFunc, webs: &Webs, budget: &mut Budget) -> Result<TypeMap, B
         vars.insert(*root, ty);
     }
 
-    let params: Vec<CType> = f
+    let mut params: Vec<CType> = f
         .params
         .iter()
         .map(|param| {
@@ -816,6 +822,44 @@ pub fn infer(f: &SsaFunc, webs: &Webs, budget: &mut Budget) -> Result<TypeMap, B
                 }
             }
         }
+    }
+
+    // Known prototypes override inference for call arguments and results.
+    for block in f.blocks.values() {
+        for insn in &block.insns {
+            for stmt in &insn.stmts {
+                if let Stmt::Call {
+                    target: CallTarget::Direct(target),
+                    args,
+                    ret: ret_var,
+                    ..
+                } = stmt
+                    && let Some(proto) = protos.get(target)
+                {
+                    for (i, arg) in args.iter().enumerate() {
+                        if let Expr::Var(var) = arg
+                            && let Some(ty) = proto.params.get(i)
+                        {
+                            vars.insert(webs.of(var), ty.clone());
+                        }
+                    }
+                    if let Some(var) = ret_var
+                        && proto.ret != CType::Void
+                    {
+                        vars.insert(webs.of(var), proto.ret.clone());
+                    }
+                }
+            }
+        }
+    }
+    if let Some(own) = protos.get(&f.entry) {
+        for (i, param) in f.params.iter().enumerate() {
+            if let Some(ty) = own.params.get(i) {
+                vars.insert(webs.of(param), ty.clone());
+            }
+        }
+        params = own.params.clone();
+        ret = own.ret.clone();
     }
 
     Ok(TypeMap { vars, params, ret })
