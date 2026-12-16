@@ -497,6 +497,76 @@ fn decompile_inner(
     }
 }
 
+/// Extra inputs to [`cache_key`] that are not part of the analysis itself.
+pub struct KeyInputs<'a> {
+    /// Callee display names (or `None`), sorted by address.
+    pub callee_names: &'a [(u64, Option<String>)],
+    /// Raw `proto:` comment text at the entry and callees, sorted by address.
+    pub protos: &'a [(u64, String)],
+    /// Per-function work limits the decompile ran under.
+    pub limits: Limits,
+}
+
+/// Validity key for a cached decompile of `entry`: changes whenever any input that can change the unresolved output changes.
+///
+/// The function's own display name is not part of the key (names resolve at
+/// render time); callee names are, because builtin prototypes are looked up
+/// by callee name and change argument counts and types.
+#[must_use]
+pub fn cache_key(content_hash: u64, analysis: &Analysis, entry: u64, inputs: &KeyInputs) -> u64 {
+    use xxhash_rust::xxh3::xxh3_64;
+    fn put_u64(buf: &mut Vec<u8>, v: u64) {
+        buf.extend_from_slice(&v.to_le_bytes());
+    }
+    fn put_len(buf: &mut Vec<u8>, len: usize) {
+        put_u64(buf, u64::try_from(len).unwrap_or(u64::MAX));
+    }
+    fn put_bytes(buf: &mut Vec<u8>, bytes: &[u8]) {
+        put_len(buf, bytes.len());
+        buf.extend_from_slice(bytes);
+    }
+    let mut buf: Vec<u8> = Vec::new();
+    put_u64(&mut buf, content_hash);
+    put_u64(&mut buf, crate::engine::analysis::ANALYSIS_REVISION);
+    put_u64(&mut buf, entry);
+    let func = analysis.functions.get(&entry);
+    put_len(&mut buf, func.map_or(0, |f| f.blocks.len()));
+    if let Some(func) = func {
+        for block in func.blocks.values() {
+            put_u64(&mut buf, block.start);
+            put_len(&mut buf, block.insns.len());
+            for insn in &block.insns {
+                put_bytes(&mut buf, &insn.bytes);
+            }
+        }
+    }
+    put_len(&mut buf, inputs.callee_names.len());
+    for (addr, name) in inputs.callee_names {
+        put_u64(&mut buf, *addr);
+        match name {
+            None => buf.push(0),
+            Some(name) => {
+                buf.push(1);
+                put_bytes(&mut buf, name.as_bytes());
+            }
+        }
+    }
+    put_len(&mut buf, inputs.protos.len());
+    for (addr, proto) in inputs.protos {
+        put_u64(&mut buf, *addr);
+        put_bytes(&mut buf, proto.as_bytes());
+    }
+    for v in [
+        inputs.limits.max_insns,
+        inputs.limits.max_blocks,
+        inputs.limits.max_values,
+        inputs.limits.max_struct_iters,
+    ] {
+        put_len(&mut buf, v);
+    }
+    xxh3_64(&buf)
+}
+
 /// Decompile the function at `entry` in `analysis`, never panicking.
 ///
 /// Returns `None` only when `analysis` has no function at `entry`. The
@@ -622,5 +692,56 @@ mod tests {
             exceeded.to_string(),
             "decompile budget exceeded at stage lift: insns limit 10"
         );
+    }
+
+    #[test]
+    fn key_changes() {
+        let entry = 0x1000u64;
+        let base = || {
+            crate::engine::analysis::analyze_raw(&[0x90, 0xC3], entry, Arch::X86_64, Some(entry))
+                .expect("analysis")
+        };
+        let names: Vec<(u64, Option<String>)> = vec![(0x2000, Some("callee".to_string()))];
+        let protos: Vec<(u64, String)> = vec![(entry, "int f(int)".to_string())];
+        let inputs = KeyInputs {
+            callee_names: &names,
+            protos: &protos,
+            limits: DEFAULT_LIMITS,
+        };
+        let analysis = base();
+        let key = cache_key(42, &analysis, entry, &inputs);
+        assert_eq!(key, cache_key(42, &analysis, entry, &inputs));
+
+        let other_names: Vec<(u64, Option<String>)> = vec![(0x2000, Some("other".to_string()))];
+        let other_inputs = KeyInputs {
+            callee_names: &other_names,
+            protos: &protos,
+            limits: DEFAULT_LIMITS,
+        };
+        assert_ne!(key, cache_key(42, &analysis, entry, &other_inputs));
+
+        let other_protos: Vec<(u64, String)> = vec![(entry, "void f(void)".to_string())];
+        let proto_inputs = KeyInputs {
+            callee_names: &names,
+            protos: &other_protos,
+            limits: DEFAULT_LIMITS,
+        };
+        assert_ne!(key, cache_key(42, &analysis, entry, &proto_inputs));
+
+        let limit_inputs = KeyInputs {
+            callee_names: &names,
+            protos: &protos,
+            limits: Limits {
+                max_insns: DEFAULT_LIMITS.max_insns + 1,
+                ..DEFAULT_LIMITS
+            },
+        };
+        assert_ne!(key, cache_key(42, &analysis, entry, &limit_inputs));
+
+        let mut mutated = base();
+        let func = mutated.functions.get_mut(&entry).expect("function");
+        let block = func.blocks.values_mut().next().expect("block");
+        block.insns[0].bytes[0] = 0x91;
+        assert_ne!(key, cache_key(42, &mutated, entry, &inputs));
     }
 }

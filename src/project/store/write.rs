@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use redb::{Database, ReadableTable};
 
@@ -7,13 +8,14 @@ use crate::error::{Error, Result};
 
 use super::codec::{Writer, encode_function, encode_string};
 use super::meta::{
-    ANNOTATIONS, Annotation, BINARIES, BinaryMeta, DIAGNOSTICS, FUNC_SEEDS, FUNCTIONS, FuncSeed,
-    MAX_SNAPSHOT_ANNOTATIONS, MAX_SNAPSHOT_BLOCKS, MAX_SNAPSHOT_DIAGNOSTICS,
-    MAX_SNAPSHOT_FUNCTIONS, MAX_SNAPSHOT_INFERRED_EDGES, MAX_SNAPSHOT_SEEDS, MAX_SNAPSHOT_STRINGS,
-    MAX_SNAPSHOT_XREFS, META, SCHEMA_VERSION, STRINGS, STRINGS_PER_ROW, StoredMapping, XREFS,
-    XREFS_PER_ROW, check_annotation_len, legacy_ambiguous, mapping_conflict,
+    ANNOTATIONS, Annotation, BINARIES, BinaryMeta, DECOMPILED, DIAGNOSTICS, DecompiledRow,
+    FUNC_SEEDS, FUNCTIONS, FuncSeed, MAX_SNAPSHOT_ANNOTATIONS, MAX_SNAPSHOT_BLOCKS,
+    MAX_SNAPSHOT_DECOMPILED, MAX_SNAPSHOT_DIAGNOSTICS, MAX_SNAPSHOT_FUNCTIONS,
+    MAX_SNAPSHOT_INFERRED_EDGES, MAX_SNAPSHOT_SEEDS, MAX_SNAPSHOT_STRINGS, MAX_SNAPSHOT_XREFS,
+    META, SCHEMA_VERSION, STRINGS, STRINGS_PER_ROW, StoredMapping, XREFS, XREFS_PER_ROW,
+    check_annotation_len, legacy_ambiguous, mapping_conflict,
 };
-use super::{decode, json};
+use super::{decode, json, open_db};
 
 /// Reject one annotation whose name/comment exceeds the per-field budget.
 ///
@@ -534,4 +536,41 @@ pub fn save(
     wtxn.commit()
         .map_err(|e| Error::Storage(format!("commit: {e}")))?;
     Ok(())
+}
+
+/// Replace the whole `decompiled` table with `rows` in one write transaction.
+///
+/// Rows beyond [`MAX_SNAPSHOT_DECOMPILED`](super::meta::MAX_SNAPSHOT_DECOMPILED) are not written; the returned count is the number written.
+/// Rows are JSON like annotations: not hot-path, and inspectable with any
+/// `redb` inspector. Bodies stay unresolved (name tokens intact).
+///
+/// # Errors
+/// [`Error::Storage`] on any `redb` or encoding failure.
+pub fn save_decompiled(path: &Path, rows: &BTreeMap<u64, DecompiledRow>) -> Result<usize> {
+    let db = open_db(path)?;
+    let wtxn = db
+        .begin_write()
+        .map_err(|e| Error::Storage(format!("begin write: {e}")))?;
+    match wtxn.delete_table(DECOMPILED) {
+        Ok(_) => {}
+        Err(redb::TableError::TableDoesNotExist(_)) => {}
+        Err(e) => return Err(Error::Storage(format!("clear decompiled: {e}"))),
+    }
+    let mut written = 0usize;
+    {
+        let mut t = wtxn
+            .open_table(DECOMPILED)
+            .map_err(|e| Error::Storage(format!("open decompiled: {e}")))?;
+        for (&entry, row) in rows.iter().take(MAX_SNAPSHOT_DECOMPILED) {
+            // JSON like annotations: not hot-path, stays inspectable.
+            let encoded =
+                serde_json::to_vec(row).map_err(|e| Error::Storage(format!("encode row: {e}")))?;
+            t.insert(entry, encoded)
+                .map_err(|e| Error::Storage(format!("write decompiled: {e}")))?;
+            written += 1;
+        }
+    }
+    wtxn.commit()
+        .map_err(|e| Error::Storage(format!("commit: {e}")))?;
+    Ok(written)
 }

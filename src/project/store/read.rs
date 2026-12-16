@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use redb::{Database, ReadableDatabase, ReadableTable};
 
@@ -10,11 +11,12 @@ use crate::scan::strings::StringHit;
 use super::codec::{Reader, decode_function, decode_string};
 use super::decode;
 use super::meta::{
-    ANALYSIS_REVISION, ANNOTATIONS, Annotation, BINARIES, BinaryMeta, DIAGNOSTICS, DebugId,
-    FUNC_SEEDS, FUNCTIONS, FuncSeed, MAX_SNAPSHOT_ANNOTATIONS, MAX_SNAPSHOT_BLOCKS,
-    MAX_SNAPSHOT_DIAGNOSTICS, MAX_SNAPSHOT_FUNCTIONS, MAX_SNAPSHOT_INFERRED_EDGES,
-    MAX_SNAPSHOT_SEEDS, MAX_SNAPSHOT_STRINGS, MAX_SNAPSHOT_XREFS, META, SCHEMA_VERSION, STRINGS,
-    StoredMapping, XREFS, legacy_ambiguous, mapping_conflict, parse_format,
+    ANALYSIS_REVISION, ANNOTATIONS, Annotation, BINARIES, BinaryMeta, DECOMPILED, DIAGNOSTICS,
+    DebugId, DecompiledRow, FUNC_SEEDS, FUNCTIONS, FuncSeed, MAX_SNAPSHOT_ANNOTATIONS,
+    MAX_SNAPSHOT_BLOCKS, MAX_SNAPSHOT_DIAGNOSTICS, MAX_SNAPSHOT_FUNCTIONS,
+    MAX_SNAPSHOT_INFERRED_EDGES, MAX_SNAPSHOT_SEEDS, MAX_SNAPSHOT_STRINGS, MAX_SNAPSHOT_XREFS,
+    META, SCHEMA_VERSION, STRINGS, StoredMapping, XREFS, legacy_ambiguous, mapping_conflict,
+    parse_format,
 };
 use super::write::check_annotation_text;
 
@@ -625,4 +627,36 @@ pub fn load(db: &Database) -> Result<Option<Loaded>> {
         annotations,
         seeds,
     }))
+}
+
+/// Read one row; Ok(None) when the DB file, the table, or the row is absent.
+///
+/// Opens read-only; never creates the file.
+///
+/// # Errors
+/// [`Error::Storage`] on unreadable or undecodable rows.
+pub fn load_decompiled(path: &Path, entry: u64) -> Result<Option<DecompiledRow>> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let db = super::open_db_read_only(path)?;
+    let rtxn = db
+        .begin_read()
+        .map_err(|e| Error::Storage(format!("begin read: {e}")))?;
+    let t = match rtxn.open_table(DECOMPILED) {
+        Ok(t) => t,
+        Err(redb::TableError::TableDoesNotExist(_)) => return Ok(None),
+        Err(e) => return Err(Error::Storage(format!("open decompiled: {e}"))),
+    };
+    let Some(row) = t
+        .get(entry)
+        .map_err(|e| Error::Storage(format!("read decompiled: {e}")))?
+    else {
+        return Ok(None);
+    };
+    let raw = row.value();
+    // JSON like annotations: not hot-path, stays inspectable.
+    let decoded: DecompiledRow =
+        serde_json::from_slice(&raw).map_err(|e| Error::Storage(format!("decode row: {e}")))?;
+    Ok(Some(decoded))
 }
