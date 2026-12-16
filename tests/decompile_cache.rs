@@ -2,13 +2,14 @@
 
 mod common;
 
-use std::io::Write;
+#[path = "common/decompile.rs"]
+mod support;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use support::{run, tool_once};
 
 use serde_json::{Value, json};
 
-use common::{binscout_bin, cleanup, mcp_bin, temp_db, tmpdir, write_bin};
+use common::{cleanup, temp_db, tmpdir, write_bin};
 
 /// Call blob at 0x1000: mov edi,1; mov esi,2; call 0x1014; ret, padding,
 /// then at 0x1014: xor eax,eax; ret (two functions).
@@ -29,17 +30,6 @@ fn fixture(tag: &str) -> (PathBuf, String, PathBuf) {
     let bin = write_bin(&dir, "call.bin", &call_blob());
     let db = temp_db(&dir, "call");
     (dir, bin.display().to_string(), db)
-}
-
-fn run(args: &[&str]) -> (bool, Value) {
-    let out = Command::new(binscout_bin())
-        .args(args)
-        .output()
-        .expect("spawn binscout");
-    let text = String::from_utf8(out.stdout).expect("stdout utf-8");
-    let value: Value = serde_json::from_str(text.trim_end())
-        .unwrap_or_else(|_| panic!("stdout must be one JSON value, got: {text:?}"));
-    (out.status.success(), value)
 }
 
 fn cli(db: &str, tail: &[&str]) -> (bool, Value) {
@@ -202,57 +192,6 @@ fn binary_never_written() {
     assert_eq!(binscout::protocol::sha256_hex(&bytes), before);
     assert_eq!(bytes, call_blob());
     cleanup(&dir);
-}
-
-fn req(id: u64, method: &str, params: Value) -> String {
-    serde_json::to_string(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
-        .expect("request serializes")
-}
-
-fn session(lines: &[String]) -> Vec<Value> {
-    let mut child = Command::new(mcp_bin())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn binscout-mcp");
-    {
-        let stdin = child.stdin.as_mut().expect("piped stdin");
-        for line in lines {
-            writeln!(stdin, "{line}").expect("write request");
-        }
-    }
-    let out = child.wait_with_output().expect("server exits on stdin EOF");
-    assert!(out.status.success(), "server exit: {}", out.status);
-    String::from_utf8(out.stdout)
-        .expect("stdout utf-8")
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| serde_json::from_str(l).expect("response line JSON"))
-        .collect()
-}
-
-fn tool_once(tool_id: u64, tool: &str, args: Value) -> Value {
-    let lines = vec![
-        req(
-            1,
-            "initialize",
-            json!({"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}),
-        ),
-        serde_json::to_string(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
-            .expect("n"),
-        req(
-            tool_id,
-            "tools/call",
-            json!({"name": tool, "arguments": args}),
-        ),
-    ];
-    let resps = session(&lines);
-    assert_eq!(resps.len(), 2, "{resps:?}");
-    let result = resps[1].get("result").expect("tool result");
-    assert_ne!(result.get("isError"), Some(&Value::Bool(true)), "{resps:?}");
-    let text = result["content"][0]["text"].as_str().expect("text content");
-    serde_json::from_str(text).expect("tool json")
 }
 
 #[test]
