@@ -485,7 +485,7 @@ pub struct FunctionsParams {
     pub envelope: Option<bool>,
 }
 
-/// Parameters for single-address tools (`func`, `cfg`, `structure`, `pseudo`).
+/// Parameters for single-address tools (`func`, `cfg`, `structure`, `pseudo`, `decompile`).
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 pub struct AddrParams {
     /// Path to the analyzed binary.
@@ -1782,6 +1782,30 @@ impl BinscoutMcp {
         let addr = parse_addr(&addr_s).map_err(error_data)?;
         proj.query()
             .pseudo_of(addr)
+            .map_err(error_data)
+            .and_then(ok)
+    }
+
+    #[tool(
+        name = "decompile",
+        description = "Decompile one function to C with basic types; status complete|partial|unsupported. Any address inside the function snaps to its containing entry. Read-only"
+    )]
+    async fn decompile(&self, p: Parameters<AddrParams>) -> Result<String, ErrorData> {
+        let p = all_params(p);
+        let addr_s = p.addr.clone();
+        let entry = self
+            .open_owned(
+                p.binary,
+                p.db,
+                p.raw,
+                p.fat_arch,
+                debug_options(p.pdb, p.debug_file),
+            )
+            .await?;
+        let proj = entry.lock_project();
+        let addr = parse_addr(&addr_s).map_err(error_data)?;
+        proj.query()
+            .decompile_of(addr)
             .map_err(error_data)
             .and_then(ok)
     }

@@ -183,6 +183,10 @@ pub enum Cmd {
     /// row plus assembled text, with an approximation warning. Any address
     /// inside the function snaps to its containing entry.
     Pseudo { binary: PathBuf, addr: String },
+    /// Decompile one function to C: status complete|partial|unsupported.
+    /// Any address inside the function snaps to its containing entry.
+    /// Read-only.
+    Decompile { binary: PathBuf, addr: String },
     /// Transitive callees of one function: every function reachable by
     /// following call edges out to `--depth` hops. Any address inside the
     /// function snaps to its containing entry.
@@ -696,6 +700,9 @@ impl Cli {
             }
             Cmd::Pseudo { binary, addr } => {
                 pseudo(&binary, db, raw_opts, fat_arch, &debug, import_root, &addr)
+            }
+            Cmd::Decompile { binary, addr } => {
+                decompile(&binary, db, raw_opts, fat_arch, &debug, import_root, &addr)
             }
             Cmd::Callees {
                 binary,
@@ -1465,6 +1472,20 @@ fn pseudo(
 ) -> binscout::error::Result<serde_json::Value> {
     let p = open(binary, db, raw, fat_arch, debug, import_root)?;
     p.query().pseudo_of(binscout::protocol::parse_addr(addr)?)
+}
+
+fn decompile(
+    binary: &std::path::Path,
+    db: Option<&std::path::Path>,
+    raw: Option<binscout::format::loader::RawOptions>,
+    fat_arch: Option<&str>,
+    debug: &binscout::DebugOptions,
+    import_root: Option<&std::path::Path>,
+    addr: &str,
+) -> binscout::error::Result<serde_json::Value> {
+    let p = open(binary, db, raw, fat_arch, debug, import_root)?;
+    p.query()
+        .decompile_of(binscout::protocol::parse_addr(addr)?)
 }
 
 #[allow(

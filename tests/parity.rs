@@ -323,7 +323,7 @@ fn query_addr_echo_on_single_function_views() {
     let mid_hex = format!("{mid:#x}");
     let entry_hex = format!("{BASIC_ENTRY_VA:#x}");
 
-    for tool in ["cfg", "structure", "pseudo"] {
+    for tool in ["cfg", "structure", "pseudo", "decompile"] {
         let v = tool_once(
             20,
             tool,

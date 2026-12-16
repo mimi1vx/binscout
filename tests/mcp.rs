@@ -167,6 +167,7 @@ fn handshake_lists_tools() {
             "cfg",
             "comment",
             "crypto_scan",
+            "decompile",
             "define_func",
             "diagnostics",
             "diff",
@@ -199,7 +200,7 @@ fn handshake_lists_tools() {
             "undefine_func",
             "xrefs",
         ],
-        "exactly the 43 tools"
+        "exactly the 44 tools"
     );
     let search = tools
         .iter()

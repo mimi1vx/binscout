@@ -13,7 +13,7 @@ use crate::engine::analysis::{
     Analysis, BlockSummary, StringsFilter, Xref, XrefKind, import_index, import_slots,
 };
 use crate::error::{Error, Result};
-use crate::format::loader::LoadedBinary;
+use crate::format::loader::{BinaryFormat, LoadedBinary};
 use crate::project::open::read_input_bytes;
 use crate::project::snapshot::{LoaderSnapshot, Snapshot, Source};
 use crate::project::store;
@@ -1094,6 +1094,54 @@ impl Query<'_, Snapshot> {
             "containing_entry": entry, "containing_entry_hex": entry_hex,
             "query_addr": query_json, "query_addr_hex": query_hex,
             "pseudo": pseudo,
+        }))
+    }
+    /// Decompile the function containing `addr` (snaps to its entry).
+    /// Read-only: never writes the binary or the sidecar.
+    ///
+    /// # Errors
+    /// [`Error::NotFound`] when `addr` lies in no function.
+    pub fn decompile_of(&self, addr: u64) -> Result<serde_json::Value> {
+        let entry = self
+            .source
+            .analysis()
+            .containing_function(addr)
+            .ok_or_else(|| Error::NotFound(format!("function {addr:#x}")))?;
+        let _func = self
+            .source
+            .analysis()
+            .functions
+            .get(&entry)
+            .ok_or_else(|| Error::NotFound(format!("function {addr:#x}")))?;
+        let format = match self.source.binary().format {
+            BinaryFormat::Raw => BinaryFormat::Elf,
+            format => format,
+        };
+        let mut d = crate::engine::decompile::decompile_function(
+            self.source.binary().arch,
+            format,
+            self.source.analysis(),
+            entry,
+            crate::engine::decompile::Limits::default(),
+        )
+        .ok_or_else(|| Error::NotFound(format!("function {entry:#x}")))?;
+        let ctx = self.enrich_ctx();
+        // `target_name_in`'s `func@...` fallback is not a C identifier;
+        // dropping it lets `resolve_names` supply the `sub_<hex>` default.
+        d.resolve_names(&|a| {
+            self.target_name_in(&ctx, a, true)
+                .filter(|name| !name.starts_with("func@"))
+        });
+        let text = d.text();
+        let mut d_json = serde_json::to_value(&d).expect("decompiled serializes");
+        d_json["text"] = serde_json::Value::String(text);
+        let (entry_json, entry_hex) = addr_pair(entry);
+        let (query_json, query_hex) = addr_pair(addr);
+        Ok(serde_json::json!({
+            "entry": entry_json, "entry_hex": entry_hex,
+            "containing_entry": entry, "containing_entry_hex": entry_hex,
+            "query_addr": query_json, "query_addr_hex": query_hex,
+            "decompile": d_json, "cached": false,
         }))
     }
     /// Lift `len` bytes at `va` to IR.
