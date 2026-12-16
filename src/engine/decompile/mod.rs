@@ -2,6 +2,7 @@
 //! structure → emit, for x86_32, x86_64, and aarch64.
 
 pub mod ir;
+pub mod lift;
 
 /// Outcome status of decompiling one function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

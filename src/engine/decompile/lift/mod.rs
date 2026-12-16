@@ -1,0 +1,15 @@
+//! Per-instruction lifting from machine code to the semantic IR.
+
+pub mod x86;
+
+use crate::arch::Arch;
+use crate::decode::disasm::Insn;
+use crate::engine::decompile::ir::LiftedInsn;
+
+/// Lift one analysed instruction, or `None` for an unsupported architecture.
+pub fn lift_insn(arch: Arch, insn: &Insn) -> Option<LiftedInsn> {
+    match arch {
+        Arch::X86_64 => Some(x86::lift_x86(64, insn)),
+        _ => None,
+    }
+}
