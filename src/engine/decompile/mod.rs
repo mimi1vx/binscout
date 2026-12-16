@@ -1,6 +1,7 @@
 //! Native decompiler pipeline lift → frame → ABI → SSA → simplify → types →
 //! structure → emit, for x86_32, x86_64, and aarch64.
 
+pub mod abi;
 pub mod frame;
 pub mod func;
 pub mod ir;

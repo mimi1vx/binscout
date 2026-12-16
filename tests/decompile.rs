@@ -1,9 +1,11 @@
 use binscout::decode::disasm::Arch;
 use binscout::engine::analysis::analyze_raw;
+use binscout::engine::decompile::abi::{CallConv, annotate_calls, default_conv};
 use binscout::engine::decompile::frame::{Frame, recover_frame};
 use binscout::engine::decompile::func::{LiftedFunc, lift_function};
-use binscout::engine::decompile::ir::{Expr, LiftedInsn, Stmt, Var};
+use binscout::engine::decompile::ir::{CallTarget, Expr, LiftedInsn, Stmt, Var};
 use binscout::engine::decompile::{Budget, BudgetExceeded, Limits, Resource, Stage};
+use binscout::format::loader::BinaryFormat;
 
 fn bytes_of(hex: &str) -> Vec<u8> {
     (0..hex.len())
@@ -134,6 +136,90 @@ fn lift_budget() {
             resource: Resource::Insns,
             limit: 2,
         })
+    );
+}
+
+const CALL_HEX: &str = "bf01000000be02000000e805000000c3cccccccc31c0c3";
+
+fn annotated_call(conv: CallConv) -> LiftedFunc {
+    let (mut func, _frame) = lifted_frame(CALL_HEX, 0x1000);
+    annotate_calls(&mut func, conv);
+    func
+}
+
+fn call_stmts(func: &LiftedFunc) -> Vec<&Stmt> {
+    func.blocks
+        .values()
+        .flat_map(|block| &block.insns)
+        .flat_map(|insn| &insn.stmts)
+        .filter(|stmt| matches!(stmt, Stmt::Call { .. }))
+        .collect()
+}
+
+#[test]
+fn default_conv_table() {
+    assert_eq!(
+        default_conv(Arch::X86_64, BinaryFormat::Pe),
+        CallConv::Win64
+    );
+    assert_eq!(
+        default_conv(Arch::X86_64, BinaryFormat::Elf),
+        CallConv::SysV64
+    );
+    assert_eq!(
+        default_conv(Arch::X86_64, BinaryFormat::MachO),
+        CallConv::SysV64
+    );
+    assert_eq!(
+        default_conv(Arch::X86_32, BinaryFormat::Pe),
+        CallConv::Cdecl32
+    );
+    assert_eq!(
+        default_conv(Arch::Aarch64, BinaryFormat::MachO),
+        CallConv::Aapcs64
+    );
+}
+
+#[test]
+fn annotate_sysv_call() {
+    let func = annotated_call(CallConv::SysV64);
+    let calls = call_stmts(&func);
+    assert_eq!(calls.len(), 1);
+    let Stmt::Call {
+        target,
+        args,
+        ret,
+        clobbers,
+    } = calls[0]
+    else {
+        panic!("single call");
+    };
+    assert_eq!(*target, CallTarget::Direct(0x1014));
+    assert_eq!(args.len(), 6);
+    assert_eq!(args[0], Expr::Var(Var::reg("rdi", 64)));
+    assert_eq!(args[1], Expr::Var(Var::reg("rsi", 64)));
+    assert_eq!(*ret, Some(Var::reg("rax", 64)));
+    assert!(!clobbers.contains(&Var::reg("rax", 64)));
+    assert!(clobbers.contains(&Var::reg("r11", 64)));
+    assert!(clobbers.contains(&Var::Flags));
+}
+
+#[test]
+fn annotate_win64_call() {
+    let func = annotated_call(CallConv::Win64);
+    let calls = call_stmts(&func);
+    assert_eq!(calls.len(), 1);
+    let Stmt::Call { args, .. } = calls[0] else {
+        panic!("single call");
+    };
+    assert_eq!(
+        *args,
+        [
+            Expr::Var(Var::reg("rcx", 64)),
+            Expr::Var(Var::reg("rdx", 64)),
+            Expr::Var(Var::reg("r8", 64)),
+            Expr::Var(Var::reg("r9", 64)),
+        ]
     );
 }
 
