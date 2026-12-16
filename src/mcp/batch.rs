@@ -241,7 +241,7 @@ pub(super) fn run_batch_op(
             let doc = proj.query().export_annotations().map_err(|e| e.to_string())?;
             serde_json::from_str(&doc).map_err(|e| format!("encode annotation document: {e}"))
         }
-        "func" | "cfg" | "structure" | "pseudo" | "annotation" => {
+        "func" | "cfg" | "structure" | "pseudo" | "decompile" | "annotation" => {
             let a: BatchAddr = parse_op(tool, params)?;
             let addr = parse_addr(&a.addr).map_err(|e| e.to_string())?;
             match tool {
@@ -252,6 +252,7 @@ pub(super) fn run_batch_op(
                     .map(|m| serde_json::to_value(m).expect("func_meta serializes")),
                 "cfg" => proj.query().cfg_of(addr).map_err(|e| e.to_string()),
                 "structure" => proj.query().structure_of(addr).map_err(|e| e.to_string()),
+                "decompile" => proj.query().decompile_of(addr).map_err(|e| e.to_string()),
                 _ => proj.query().pseudo_of(addr).map_err(|e| e.to_string()),
             }
         }
