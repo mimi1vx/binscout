@@ -31,7 +31,10 @@ use super::open_db;
 /// Version 9 replaces the FNV-1a content hash with xxh3-64 (see
 /// [`content_hash`]): v8 snapshots miss on the version gate and re-analyze,
 /// so the hash change never replays stale layouts.
-pub const SCHEMA_VERSION: u32 = 9;
+///
+/// Version 10 adds the `decompiled` table (per-function decompiler output
+/// keyed by entry, self-validating via a stored key; see [`DecompiledRow`]).
+pub const SCHEMA_VERSION: u32 = 10;
 /// Revision of the analysis engine covered by cached snapshots.
 ///
 /// Re-exported from [`crate::engine::analysis`] so cache identity has one source:
@@ -55,6 +58,8 @@ pub const MAX_SNAPSHOT_STRINGS: usize = 3_000_000;
 pub const MAX_SNAPSHOT_ANNOTATIONS: usize = 10_000;
 /// Cap on stored user-seed rows (user-created; mirrors annotations).
 pub const MAX_SNAPSHOT_SEEDS: usize = 10_000;
+/// Cap on stored decompiled rows (one per function entry).
+pub const MAX_SNAPSHOT_DECOMPILED: usize = 100_000;
 /// Cap on cached diagnostic rows (re-exported from analysis [`MAX_DIAGNOSTICS`](crate::engine::analysis::MAX_DIAGNOSTICS)).
 pub use crate::engine::analysis::MAX_DIAGNOSTICS as MAX_SNAPSHOT_DIAGNOSTICS;
 /// Cap on cached inferred-edge rows (re-exported from analysis [`MAX_INFERRED_EDGES`](crate::engine::analysis::MAX_INFERRED_EDGES)).
@@ -90,6 +95,7 @@ pub(super) const STRINGS: TableDefinition<u64, Vec<u8>> = TableDefinition::new("
 pub(super) const ANNOTATIONS: TableDefinition<u64, String> = TableDefinition::new("annotations");
 pub(super) const FUNC_SEEDS: TableDefinition<u64, String> = TableDefinition::new("func_seeds");
 pub(super) const DIAGNOSTICS: TableDefinition<(u64, u8), ()> = TableDefinition::new("diagnostics");
+pub(super) const DECOMPILED: TableDefinition<u64, Vec<u8>> = TableDefinition::new("decompiled");
 
 /// Deterministic 64-bit xxh3 hash of the binary bytes.
 ///
@@ -480,6 +486,19 @@ pub struct FuncSeed {
     /// Whether the address is excluded from seeding (kept as data).
     #[serde(default)]
     pub excluded: bool,
+}
+
+/// Stored decompile result for one function entry.
+///
+/// `body` is stored unresolved (name tokens intact); the validity `key`
+/// is compared against the current key at read time, so a stale row is
+/// discarded instead of replayed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecompiledRow {
+    /// Validity key the cached body was computed under.
+    pub key: u64,
+    /// Unresolved decompiler output.
+    pub body: crate::engine::decompile::emit::Decompiled,
 }
 
 /// Snapshot identity of the active user-seed set.

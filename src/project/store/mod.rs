@@ -4,7 +4,7 @@
 //! one function row per function (carrying that function's block layouts),
 //! [`crate::engine::analysis::Xref`] entries in chunks, extracted [`crate::scan::strings::StringHit`] bodies in chunks,
 //! and user [`Annotation`]s.
-//! Metadata, annotations, and user seeds stay JSON so they remain readable
+//! Metadata, annotations, user seeds, and decompiled rows stay JSON so they remain readable
 //! with any `redb` inspector; derived rows (functions, xrefs, strings,
 //! diagnostics) are compact little-endian binary. Per-instruction JSON
 //! objects, `0x`-hex twins, and `format!`-built keys once made small
@@ -55,15 +55,17 @@ use read::read_meta_row;
 
 pub(crate) use meta::check_annotation_len;
 pub use meta::{
-    ANALYSIS_REVISION, Annotation, BinaryMeta, DebugId, FuncSeed, MAX_ANNOTATION_BYTES,
-    MAX_SNAPSHOT_ANNOTATIONS, MAX_SNAPSHOT_BLOCKS, MAX_SNAPSHOT_DIAGNOSTICS,
-    MAX_SNAPSHOT_FUNCTIONS, MAX_SNAPSHOT_INFERRED_EDGES, MAX_SNAPSHOT_SEEDS, MAX_SNAPSHOT_STRINGS,
-    MAX_SNAPSHOT_XREFS, SCHEMA_VERSION, StoredMapping, arch_name, compact_db, content_hash,
-    db_file_size, default_db_path, format_name, parse_arch, parse_format, seeds_hash,
-    stale_carry_plausible,
+    ANALYSIS_REVISION, Annotation, BinaryMeta, DebugId, DecompiledRow, FuncSeed,
+    MAX_ANNOTATION_BYTES, MAX_SNAPSHOT_ANNOTATIONS, MAX_SNAPSHOT_BLOCKS, MAX_SNAPSHOT_DECOMPILED,
+    MAX_SNAPSHOT_DIAGNOSTICS, MAX_SNAPSHOT_FUNCTIONS, MAX_SNAPSHOT_INFERRED_EDGES,
+    MAX_SNAPSHOT_SEEDS, MAX_SNAPSHOT_STRINGS, MAX_SNAPSHOT_XREFS, SCHEMA_VERSION, StoredMapping,
+    arch_name, compact_db, content_hash, db_file_size, default_db_path, format_name, parse_arch,
+    parse_format, seeds_hash, stale_carry_plausible,
 };
-pub use read::{Loaded, MetaState, Snapshot, load, load_cached, load_meta_and_annotations};
-pub use write::{AnnotationSave, save, save_annotation, save_annotation_batch};
+pub use read::{
+    Loaded, MetaState, Snapshot, load, load_cached, load_decompiled, load_meta_and_annotations,
+};
+pub use write::{AnnotationSave, save, save_annotation, save_annotation_batch, save_decompiled};
 
 /// Open (creating if needed) the project DB at `path`.
 ///
