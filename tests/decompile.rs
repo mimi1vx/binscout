@@ -3,7 +3,8 @@ use binscout::engine::analysis::analyze_raw;
 use binscout::engine::decompile::abi::{CallConv, annotate_calls, default_conv};
 use binscout::engine::decompile::frame::{Frame, recover_frame};
 use binscout::engine::decompile::func::{LiftedFunc, lift_function};
-use binscout::engine::decompile::ir::{CallTarget, Expr, LiftedInsn, Stmt, Var};
+use binscout::engine::decompile::ir::{CallTarget, Cond, Expr, LiftedInsn, Stmt, Var};
+use binscout::engine::decompile::simplify::simplify;
 use binscout::engine::decompile::ssa::{SsaFunc, build_ssa};
 use binscout::engine::decompile::{Budget, BudgetExceeded, Limits, Resource, Stage};
 use binscout::format::loader::BinaryFormat;
@@ -417,4 +418,158 @@ fn ssa_return_value() {
         panic!("return statement");
     };
     assert_eq!(*value, Some(Expr::Var(dst.clone())));
+}
+
+fn simplified(hex: &str, base: u64) -> SsaFunc {
+    let mut func = ssa_of(hex, base);
+    let mut budget = Budget::new(Limits::default());
+    simplify(&mut func, &mut budget).expect("within budget");
+    func
+}
+
+fn ssa_reg(name: &str, bits: u16, version: u32) -> Var {
+    Var::Ssa {
+        base: Box::new(Var::reg(name, bits)),
+        version,
+    }
+}
+
+fn base_of(var: &Var) -> Var {
+    match var {
+        Var::Ssa { base, .. } => (**base).clone(),
+        other => other.clone(),
+    }
+}
+
+fn all_stmts(func: &SsaFunc) -> Vec<&Stmt> {
+    func.blocks
+        .values()
+        .flat_map(|block| {
+            block
+                .phis
+                .iter()
+                .chain(block.insns.iter().flat_map(|insn| &insn.stmts))
+        })
+        .collect()
+}
+
+fn cbranch_cond(func: &SsaFunc) -> Expr {
+    let conds: Vec<&Expr> = all_stmts(func)
+        .iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::CBranch { cond, .. } => Some(cond),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(conds.len(), 1);
+    conds[0].clone()
+}
+
+fn has_flags_assign(func: &SsaFunc) -> bool {
+    all_stmts(func)
+        .iter()
+        .any(|stmt| matches!(stmt, Stmt::Assign { dst, .. } if base_of(dst) == Var::Flags))
+}
+
+#[test]
+fn simplify_straight_return_3() {
+    // mov eax,1; add eax,2; ret — the 32-bit add of 1 and 2 folds to 3.
+    let func = simplified("b80100000083c002c3", 0x1000);
+    let non_rsp: Vec<&Stmt> = all_stmts(&func)
+        .into_iter()
+        .filter(
+            |stmt| !matches!(stmt, Stmt::Assign { dst, .. } if base_of(dst) == Var::reg("rsp", 64)),
+        )
+        .collect();
+    assert_eq!(
+        non_rsp,
+        vec![&Stmt::Return {
+            value: Some(Expr::c(3, 64))
+        }]
+    );
+    assert!(func.params.is_empty());
+}
+
+#[test]
+fn simplify_diamond_cond() {
+    // cmp edi,0 is a 32-bit sub-flags test, so je becomes an equality on trunc(rdi_0).
+    let func = simplified(DIAMOND_HEX, 0x2000);
+    assert_eq!(
+        cbranch_cond(&func),
+        Expr::Cmp {
+            cc: Cond::Eq,
+            a: Box::new(Expr::Trunc {
+                bits: 32,
+                a: Box::new(Expr::Var(ssa_reg("rdi", 64, 0))),
+            }),
+            b: Box::new(Expr::c(0, 32)),
+        }
+    );
+    assert_eq!(func.params, vec![ssa_reg("rdi", 64, 0)]);
+    assert!(!has_flags_assign(&func));
+}
+
+#[test]
+fn simplify_loop_cond() {
+    // cmp eax,3 after inc: rax_3 (the incremented phi value) is compared < 3.
+    let func = simplified(LOOP_HEX, 0x1000);
+    assert_eq!(
+        cbranch_cond(&func),
+        Expr::Cmp {
+            cc: Cond::Slt,
+            a: Box::new(Expr::Trunc {
+                bits: 32,
+                a: Box::new(Expr::Var(ssa_reg("rax", 64, 3))),
+            }),
+            b: Box::new(Expr::c(3, 32)),
+        }
+    );
+    assert!(!has_flags_assign(&func));
+}
+
+#[test]
+fn simplify_call_args() {
+    // mov edi,1; mov esi,2; call — trailing unset register args trim to the two constants.
+    let func = simplified(CALL_HEX, 0x1000);
+    let calls: Vec<&Stmt> = all_stmts(&func)
+        .into_iter()
+        .filter(|stmt| matches!(stmt, Stmt::Call { .. }))
+        .collect();
+    assert_eq!(calls.len(), 1);
+    let Stmt::Call { args, ret, .. } = calls[0] else {
+        panic!("single call");
+    };
+    assert_eq!(*args, vec![Expr::c(1, 64), Expr::c(2, 64)]);
+    let Some(ret_var) = ret else {
+        panic!("call return kept");
+    };
+    let returns: Vec<&Stmt> = all_stmts(&func)
+        .into_iter()
+        .filter(|stmt| matches!(stmt, Stmt::Return { .. }))
+        .collect();
+    assert_eq!(returns.len(), 1);
+    let Stmt::Return { value } = returns[0] else {
+        panic!("single return");
+    };
+    assert_eq!(*value, Some(Expr::Var(ret_var.clone())));
+}
+
+#[test]
+fn simplify_void() {
+    // ret with rax never set is a void return.
+    let func = simplified("c3", 0x1000);
+    let returns: Vec<&Stmt> = all_stmts(&func)
+        .into_iter()
+        .filter(|stmt| matches!(stmt, Stmt::Return { .. }))
+        .collect();
+    assert_eq!(returns, vec![&Stmt::Return { value: None }]);
+}
+
+#[test]
+fn simplify_idempotent() {
+    let mut func = simplified(LOOP_HEX, 0x1000);
+    let before = format!("{func:?}");
+    let mut budget = Budget::new(Limits::default());
+    simplify(&mut func, &mut budget).expect("within budget");
+    assert_eq!(before, format!("{func:?}"));
 }
