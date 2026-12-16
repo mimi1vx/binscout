@@ -73,12 +73,12 @@ fn cli_decompile_ok() {
     assert_eq!(v["decompile"]["status"], "complete");
     assert_eq!(v["cached"], false);
     let text = v["decompile"]["text"].as_str().expect("text string");
-    assert!(text.starts_with("uint"), "{text}");
-    // Hand-checked: eax=0, do { eax++ (32-bit, zero-extended) } while
-    // (int32)eax < 3, then return eax.
+    assert!(text.starts_with("int32_t"), "{text}");
+    // Hand-checked: eax=0, do { eax++ (32-bit) } while eax < 3 signed,
+    // then return eax; the loop web is a signed 32-bit counter.
     assert_eq!(
         text,
-        "uint64_t sub_1000(void)\n{\n    uint64_t rax_1;\n    rax_1 = 0;\n    do {\n        rax_1 = (uint64_t)((uint32_t)rax_1 + 1);\n    } while ((int32_t)(uint32_t)rax_1 < (int32_t)3);\n    return rax_1;\n}"
+        "int32_t sub_1000(void)\n{\n    int32_t rax_1;\n    rax_1 = 0;\n    do {\n        rax_1 = rax_1 + 1;\n    } while (rax_1 < 3);\n    return rax_1;\n}"
     );
 
     let (ok, n) = run_decompile(&db, &bin, "x86_64", &base, &BASE.to_string());
@@ -289,10 +289,10 @@ fn pdb_mini_win64_param() {
     assert_eq!(params.matches(',').count(), 0, "{signature}");
     // Hand-checked: push rax; mov [rsp+4],ecx (Win64 arg 1, rcx);
     // mov eax,[rsp+4]; shl eax,1; add eax,1; pop rcx; ret.
-    assert_eq!(signature, "uint64_t helper(uint64_t a1)");
+    assert_eq!(signature, "uint32_t helper(uint32_t a1)");
     assert_eq!(
         v["decompile"]["text"],
-        "uint64_t helper(uint64_t a1)\n{\n    return (uint64_t)(((uint32_t)a1 << 1) + 1);\n}"
+        "uint32_t helper(uint32_t a1)\n{\n    return (a1 << 1) + 1;\n}"
     );
     assert!(!db.exists(), "decompile reads never create the sidecar");
     cleanup(&dir);
