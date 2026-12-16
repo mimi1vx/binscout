@@ -37,7 +37,7 @@ fn lifted(hex: &str, base: u64) -> LiftedFunc {
 fn lifted_frame(hex: &str, base: u64) -> (LiftedFunc, Frame) {
     let mut func = lifted(hex, base);
     let mut budget = Budget::new(Limits::default());
-    let frame = recover_frame(&mut func, &mut budget).expect("within budget");
+    let frame = recover_frame(&mut func, &mut budget, &|_| None).expect("within budget");
     (func, frame)
 }
 
@@ -153,7 +153,7 @@ const CALL_HEX: &str = "bf01000000be02000000e805000000c3cccccccc31c0c3";
 
 fn annotated_call(conv: CallConv) -> LiftedFunc {
     let (mut func, _frame) = lifted_frame(CALL_HEX, 0x1000);
-    annotate_calls(&mut func, conv);
+    annotate_calls(&mut func, conv, &|_| None);
     func
 }
 
@@ -241,7 +241,7 @@ fn lift_unlifted_listed() {
 
 fn ssa_of(hex: &str, base: u64) -> SsaFunc {
     let (mut func, _frame) = lifted_frame(hex, base);
-    annotate_calls(&mut func, CallConv::SysV64);
+    annotate_calls(&mut func, CallConv::SysV64, &|_| None);
     let mut budget = Budget::new(Limits::default());
     build_ssa(func, CallConv::SysV64, &mut budget).expect("within budget")
 }

@@ -157,20 +157,40 @@ fn fp_assign(src: &Expr, state: &State, sp_reg: &str, fp_reg: &str) -> Option<Op
     }
 }
 
-fn transfer(state: &mut State, stmt: &Stmt, sp_reg: &str, fp_reg: &str, consistent: &mut bool) {
-    let Stmt::Assign { dst, src } = stmt else {
-        return;
-    };
-    if is_reg(dst, sp_reg) {
-        match sp_assign(src, state, sp_reg, fp_reg) {
-            Some(sp) => state.sp = sp,
-            None => {
-                state.sp = None;
-                *consistent = false;
+fn transfer(
+    state: &mut State,
+    stmt: &Stmt,
+    sp_reg: &str,
+    fp_reg: &str,
+    consistent: &mut bool,
+    callee_pop: &dyn Fn(u64) -> Option<u16>,
+) {
+    match stmt {
+        Stmt::Assign { dst, src } => {
+            if is_reg(dst, sp_reg) {
+                match sp_assign(src, state, sp_reg, fp_reg) {
+                    Some(sp) => state.sp = sp,
+                    None => {
+                        state.sp = None;
+                        *consistent = false;
+                    }
+                }
+            } else if is_reg(dst, fp_reg) {
+                state.fp = fp_assign(src, state, sp_reg, fp_reg).unwrap_or(None);
             }
         }
-    } else if is_reg(dst, fp_reg) {
-        state.fp = fp_assign(src, state, sp_reg, fp_reg).unwrap_or(None);
+        // A callee that cleans its stack arguments (stdcall `ret N`) has
+        // already raised sp by N when control returns here; the lifter's
+        // own return-address pop follows as a separate statement.
+        Stmt::Call {
+            target: CallTarget::Direct(target),
+            ..
+        } => {
+            if let Some(n) = callee_pop(*target) {
+                state.sp = state.sp.and_then(|v| v.checked_add(i64::from(n)));
+            }
+        }
+        _ => {}
     }
 }
 
@@ -329,9 +349,16 @@ fn rewrite_stmt(
 
 /// Recover the stack frame of `f`, rewriting sp/fp-relative accesses to slots.
 ///
+/// `callee_pop(t)` is the stack bytes a direct callee at `t` cleans on
+/// return (stdcall `ret N`), or `None` for an ordinary return.
+///
 /// # Errors
 /// [`BudgetExceeded`] when the value budget is exceeded.
-pub fn recover_frame(f: &mut LiftedFunc, budget: &mut Budget) -> Result<Frame, BudgetExceeded> {
+pub fn recover_frame(
+    f: &mut LiftedFunc,
+    budget: &mut Budget,
+    callee_pop: &dyn Fn(u64) -> Option<u16>,
+) -> Result<Frame, BudgetExceeded> {
     let (sp_reg, fp_reg) = match f.arch {
         Arch::X86_64 => ("rsp", "rbp"),
         Arch::X86_32 => ("esp", "ebp"),
@@ -370,7 +397,14 @@ pub fn recover_frame(f: &mut LiftedFunc, budget: &mut Budget) -> Result<Frame, B
             };
             for insn in &block.insns {
                 for stmt in &insn.stmts {
-                    transfer(&mut state, stmt, sp_reg, fp_reg, &mut consistent);
+                    transfer(
+                        &mut state,
+                        stmt,
+                        sp_reg,
+                        fp_reg,
+                        &mut consistent,
+                        callee_pop,
+                    );
                 }
             }
         }
@@ -425,11 +459,26 @@ pub fn recover_frame(f: &mut LiftedFunc, budget: &mut Budget) -> Result<Frame, B
                         // then applies this statement's own sp/fp update.
                         let src = rewrite_expr(src, &state, sp_reg, fp_reg, &mut slots);
                         let stmt = Stmt::Assign { dst, src };
-                        transfer(&mut state, &stmt, sp_reg, fp_reg, &mut consistent);
+                        transfer(
+                            &mut state,
+                            &stmt,
+                            sp_reg,
+                            fp_reg,
+                            &mut consistent,
+                            callee_pop,
+                        );
                         stmts.push(stmt);
                     }
                     other => {
                         let stmt = rewrite_stmt(other, &state, sp_reg, fp_reg, &mut slots);
+                        transfer(
+                            &mut state,
+                            &stmt,
+                            sp_reg,
+                            fp_reg,
+                            &mut consistent,
+                            callee_pop,
+                        );
                         stmts.push(stmt);
                     }
                 }

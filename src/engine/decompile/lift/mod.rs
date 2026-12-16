@@ -11,6 +11,7 @@ use crate::engine::decompile::ir::LiftedInsn;
 pub fn lift_insn(arch: Arch, insn: &Insn) -> Option<LiftedInsn> {
     match arch {
         Arch::X86_64 => Some(x86::lift_x86(64, insn)),
+        Arch::X86_32 => Some(x86::lift_x86(32, insn)),
         Arch::Aarch64 => Some(aarch64::lift_a64(insn)),
         _ => None,
     }

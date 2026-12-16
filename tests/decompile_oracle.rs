@@ -46,14 +46,14 @@ fn both(hex: &str, base: u64, inputs: &[(&str, u64)]) -> (Outcome, Outcome) {
 
     let mut lifted_run = lifted(hex, base);
     let mut budget = Budget::new(Limits::default());
-    recover_frame(&mut lifted_run, &mut budget).expect("within budget");
-    annotate_calls(&mut lifted_run, CallConv::SysV64);
+    recover_frame(&mut lifted_run, &mut budget, &|_| None).expect("within budget");
+    annotate_calls(&mut lifted_run, CallConv::SysV64, &|_| None);
     let lifted_outcome = run_lifted(&lifted_run, machine(), MAX_STEPS);
 
     let mut ssa_run = lifted(hex, base);
     let mut budget = Budget::new(Limits::default());
-    recover_frame(&mut ssa_run, &mut budget).expect("within budget");
-    annotate_calls(&mut ssa_run, CallConv::SysV64);
+    recover_frame(&mut ssa_run, &mut budget, &|_| None).expect("within budget");
+    annotate_calls(&mut ssa_run, CallConv::SysV64, &|_| None);
     let mut budget = Budget::new(Limits::default());
     let mut ssa = build_ssa(ssa_run, CallConv::SysV64, &mut budget).expect("within budget");
     let mut budget = Budget::new(Limits::default());
@@ -136,8 +136,8 @@ fn oracle_frame() {
 fn simplified_straight() -> SsaFunc {
     let mut func = lifted("b80100000083c002c3", 0x1000);
     let mut budget = Budget::new(Limits::default());
-    recover_frame(&mut func, &mut budget).expect("within budget");
-    annotate_calls(&mut func, CallConv::SysV64);
+    recover_frame(&mut func, &mut budget, &|_| None).expect("within budget");
+    annotate_calls(&mut func, CallConv::SysV64, &|_| None);
     let mut budget = Budget::new(Limits::default());
     let mut ssa = build_ssa(func, CallConv::SysV64, &mut budget).expect("within budget");
     let mut budget = Budget::new(Limits::default());

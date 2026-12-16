@@ -9,7 +9,7 @@ use crate::engine::decompile::ir::{
     BinOp, CallTarget, Cond, Expr, FlagKind, LiftedInsn, Stmt, UnOp, Var,
 };
 
-/// Lift one x86 instruction (`bitness` 64) into semantic-IR statements.
+/// Lift one x86 instruction (`bitness` 32 or 64) into semantic-IR statements.
 pub(crate) fn lift_x86(bitness: u32, insn: &Insn) -> LiftedInsn {
     let unlifted = || LiftedInsn {
         addr: insn.addr,
@@ -23,7 +23,7 @@ pub(crate) fn lift_x86(bitness: u32, insn: &Insn) -> LiftedInsn {
     if instr.is_invalid() || instr.mnemonic() == Mnemonic::INVALID {
         return unlifted();
     }
-    match lift_instr(&instr, insn) {
+    match lift_instr(&instr, insn, u16::try_from(bitness).unwrap_or(64)) {
         Some(stmts) => LiftedInsn {
             addr: insn.addr,
             size: insn.size,
@@ -33,15 +33,20 @@ pub(crate) fn lift_x86(bitness: u32, insn: &Insn) -> LiftedInsn {
     }
 }
 
-fn full_var(reg: Register) -> Var {
+fn full_var(reg: Register, full_bits: u16) -> Var {
+    let full = if full_bits == 32 {
+        reg.full_register32()
+    } else {
+        reg.full_register()
+    };
     Var::Reg {
-        name: format!("{:?}", reg.full_register()).to_lowercase(),
-        bits: 64,
+        name: format!("{full:?}").to_lowercase(),
+        bits: full_bits,
     }
 }
 
-fn full_expr(reg: Register) -> Expr {
-    Expr::Var(full_var(reg))
+fn full_expr(reg: Register, full_bits: u16) -> Expr {
+    Expr::Var(full_var(reg, full_bits))
 }
 
 fn reg_bits(reg: Register) -> u16 {
@@ -55,12 +60,18 @@ fn is_high_byte(reg: Register) -> bool {
     )
 }
 
-fn read_register(reg: Register) -> Option<Expr> {
-    let full = full_expr(reg);
-    match reg_bits(reg) {
-        64 => Some(full),
+fn read_register(reg: Register, full_bits: u16) -> Option<Expr> {
+    let full = full_expr(reg, full_bits);
+    let bits = reg_bits(reg);
+    if bits == full_bits {
+        return Some(full);
+    }
+    if bits > full_bits {
+        return None;
+    }
+    match bits {
         32 | 16 => Some(Expr::Trunc {
-            bits: reg_bits(reg),
+            bits,
             a: Box::new(full),
         }),
         8 if is_high_byte(reg) => Some(Expr::Trunc {
@@ -68,8 +79,8 @@ fn read_register(reg: Register) -> Option<Expr> {
             a: Box::new(Expr::Bin {
                 op: BinOp::LShr,
                 a: Box::new(full),
-                b: Box::new(Expr::c(8, 64)),
-                bits: 64,
+                b: Box::new(Expr::c(8, full_bits)),
+                bits: full_bits,
             }),
         }),
         8 => Some(Expr::Trunc {
@@ -80,88 +91,93 @@ fn read_register(reg: Register) -> Option<Expr> {
     }
 }
 
-/// Partial-register write of `value` (at `bits` width) into the 64-bit `full`.
+/// Partial-register write of `value` (at `bits` width) into `full`, whose
+/// width is `full_bits`; a full-width write is plain, with no extension.
 fn partial_write(full: Var, bits: u16, high: bool, value: Expr) -> Stmt {
+    let full_bits = full.bits();
     let full_expr = Expr::Var(full.clone());
-    let src = match bits {
-        64 => value,
-        32 => Expr::Ext {
+    let src = if bits == full_bits {
+        value
+    } else if bits == 32 {
+        Expr::Ext {
             signed: false,
-            bits: 64,
+            bits: full_bits,
             a: Box::new(value),
-        },
-        16 => {
-            let masked = Expr::Bin {
-                op: BinOp::And,
-                a: Box::new(full_expr),
-                b: Box::new(Expr::c(!0xffff_u64, 64)),
-                bits: 64,
-            };
-            let ext = Expr::Ext {
-                signed: false,
-                bits: 64,
-                a: Box::new(value),
-            };
-            Expr::Bin {
-                op: BinOp::Or,
-                a: Box::new(masked),
-                b: Box::new(ext),
-                bits: 64,
-            }
         }
-        8 if high => {
-            let masked = Expr::Bin {
-                op: BinOp::And,
-                a: Box::new(full_expr),
-                b: Box::new(Expr::c(!0xff00_u64, 64)),
-                bits: 64,
-            };
-            let shifted = Expr::Bin {
-                op: BinOp::Shl,
-                a: Box::new(Expr::Ext {
-                    signed: false,
-                    bits: 64,
-                    a: Box::new(value),
-                }),
-                b: Box::new(Expr::c(8, 64)),
-                bits: 64,
-            };
-            Expr::Bin {
-                op: BinOp::Or,
-                a: Box::new(masked),
-                b: Box::new(shifted),
-                bits: 64,
-            }
+    } else if bits == 16 {
+        let masked = Expr::Bin {
+            op: BinOp::And,
+            a: Box::new(full_expr),
+            b: Box::new(Expr::c(!0xffff_u64, full_bits)),
+            bits: full_bits,
+        };
+        let ext = Expr::Ext {
+            signed: false,
+            bits: full_bits,
+            a: Box::new(value),
+        };
+        Expr::Bin {
+            op: BinOp::Or,
+            a: Box::new(masked),
+            b: Box::new(ext),
+            bits: full_bits,
         }
-        _ => {
-            let masked = Expr::Bin {
-                op: BinOp::And,
-                a: Box::new(full_expr),
-                b: Box::new(Expr::c(!0xff_u64, 64)),
-                bits: 64,
-            };
-            let ext = Expr::Ext {
+    } else if bits == 8 && high {
+        let masked = Expr::Bin {
+            op: BinOp::And,
+            a: Box::new(full_expr),
+            b: Box::new(Expr::c(!0xff00_u64, full_bits)),
+            bits: full_bits,
+        };
+        let shifted = Expr::Bin {
+            op: BinOp::Shl,
+            a: Box::new(Expr::Ext {
                 signed: false,
-                bits: 64,
+                bits: full_bits,
                 a: Box::new(value),
-            };
-            Expr::Bin {
-                op: BinOp::Or,
-                a: Box::new(masked),
-                b: Box::new(ext),
-                bits: 64,
-            }
+            }),
+            b: Box::new(Expr::c(8, full_bits)),
+            bits: full_bits,
+        };
+        Expr::Bin {
+            op: BinOp::Or,
+            a: Box::new(masked),
+            b: Box::new(shifted),
+            bits: full_bits,
+        }
+    } else {
+        let masked = Expr::Bin {
+            op: BinOp::And,
+            a: Box::new(full_expr),
+            b: Box::new(Expr::c(!0xff_u64, full_bits)),
+            bits: full_bits,
+        };
+        let ext = Expr::Ext {
+            signed: false,
+            bits: full_bits,
+            a: Box::new(value),
+        };
+        Expr::Bin {
+            op: BinOp::Or,
+            a: Box::new(masked),
+            b: Box::new(ext),
+            bits: full_bits,
         }
     };
     Stmt::Assign { dst: full, src }
 }
 
-fn write_register(reg: Register, value: Expr) -> Option<Stmt> {
+fn write_register(reg: Register, value: Expr, full_bits: u16) -> Option<Stmt> {
     let bits = reg_bits(reg);
-    if !matches!(bits, 8 | 16 | 32 | 64) {
+    if !matches!(bits, 8 | 16 | 32 | 64) || bits > full_bits {
         return None;
     }
-    Some(partial_write(full_var(reg), bits, is_high_byte(reg), value))
+    Some(partial_write(
+        full_var(reg, full_bits),
+        bits,
+        is_high_byte(reg),
+        value,
+    ))
 }
 
 fn mem_bits(instr: &Instruction) -> u16 {
@@ -186,25 +202,25 @@ fn signed_disp(instr: &Instruction) -> i64 {
     }
 }
 
-fn addr_expr(instr: &Instruction) -> Expr {
+fn addr_expr(instr: &Instruction, full_bits: u16) -> Expr {
     if instr.is_ip_rel_memory_operand() {
-        return Expr::c(instr.ip_rel_memory_address(), 64);
+        return Expr::c(instr.ip_rel_memory_address(), full_bits);
     }
     let mut acc: Option<Expr> = None;
     let base = instr.memory_base();
     if base != Register::None {
-        acc = Some(full_expr(base));
+        acc = Some(full_expr(base, full_bits));
     }
     let index = instr.memory_index();
     if index != Register::None {
-        let idx = full_expr(index);
+        let idx = full_expr(index, full_bits);
         let scale = instr.memory_index_scale();
         let term = if scale > 1 {
             Expr::Bin {
                 op: BinOp::Mul,
                 a: Box::new(idx),
-                b: Box::new(Expr::c(u64::from(scale), 64)),
-                bits: 64,
+                b: Box::new(Expr::c(u64::from(scale), full_bits)),
+                bits: full_bits,
             }
         } else {
             idx
@@ -215,7 +231,7 @@ fn addr_expr(instr: &Instruction) -> Expr {
                 op: BinOp::Add,
                 a: Box::new(a),
                 b: Box::new(term),
-                bits: 64,
+                bits: full_bits,
             },
         });
     }
@@ -223,49 +239,49 @@ fn addr_expr(instr: &Instruction) -> Expr {
     if disp != 0 || acc.is_none() {
         if disp < 0 {
             acc = Some(match acc {
-                None => Expr::c(disp as u64, 64),
+                None => Expr::c(disp as u64, full_bits),
                 Some(a) => Expr::Bin {
                     op: BinOp::Sub,
                     a: Box::new(a),
-                    b: Box::new(Expr::c(disp.unsigned_abs(), 64)),
-                    bits: 64,
+                    b: Box::new(Expr::c(disp.unsigned_abs(), full_bits)),
+                    bits: full_bits,
                 },
             });
         } else {
-            let term = Expr::c(disp as u64, 64);
+            let term = Expr::c(disp as u64, full_bits);
             acc = Some(match acc {
                 None => term,
                 Some(a) => Expr::Bin {
                     op: BinOp::Add,
                     a: Box::new(a),
                     b: Box::new(term),
-                    bits: 64,
+                    bits: full_bits,
                 },
             });
         }
     }
-    acc.unwrap_or_else(|| Expr::c(0, 64))
+    acc.unwrap_or_else(|| Expr::c(0, full_bits))
 }
 
-fn op_width(instr: &Instruction, op: u32) -> u16 {
+fn op_width(instr: &Instruction, op: u32, full_bits: u16) -> u16 {
     match instr.op_kind(op) {
         OpKind::Register => reg_bits(instr.op_register(op)),
         OpKind::Memory => {
             let bits = mem_bits(instr);
-            if bits == 0 { 64 } else { bits }
+            if bits == 0 { full_bits } else { bits }
         }
-        _ => 64,
+        _ => full_bits,
     }
 }
 
-fn read_op(instr: &Instruction, op: u32, width: u16) -> Option<Expr> {
+fn read_op(instr: &Instruction, op: u32, width: u16, full_bits: u16) -> Option<Expr> {
     match instr.op_kind(op) {
-        OpKind::Register => read_register(instr.op_register(op)),
+        OpKind::Register => read_register(instr.op_register(op), full_bits),
         OpKind::Memory => {
             let bits = mem_bits(instr);
             let bits = if bits == 0 { width } else { bits };
             Some(Expr::Load {
-                addr: Box::new(addr_expr(instr)),
+                addr: Box::new(addr_expr(instr, full_bits)),
                 bits,
             })
         }
@@ -279,20 +295,20 @@ fn read_op(instr: &Instruction, op: u32, width: u16) -> Option<Expr> {
         | OpKind::Immediate8to64
         | OpKind::Immediate32to64 => Some(Expr::c(instr.immediate(op), width)),
         OpKind::NearBranch16 | OpKind::NearBranch32 | OpKind::NearBranch64 => {
-            Some(Expr::c(instr.near_branch_target(), 64))
+            Some(Expr::c(instr.near_branch_target(), full_bits))
         }
         _ => None,
     }
 }
 
-fn write_op(instr: &Instruction, op: u32, value: Expr) -> Option<Stmt> {
+fn write_op(instr: &Instruction, op: u32, value: Expr, full_bits: u16) -> Option<Stmt> {
     match instr.op_kind(op) {
-        OpKind::Register => write_register(instr.op_register(op), value),
+        OpKind::Register => write_register(instr.op_register(op), value, full_bits),
         OpKind::Memory => {
             let bits = mem_bits(instr);
             let bits = if bits == 0 { value.bits() } else { bits };
             Some(Stmt::Store {
-                addr: addr_expr(instr),
+                addr: addr_expr(instr, full_bits),
                 value,
                 bits,
             })
@@ -313,34 +329,42 @@ fn flags_stmt(kind: FlagKind, a: Expr, b: Expr, bits: u16) -> Stmt {
     }
 }
 
-fn rsp_var() -> Var {
-    Var::reg("rsp", 64)
+fn sp_name(full_bits: u16) -> &'static str {
+    if full_bits == 32 { "esp" } else { "rsp" }
 }
 
-fn rsp_expr() -> Expr {
-    Expr::reg("rsp", 64)
+fn fp_name(full_bits: u16) -> &'static str {
+    if full_bits == 32 { "ebp" } else { "rbp" }
 }
 
-fn rsp_add(k: u64) -> Stmt {
+fn rsp_var(full_bits: u16) -> Var {
+    Var::reg(sp_name(full_bits), full_bits)
+}
+
+fn rsp_expr(full_bits: u16) -> Expr {
+    Expr::Var(rsp_var(full_bits))
+}
+
+fn rsp_add(k: u64, full_bits: u16) -> Stmt {
     Stmt::Assign {
-        dst: rsp_var(),
+        dst: rsp_var(full_bits),
         src: Expr::Bin {
             op: BinOp::Add,
-            a: Box::new(rsp_expr()),
-            b: Box::new(Expr::c(k, 64)),
-            bits: 64,
+            a: Box::new(rsp_expr(full_bits)),
+            b: Box::new(Expr::c(k, full_bits)),
+            bits: full_bits,
         },
     }
 }
 
-fn rsp_sub(k: u64) -> Stmt {
+fn rsp_sub(k: u64, full_bits: u16) -> Stmt {
     Stmt::Assign {
-        dst: rsp_var(),
+        dst: rsp_var(full_bits),
         src: Expr::Bin {
             op: BinOp::Sub,
-            a: Box::new(rsp_expr()),
-            b: Box::new(Expr::c(k, 64)),
-            bits: 64,
+            a: Box::new(rsp_expr(full_bits)),
+            b: Box::new(Expr::c(k, full_bits)),
+            bits: full_bits,
         },
     }
 }
@@ -387,24 +411,26 @@ fn same_register(instr: &Instruction) -> bool {
         && instr.op_register(0) == instr.op_register(1)
 }
 
-fn arith(instr: &Instruction, op: BinOp, kind: FlagKind) -> Option<Vec<Stmt>> {
-    let width = op_width(instr, 0);
-    let dst_old = read_op(instr, 0, width)?;
-    let src = read_op(instr, 1, width)?;
+fn arith(instr: &Instruction, op: BinOp, kind: FlagKind, full_bits: u16) -> Option<Vec<Stmt>> {
+    let width = op_width(instr, 0, full_bits);
+    let dst_old = read_op(instr, 0, width, full_bits)?;
+    let src = read_op(instr, 1, width, full_bits)?;
     // Keep xor r,r as an explicit zero so the idiom stays visible downstream.
     if op == BinOp::Xor && same_register(instr) {
         let zero = Expr::c(0, width);
         return Some(vec![
             flags_stmt(FlagKind::Logic, Expr::c(0, width), Expr::c(0, width), width),
-            write_op(instr, 0, zero)?,
+            write_op(instr, 0, zero, full_bits)?,
         ]);
     }
     let flags = flags_stmt(kind, dst_old.clone(), src.clone(), width);
     let result = bin(op, dst_old, src, width);
-    Some(vec![flags, write_op(instr, 0, result)?])
+    Some(vec![flags, write_op(instr, 0, result, full_bits)?])
 }
 
-fn lift_instr(instr: &Instruction, insn: &Insn) -> Option<Vec<Stmt>> {
+fn lift_instr(instr: &Instruction, insn: &Insn, full_bits: u16) -> Option<Vec<Stmt>> {
+    let slot_bits = full_bits;
+    let slot_bytes = u64::from(full_bits / 8);
     if instr.flow_control() == FlowControl::ConditionalBranch {
         return Some(vec![Stmt::CBranch {
             cond: cond_of(instr)?,
@@ -414,31 +440,32 @@ fn lift_instr(instr: &Instruction, insn: &Insn) -> Option<Vec<Stmt>> {
     }
     match instr.mnemonic() {
         Mnemonic::Mov => {
-            let width = op_width(instr, 0);
-            let src = read_op(instr, 1, width)?;
-            Some(vec![write_op(instr, 0, src)?])
+            let width = op_width(instr, 0, full_bits);
+            let src = read_op(instr, 1, width, full_bits)?;
+            Some(vec![write_op(instr, 0, src, full_bits)?])
         }
         Mnemonic::Movzx | Mnemonic::Movsx | Mnemonic::Movsxd => {
             let signed = instr.mnemonic() != Mnemonic::Movzx;
-            let dst_bits = op_width(instr, 0);
-            let src = read_op(instr, 1, op_width(instr, 1))?;
+            let dst_bits = op_width(instr, 0, full_bits);
+            let src_width = op_width(instr, 1, full_bits);
+            let src = read_op(instr, 1, src_width, full_bits)?;
             let value = Expr::Ext {
                 signed,
                 bits: dst_bits,
                 a: Box::new(src),
             };
-            Some(vec![write_op(instr, 0, value)?])
+            Some(vec![write_op(instr, 0, value, full_bits)?])
         }
         Mnemonic::Lea => {
             if instr.op_kind(0) != OpKind::Register || instr.op_kind(1) != OpKind::Memory {
                 return None;
             }
             let dst_bits = reg_bits(instr.op_register(0));
-            if !matches!(dst_bits, 16 | 32 | 64) {
+            if !matches!(dst_bits, 16 | 32 | 64) || dst_bits > full_bits {
                 return None;
             }
-            let addr = addr_expr(instr);
-            let value = if dst_bits == 64 {
+            let addr = addr_expr(instr, full_bits);
+            let value = if dst_bits == full_bits {
                 addr
             } else {
                 Expr::Trunc {
@@ -446,23 +473,23 @@ fn lift_instr(instr: &Instruction, insn: &Insn) -> Option<Vec<Stmt>> {
                     a: Box::new(addr),
                 }
             };
-            Some(vec![write_op(instr, 0, value)?])
+            Some(vec![write_op(instr, 0, value, full_bits)?])
         }
-        Mnemonic::Add => arith(instr, BinOp::Add, FlagKind::Add),
-        Mnemonic::Sub => arith(instr, BinOp::Sub, FlagKind::Sub),
-        Mnemonic::And => arith(instr, BinOp::And, FlagKind::Logic),
-        Mnemonic::Or => arith(instr, BinOp::Or, FlagKind::Logic),
-        Mnemonic::Xor => arith(instr, BinOp::Xor, FlagKind::Logic),
+        Mnemonic::Add => arith(instr, BinOp::Add, FlagKind::Add, full_bits),
+        Mnemonic::Sub => arith(instr, BinOp::Sub, FlagKind::Sub, full_bits),
+        Mnemonic::And => arith(instr, BinOp::And, FlagKind::Logic, full_bits),
+        Mnemonic::Or => arith(instr, BinOp::Or, FlagKind::Logic, full_bits),
+        Mnemonic::Xor => arith(instr, BinOp::Xor, FlagKind::Logic, full_bits),
         Mnemonic::Cmp => {
-            let width = op_width(instr, 0);
-            let a = read_op(instr, 0, width)?;
-            let b = read_op(instr, 1, width)?;
+            let width = op_width(instr, 0, full_bits);
+            let a = read_op(instr, 0, width, full_bits)?;
+            let b = read_op(instr, 1, width, full_bits)?;
             Some(vec![flags_stmt(FlagKind::Sub, a, b, width)])
         }
         Mnemonic::Test => {
-            let width = op_width(instr, 0);
-            let a = read_op(instr, 0, width)?;
-            let b = read_op(instr, 1, width)?;
+            let width = op_width(instr, 0, full_bits);
+            let a = read_op(instr, 0, width, full_bits)?;
+            let b = read_op(instr, 1, width, full_bits)?;
             Some(vec![flags_stmt(FlagKind::And, a, b, width)])
         }
         Mnemonic::Inc | Mnemonic::Dec => {
@@ -472,60 +499,72 @@ fn lift_instr(instr: &Instruction, insn: &Insn) -> Option<Vec<Stmt>> {
             } else {
                 (BinOp::Sub, FlagKind::Sub)
             };
-            let width = op_width(instr, 0);
-            let a = read_op(instr, 0, width)?;
+            let width = op_width(instr, 0, full_bits);
+            let a = read_op(instr, 0, width, full_bits)?;
             let one = Expr::c(1, width);
             let flags = flags_stmt(kind, a.clone(), one.clone(), width);
             let result = bin(op, a, one, width);
-            Some(vec![flags, write_op(instr, 0, result)?])
+            Some(vec![flags, write_op(instr, 0, result, full_bits)?])
         }
         Mnemonic::Neg => {
-            let width = op_width(instr, 0);
-            let a = read_op(instr, 0, width)?;
+            let width = op_width(instr, 0, full_bits);
+            let a = read_op(instr, 0, width, full_bits)?;
             let flags = flags_stmt(FlagKind::Sub, Expr::c(0, width), a.clone(), width);
             let value = Expr::Un {
                 op: UnOp::Neg,
                 a: Box::new(a),
                 bits: width,
             };
-            Some(vec![flags, write_op(instr, 0, value)?])
+            Some(vec![flags, write_op(instr, 0, value, full_bits)?])
         }
         Mnemonic::Not => {
-            let width = op_width(instr, 0);
-            let a = read_op(instr, 0, width)?;
+            let width = op_width(instr, 0, full_bits);
+            let a = read_op(instr, 0, width, full_bits)?;
             let value = Expr::Un {
                 op: UnOp::Not,
                 a: Box::new(a),
                 bits: width,
             };
-            Some(vec![write_op(instr, 0, value)?])
+            Some(vec![write_op(instr, 0, value, full_bits)?])
         }
         Mnemonic::Imul => {
-            let width = op_width(instr, 0);
+            let width = op_width(instr, 0, full_bits);
             let (a, b) = match instr.op_count() {
-                2 => (read_op(instr, 0, width)?, read_op(instr, 1, width)?),
-                3 => (read_op(instr, 1, width)?, read_op(instr, 2, width)?),
+                2 => (
+                    read_op(instr, 0, width, full_bits)?,
+                    read_op(instr, 1, width, full_bits)?,
+                ),
+                3 => (
+                    read_op(instr, 1, width, full_bits)?,
+                    read_op(instr, 2, width, full_bits)?,
+                ),
                 _ => return None,
             };
             let value = bin(BinOp::Mul, a, b, width);
-            Some(vec![write_op(instr, 0, value)?])
+            Some(vec![write_op(instr, 0, value, full_bits)?])
         }
         Mnemonic::Div | Mnemonic::Idiv => {
             if instr.op_count() != 1 {
                 return None;
             }
             let signed = instr.mnemonic() == Mnemonic::Idiv;
-            let width = op_width(instr, 0);
-            let src = read_op(instr, 0, width)?;
+            let width = op_width(instr, 0, full_bits);
+            let src = read_op(instr, 0, width, full_bits)?;
             let temp = Var::Temp { id: 0, bits: width };
-            let rax_read = match width {
-                64 => full_expr(Register::RAX),
-                32 | 16 | 8 => read_register(match width {
-                    32 => Register::EAX,
-                    16 => Register::AX,
-                    _ => Register::AL,
-                })?,
-                _ => return None,
+            let rax_read = if width == full_bits {
+                full_expr(Register::RAX, full_bits)
+            } else {
+                match width {
+                    32 | 16 | 8 => read_register(
+                        match width {
+                            32 => Register::EAX,
+                            16 => Register::AX,
+                            _ => Register::AL,
+                        },
+                        full_bits,
+                    )?,
+                    _ => return None,
+                }
             };
             let temp_expr = Expr::Var(temp.clone());
             let (div_op, rem_op) = if signed {
@@ -539,13 +578,13 @@ fn lift_instr(instr: &Instruction, insn: &Insn) -> Option<Vec<Stmt>> {
                     src: rax_read,
                 },
                 partial_write(
-                    Var::reg("rax", 64),
+                    full_var(Register::RAX, full_bits),
                     width,
                     false,
                     bin(div_op, temp_expr.clone(), src.clone(), width),
                 ),
                 partial_write(
-                    Var::reg("rdx", 64),
+                    full_var(Register::RDX, full_bits),
                     width,
                     false,
                     bin(rem_op, temp_expr, src, width),
@@ -561,15 +600,15 @@ fn lift_instr(instr: &Instruction, insn: &Insn) -> Option<Vec<Stmt>> {
                 Mnemonic::Shr => BinOp::LShr,
                 _ => BinOp::AShr,
             };
-            let width = op_width(instr, 0);
-            let dst_old = read_op(instr, 0, width)?;
+            let width = op_width(instr, 0, full_bits);
+            let dst_old = read_op(instr, 0, width, full_bits)?;
             let count = match instr.op_kind(1) {
-                OpKind::Register => read_op(instr, 1, 8)?,
+                OpKind::Register => read_op(instr, 1, 8, full_bits)?,
                 OpKind::Immediate8 => Expr::c(instr.immediate(1), 8),
                 _ => return None,
             };
             let result = bin(shift, dst_old, count, width);
-            let write = write_op(instr, 0, result.clone())?;
+            let write = write_op(instr, 0, result.clone(), full_bits)?;
             let flags = flags_stmt(FlagKind::Logic, result, Expr::c(0, width), width);
             Some(vec![write, flags])
         }
@@ -594,7 +633,7 @@ fn lift_instr(instr: &Instruction, insn: &Insn) -> Option<Vec<Stmt>> {
                 bits: 8,
                 a: Box::new(cond_of(instr)?),
             };
-            Some(vec![write_op(instr, 0, value)?])
+            Some(vec![write_op(instr, 0, value, full_bits)?])
         }
         Mnemonic::Cmovo
         | Mnemonic::Cmovno
@@ -612,44 +651,44 @@ fn lift_instr(instr: &Instruction, insn: &Insn) -> Option<Vec<Stmt>> {
         | Mnemonic::Cmovge
         | Mnemonic::Cmovle
         | Mnemonic::Cmovg => {
-            let width = op_width(instr, 0);
-            let dst_old = read_op(instr, 0, width)?;
-            let src = read_op(instr, 1, width)?;
+            let width = op_width(instr, 0, full_bits);
+            let dst_old = read_op(instr, 0, width, full_bits)?;
+            let src = read_op(instr, 1, width, full_bits)?;
             let value = Expr::Select {
                 cond: Box::new(cond_of(instr)?),
                 t: Box::new(src),
                 f: Box::new(dst_old),
                 bits: width,
             };
-            Some(vec![write_op(instr, 0, value)?])
+            Some(vec![write_op(instr, 0, value, full_bits)?])
         }
         Mnemonic::Push => {
-            let value = read_op(instr, 0, 64)?;
-            let value = if value.bits() == 64 {
+            let value = read_op(instr, 0, slot_bits, full_bits)?;
+            let value = if value.bits() == slot_bits {
                 value
             } else {
                 Expr::Ext {
                     signed: false,
-                    bits: 64,
+                    bits: slot_bits,
                     a: Box::new(value),
                 }
             };
             Some(vec![
-                rsp_sub(8),
+                rsp_sub(slot_bytes, full_bits),
                 Stmt::Store {
-                    addr: rsp_expr(),
+                    addr: rsp_expr(full_bits),
                     value,
-                    bits: 64,
+                    bits: slot_bits,
                 },
             ])
         }
         Mnemonic::Pop => {
-            let width = op_width(instr, 0);
+            let width = op_width(instr, 0, full_bits);
             let load = Expr::Load {
-                addr: Box::new(rsp_expr()),
-                bits: 64,
+                addr: Box::new(rsp_expr(full_bits)),
+                bits: slot_bits,
             };
-            let value = if width == 64 {
+            let value = if width == slot_bits {
                 load
             } else {
                 Expr::Trunc {
@@ -657,22 +696,25 @@ fn lift_instr(instr: &Instruction, insn: &Insn) -> Option<Vec<Stmt>> {
                     a: Box::new(load),
                 }
             };
-            Some(vec![write_op(instr, 0, value)?, rsp_add(8)])
+            Some(vec![
+                write_op(instr, 0, value, full_bits)?,
+                rsp_add(slot_bytes, full_bits),
+            ])
         }
         Mnemonic::Call => {
             let target = match instr.op_kind(0) {
                 OpKind::NearBranch16 | OpKind::NearBranch32 | OpKind::NearBranch64 => {
                     CallTarget::Direct(instr.near_branch_target())
                 }
-                _ => CallTarget::Indirect(read_op(instr, 0, 64)?),
+                _ => CallTarget::Indirect(read_op(instr, 0, slot_bits, full_bits)?),
             };
-            // Push then pop back so rsp stays balanced across the call.
+            // Push then pop back so the stack pointer stays balanced across the call.
             Some(vec![
-                rsp_sub(8),
+                rsp_sub(slot_bytes, full_bits),
                 Stmt::Store {
-                    addr: rsp_expr(),
-                    value: Expr::c(insn.addr.wrapping_add(u64::from(insn.size)), 64),
-                    bits: 64,
+                    addr: rsp_expr(full_bits),
+                    value: Expr::c(insn.addr.wrapping_add(u64::from(insn.size)), slot_bits),
+                    bits: slot_bits,
                 },
                 Stmt::Call {
                     target,
@@ -680,7 +722,7 @@ fn lift_instr(instr: &Instruction, insn: &Insn) -> Option<Vec<Stmt>> {
                     ret: None,
                     clobbers: vec![],
                 },
-                rsp_add(8),
+                rsp_add(slot_bytes, full_bits),
             ])
         }
         Mnemonic::Jmp => match instr.op_kind(0) {
@@ -690,7 +732,7 @@ fn lift_instr(instr: &Instruction, insn: &Insn) -> Option<Vec<Stmt>> {
                 }])
             }
             _ => Some(vec![Stmt::IndirectJump {
-                addr: read_op(instr, 0, 64)?,
+                addr: read_op(instr, 0, slot_bits, full_bits)?,
             }]),
         },
         Mnemonic::Ret => {
@@ -699,21 +741,24 @@ fn lift_instr(instr: &Instruction, insn: &Insn) -> Option<Vec<Stmt>> {
             } else {
                 instr.immediate(0)
             };
-            Some(vec![rsp_add(8 + extra), Stmt::Return { value: None }])
+            Some(vec![
+                rsp_add(slot_bytes + extra, full_bits),
+                Stmt::Return { value: None },
+            ])
         }
         Mnemonic::Leave => Some(vec![
             Stmt::Assign {
-                dst: rsp_var(),
-                src: Expr::reg("rbp", 64),
+                dst: rsp_var(full_bits),
+                src: Expr::reg(fp_name(full_bits), slot_bits),
             },
             Stmt::Assign {
-                dst: Var::reg("rbp", 64),
+                dst: Var::reg(fp_name(full_bits), slot_bits),
                 src: Expr::Load {
-                    addr: Box::new(rsp_expr()),
-                    bits: 64,
+                    addr: Box::new(rsp_expr(full_bits)),
+                    bits: slot_bits,
                 },
             },
-            rsp_add(8),
+            rsp_add(slot_bytes, full_bits),
         ]),
         Mnemonic::Nop | Mnemonic::Endbr64 | Mnemonic::Int3 => Some(vec![]),
         _ => None,
