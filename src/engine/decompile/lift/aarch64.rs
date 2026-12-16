@@ -431,7 +431,8 @@ fn lift_pair(
 ) -> Option<Vec<Stmt>> {
     let bits = dst_bits(&inst.operands[0])?;
     let access = mem_access(&inst.operands[2], addr)?;
-    let second = add_off(access.addr.clone(), i64::from(bits / 8));
+    let element_bits = if opcode == Opcode::LDPSW { 32 } else { bits };
+    let second = add_off(access.addr.clone(), i64::from(element_bits / 8));
     let mut stmts = access.pre;
     match opcode {
         Opcode::LDP | Opcode::LDNP | Opcode::LDPSW => {
