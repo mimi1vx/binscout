@@ -603,7 +603,7 @@ fn emit_diamond() {
     assert_eq!(d.status, DecompileStatus::Complete);
     assert_eq!(
         d.text(),
-        "uint64_t sub_1000(uint64_t a1)\n{\n    uint64_t rax_2;\n    if ((uint32_t)a1 == 0) goto L_100e;\n    rax_2 = 1;\n    goto L_1013;\nL_100e:\n    rax_2 = 2;\nL_1013:\n    return rax_2;\n}"
+        "uint64_t sub_1000(uint64_t a1)\n{\n    uint64_t rax_2;\n    if ((uint32_t)a1 == 0) {\n        rax_2 = 2;\n    } else {\n        rax_2 = 1;\n    }\n    return rax_2;\n}"
     );
 }
 
@@ -611,13 +611,103 @@ fn emit_diamond() {
 fn emit_loop() {
     // xor eax,eax; inc eax; cmp eax,3; jl back to 0x1002; ret.
     // The loop-carried web is rax_1 (lowest version); the back edge is a
-    // signed 32-bit compare of the incremented value against 3.
+    // signed 32-bit compare of the incremented value against 3, taken
+    // after the increment, so the loop is a do-while.
     let d = decomp(LOOP_HEX, 0x1000);
     assert_eq!(d.status, DecompileStatus::Complete);
     assert_eq!(
         d.text(),
-        "uint64_t sub_1000(void)\n{\n    uint64_t rax_1;\n    rax_1 = 0;\nL_1002:\n    rax_1 = (uint64_t)((uint32_t)rax_1 + 1);\n    if ((int32_t)(uint32_t)rax_1 < (int32_t)3) goto L_1002;\n    return rax_1;\n}"
+        "uint64_t sub_1000(void)\n{\n    uint64_t rax_1;\n    rax_1 = 0;\n    do {\n        rax_1 = (uint64_t)((uint32_t)rax_1 + 1);\n    } while ((int32_t)(uint32_t)rax_1 < (int32_t)3);\n    return rax_1;\n}"
     );
+}
+
+#[test]
+fn struct_diamond_if_else() {
+    let d = decomp(DIAMOND_HEX, 0x1000);
+    let text = d.text();
+    assert!(text.contains("if ("), "{text}");
+    assert!(text.contains("} else {"), "{text}");
+    assert!(!text.contains("goto"), "{text}");
+    assert!(!text.contains("L_"), "{text}");
+    assert_eq!(text.matches("return").count(), 1, "{text}");
+}
+
+#[test]
+fn struct_loop_do_while() {
+    let d = decomp(LOOP_HEX, 0x1000);
+    let text = d.text();
+    assert!(text.contains("do {"), "{text}");
+    assert!(text.contains("} while ("), "{text}");
+    assert!(!text.contains("goto"), "{text}");
+}
+
+#[test]
+fn struct_while() {
+    // xor eax,eax; cmp eax,10; jge exit; inc eax; jmp back to cmp; ret.
+    let d = decomp("31c083f80a7d04ffc0ebf7c3", 0x3000);
+    let text = d.text();
+    assert!(text.contains("while ("), "{text}");
+    assert!(!text.contains("do {"), "{text}");
+    assert!(!text.contains("goto"), "{text}");
+    // Hand-checked: eax=0; while ((int32)eax < 10) eax++ (32-bit inc); ret eax.
+    assert_eq!(
+        text,
+        "uint64_t sub_3000(void)\n{\n    uint64_t rax_1;\n    rax_1 = 0;\n    while ((int32_t)(uint32_t)rax_1 < (int32_t)0xa) {\n        rax_1 = (uint64_t)((uint32_t)rax_1 + 1);\n    }\n    return rax_1;\n}"
+    );
+}
+
+#[test]
+fn struct_andand() {
+    // test edi,edi; jle -> zero; test esi,esi; jle -> zero; mov eax,1; ret.
+    let d = decomp("85ff7e0a85f67e06b801000000c331c0c3", 0x4000);
+    let text = d.text();
+    assert_eq!(text.matches("if (").count(), 1, "{text}");
+    // The merged form is `||`: either test failing takes the zero arm.
+    assert!(text.contains("||"), "{text}");
+    assert!(!text.contains("goto"), "{text}");
+    // Hand-checked: either signed test <= 0 takes the xor eax,eax arm
+    // (return 0); both positive fall through to mov eax,1; ret.
+    assert_eq!(
+        text,
+        "uint64_t sub_4000(uint64_t a1, uint64_t a2)\n{\n    if (((int32_t)(uint32_t)a1 <= (int32_t)0) || ((int32_t)(uint32_t)a2 <= (int32_t)0)) {\n        return 0;\n    } else {\n        return 1;\n    }\n}"
+    );
+}
+
+#[test]
+fn struct_irreducible() {
+    // test edi,edi; je 0x6006; inc eax; dec eax; cmp eax,5; jne 0x6004; ret.
+    // The block at 0x6004 is entered from 0x6000 and from the back edge at
+    // 0x600b, so the second entry stays a goto.
+    let d = decomp("85ff7402ffc0ffc883f80575f7c3", 0x6000);
+    let text = d.text();
+    assert!(text.contains("goto"), "{text}");
+    assert!(
+        d.warnings.iter().any(|w| w.contains("goto emitted")),
+        "{:?}",
+        d.warnings
+    );
+    assert_eq!(d.status, DecompileStatus::Complete);
+    // Hand-checked: je skips the inc; dec; cmp eax,5 jne jumps back into
+    // the inc block, labelled where that second entry lands.
+    assert_eq!(
+        text,
+        "uint64_t sub_6000(uint64_t a1)\n{\n    uint64_t rax_0;\n    if ((uint32_t)a1 != 0) {\nL_6004:\n        rax_0 = (uint64_t)((uint32_t)rax_0 + 1);\n    }\n    rax_0 = (uint64_t)((uint32_t)rax_0 - 1);\n    if ((uint32_t)rax_0 != 5) {\n        goto L_6004;\n    }\n    return rax_0;\n}"
+    );
+}
+
+#[test]
+fn struct_budget_fallback() {
+    let bytes = bytes_of(DIAMOND_HEX);
+    let a = analyze_raw(&bytes, 0x1000, Arch::X86_64, Some(0x1000)).expect("analyzes");
+    let limits = Limits {
+        max_struct_iters: 0,
+        ..Limits::default()
+    };
+    let mut d = decompile_function(Arch::X86_64, BinaryFormat::Elf, &a, 0x1000, limits)
+        .expect("function exists");
+    d.resolve_names(&|_| None);
+    assert_eq!(d.status, DecompileStatus::Partial);
+    assert!(d.text().contains("goto"), "{}", d.text());
 }
 
 #[test]

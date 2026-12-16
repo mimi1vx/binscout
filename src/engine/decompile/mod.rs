@@ -10,11 +10,12 @@ pub mod ir;
 pub mod lift;
 pub mod simplify;
 pub mod ssa;
+pub mod structure;
 
 use crate::arch::{Arch, arch_name};
 use crate::engine::analysis::{Analysis, Function};
 use crate::engine::decompile::abi::{CallConv, annotate_calls, default_conv};
-use crate::engine::decompile::emit::{Decompiled, emit_lifted, emit_ssa};
+use crate::engine::decompile::emit::{Decompiled, emit_lifted, emit_ssa, emit_structured};
 use crate::engine::decompile::frame::recover_frame;
 use crate::engine::decompile::func::lift_function;
 use crate::engine::decompile::simplify::simplify;
@@ -327,10 +328,22 @@ fn decompile_inner(
         return budget_fallback(arch, format, func, entry, limits, exceeded);
     }
 
-    let lines = emit_ssa(&ssa);
     let mut warnings = ssa.warnings.clone();
     let mut status = DecompileStatus::Complete;
     status = status.worst(unlifted_warnings(&ssa.unlifted, &mut warnings));
+    // Structuring is the last chance to spend budget before emission: on
+    // exhaustion the flat emitter stays as the fallback, marked Partial.
+    let lines = match crate::engine::decompile::structure::structure(&ssa, &mut budget) {
+        Ok((node, struct_warnings)) => {
+            warnings.extend(struct_warnings);
+            emit_structured(&ssa, &node)
+        }
+        Err(exceeded) => {
+            warnings.push(exceeded.to_string());
+            status = status.worst(DecompileStatus::Partial);
+            emit_ssa(&ssa)
+        }
+    };
     if !frame.consistent {
         warnings.push("stack pointer not tracked; stack slots may be wrong".to_owned());
     }
