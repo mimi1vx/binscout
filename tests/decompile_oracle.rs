@@ -57,7 +57,7 @@ fn both(hex: &str, base: u64, inputs: &[(&str, u64)]) -> (Outcome, Outcome) {
     let mut budget = Budget::new(Limits::default());
     let mut ssa = build_ssa(ssa_run, CallConv::SysV64, &mut budget).expect("within budget");
     let mut budget = Budget::new(Limits::default());
-    simplify(&mut ssa, &mut budget).expect("within budget");
+    simplify(&mut ssa, &mut budget, &BTreeMap::new()).expect("within budget");
     let ssa_outcome = run_ssa(&ssa, machine(), MAX_STEPS);
 
     (lifted_outcome, ssa_outcome)
@@ -141,7 +141,7 @@ fn simplified_straight() -> SsaFunc {
     let mut budget = Budget::new(Limits::default());
     let mut ssa = build_ssa(func, CallConv::SysV64, &mut budget).expect("within budget");
     let mut budget = Budget::new(Limits::default());
-    simplify(&mut ssa, &mut budget).expect("within budget");
+    simplify(&mut ssa, &mut budget, &BTreeMap::new()).expect("within budget");
     ssa
 }
 

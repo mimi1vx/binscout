@@ -8,6 +8,7 @@ pub mod func;
 pub mod interp;
 pub mod ir;
 pub mod lift;
+pub mod protos;
 pub mod simplify;
 pub mod ssa;
 pub mod structure;
@@ -19,6 +20,8 @@ use crate::engine::decompile::abi::{CallConv, annotate_calls, default_conv};
 use crate::engine::decompile::emit::{Decompiled, emit_lifted, emit_ssa, emit_structured};
 use crate::engine::decompile::frame::recover_frame;
 use crate::engine::decompile::func::lift_function;
+use crate::engine::decompile::ir::{CallTarget, Stmt};
+use crate::engine::decompile::protos::Proto;
 use crate::engine::decompile::simplify::simplify;
 use crate::engine::decompile::ssa::build_ssa;
 use crate::engine::decompile::types::{Webs, infer};
@@ -291,6 +294,43 @@ fn budget_fallback(
     }
 }
 
+/// Resolve prototypes for `entry` and every direct call target in `ssa`,
+/// collecting one warning per invalid `proto:` comment.
+fn resolve_protos(
+    ssa: &crate::engine::decompile::ssa::SsaFunc,
+    entry: u64,
+    protos: &dyn Fn(u64) -> Option<Result<Proto, String>>,
+    warnings: &mut Vec<String>,
+) -> std::collections::BTreeMap<u64, Proto> {
+    let mut addrs = std::collections::BTreeSet::from([entry]);
+    for block in ssa.blocks.values() {
+        for insn in &block.insns {
+            for stmt in &insn.stmts {
+                if let Stmt::Call {
+                    target: CallTarget::Direct(target),
+                    ..
+                } = stmt
+                {
+                    addrs.insert(*target);
+                }
+            }
+        }
+    }
+    let mut resolved = std::collections::BTreeMap::new();
+    for addr in addrs {
+        match protos(addr) {
+            Some(Ok(proto)) => {
+                resolved.insert(addr, proto);
+            }
+            Some(Err(error)) => {
+                warnings.push(format!("invalid proto comment at {addr:#x}: {error}"));
+            }
+            None => {}
+        }
+    }
+    resolved
+}
+
 /// The decompilation pipeline without the panic safety net.
 fn decompile_inner(
     arch: Arch,
@@ -298,6 +338,7 @@ fn decompile_inner(
     func: &Function,
     entry: u64,
     limits: Limits,
+    protos: &dyn Fn(u64) -> Option<Result<Proto, String>>,
 ) -> Decompiled {
     let mut budget = Budget::new(limits);
     let mut lifted = match lift_function(arch, func, &mut budget) {
@@ -326,16 +367,19 @@ fn decompile_inner(
         Ok(ssa) => ssa,
         Err(exceeded) => return budget_fallback(arch, format, func, entry, limits, exceeded),
     };
-    if let Err(exceeded) = simplify(&mut ssa, &mut budget) {
+    let mut proto_warnings = Vec::new();
+    let proto_map = resolve_protos(&ssa, entry, protos, &mut proto_warnings);
+    if let Err(exceeded) = simplify(&mut ssa, &mut budget, &proto_map) {
         return budget_fallback(arch, format, func, entry, limits, exceeded);
     }
     let webs = Webs::build(&ssa);
-    let types = match infer(&ssa, &webs, &mut budget) {
+    let types = match infer(&ssa, &webs, &mut budget, &proto_map) {
         Ok(types) => types,
         Err(exceeded) => return budget_fallback(arch, format, func, entry, limits, exceeded),
     };
 
     let mut warnings = ssa.warnings.clone();
+    warnings.extend(proto_warnings);
     let mut status = DecompileStatus::Complete;
     status = status.worst(unlifted_warnings(&ssa.unlifted, &mut warnings));
     // Structuring is the last chance to spend budget before emission: on
@@ -370,16 +414,22 @@ fn decompile_inner(
 /// Returns `None` only when `analysis` has no function at `entry`. The
 /// result carries unresolved name tokens; callers run
 /// [`Decompiled::resolve_names`] on it.
+///
+/// `protos(addr)` supplies the known prototype of the function at `addr`
+/// (the decompiled function itself and each direct call target), or
+/// `Some(Err(..))` for an unparseable override, which is then ignored
+/// with a warning.
 pub fn decompile_function(
     arch: Arch,
     format: BinaryFormat,
     analysis: &Analysis,
     entry: u64,
     limits: Limits,
+    protos: &dyn Fn(u64) -> Option<Result<Proto, String>>,
 ) -> Option<Decompiled> {
     let func = analysis.functions.get(&entry)?;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        decompile_inner(arch, format, func, entry, limits)
+        decompile_inner(arch, format, func, entry, limits, protos)
     }));
     match result {
         Ok(decompiled) => Some(decompiled),

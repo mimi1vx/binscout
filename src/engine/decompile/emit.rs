@@ -834,20 +834,23 @@ fn build_ctx(func: &SsaFunc, webs: &Webs, types: &TypeMap) -> Ctx {
 
 /// Signature line text for an SSA function.
 fn ssa_signature(func: &SsaFunc, types: &TypeMap) -> String {
-    let params = if func.params.is_empty() {
+    // `types.params` carries the prototype parameter list when one is
+    // known, which may be longer or shorter than the inferred parameters.
+    let params = if types.params.is_empty() {
         "void".to_owned()
     } else {
-        func.params
-            .iter()
-            .enumerate()
-            .map(|(i, param)| {
-                let ty = types.params.get(i).cloned().unwrap_or_else(|| CType::Int {
-                    bits: if param.bits() == 0 {
-                        func.conv.reg_bits()
-                    } else {
-                        param.bits()
-                    },
-                    signed: None,
+        (0..types.params.len())
+            .map(|i| {
+                let ty = types.params.get(i).cloned().unwrap_or_else(|| {
+                    let bits = func.params.get(i).map_or(0, Var::bits);
+                    CType::Int {
+                        bits: if bits == 0 {
+                            func.conv.reg_bits()
+                        } else {
+                            bits
+                        },
+                        signed: None,
+                    }
                 });
                 decl_text(&ty, &format!("a{}", i + 1))
             })

@@ -5,7 +5,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::engine::decompile::ir::{BinOp, CallTarget, Cond, Expr, FlagKind, Stmt, UnOp, Var};
+use crate::engine::decompile::protos::Proto;
 use crate::engine::decompile::ssa::SsaFunc;
+use crate::engine::decompile::types::CType;
 use crate::engine::decompile::{Budget, BudgetExceeded, Resource, Stage};
 
 fn is_ssa(var: &Var) -> bool {
@@ -1142,14 +1144,34 @@ fn dce_pass(f: &mut SsaFunc) {
 
 // ---- Passes 6-8 ----
 
-fn trim_calls(f: &mut SsaFunc) {
+fn trim_calls(f: &mut SsaFunc, protos: &BTreeMap<u64, Proto>) {
     for block in f.blocks.values_mut() {
         for insn in &mut block.insns {
             for stmt in &mut insn.stmts {
-                if let Stmt::Call { args, .. } = stmt {
+                if let Stmt::Call {
+                    target, args, ret, ..
+                } = stmt
+                {
+                    let before = args.clone();
                     while matches!(args.last(), Some(Expr::Var(var)) if is_version0_ssa(var) || f.clobbered.contains(var))
                     {
                         args.pop();
+                    }
+                    if let CallTarget::Direct(target) = target
+                        && let Some(proto) = protos.get(target)
+                    {
+                        // A known prototype fixes the argument count; a
+                        // variadic one keeps at least that many.
+                        let count = if proto.variadic {
+                            proto.params.len().max(args.len())
+                        } else {
+                            proto.params.len()
+                        };
+                        let count = count.min(before.len());
+                        *args = before[..count].to_vec();
+                        if proto.ret == CType::Void {
+                            *ret = None;
+                        }
                     }
                 }
             }
@@ -1204,7 +1226,22 @@ fn compute_params(f: &mut SsaFunc) {
     f.params = params;
 }
 
-fn void_return(f: &mut SsaFunc) {
+fn void_return(f: &mut SsaFunc, protos: &BTreeMap<u64, Proto>) {
+    if matches!(
+        protos.get(&f.entry).map(|proto| &proto.ret),
+        Some(CType::Void)
+    ) {
+        for block in f.blocks.values_mut() {
+            for insn in &mut block.insns {
+                for stmt in &mut insn.stmts {
+                    if let Stmt::Return { value } = stmt {
+                        *value = None;
+                    }
+                }
+            }
+        }
+        return;
+    }
     let ret_var = reg_version0(f.conv.ret_reg(), f.conv.reg_bits());
     let expected = Expr::Var(ret_var);
     let mut saw_return = false;
@@ -1240,7 +1277,11 @@ fn void_return(f: &mut SsaFunc) {
 ///
 /// # Errors
 /// [`BudgetExceeded`] when a round's statement count exceeds the value budget.
-pub fn simplify(f: &mut SsaFunc, budget: &mut Budget) -> Result<(), BudgetExceeded> {
+pub fn simplify(
+    f: &mut SsaFunc,
+    budget: &mut Budget,
+    protos: &BTreeMap<u64, Proto>,
+) -> Result<(), BudgetExceeded> {
     for _round in 0..16 {
         budget.spend(Stage::Simplify, Resource::Values, stmt_count(f))?;
         let before = f.clone();
@@ -1253,8 +1294,8 @@ pub fn simplify(f: &mut SsaFunc, budget: &mut Budget) -> Result<(), BudgetExceed
             break;
         }
     }
-    trim_calls(f);
+    trim_calls(f, protos);
     compute_params(f);
-    void_return(f);
+    void_return(f, protos);
     Ok(())
 }
