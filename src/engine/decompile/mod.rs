@@ -20,7 +20,7 @@ use crate::engine::decompile::abi::{CallConv, annotate_calls, default_conv};
 use crate::engine::decompile::emit::{Decompiled, emit_lifted, emit_ssa, emit_structured};
 use crate::engine::decompile::frame::recover_frame;
 use crate::engine::decompile::func::lift_function;
-use crate::engine::decompile::ir::{CallTarget, Stmt};
+use crate::engine::decompile::ir::{BinOp, CallTarget, Expr, Stmt, Var};
 use crate::engine::decompile::protos::Proto;
 use crate::engine::decompile::simplify::simplify;
 use crate::engine::decompile::ssa::build_ssa;
@@ -256,6 +256,84 @@ fn signature_of(lines: &[emit::DecompLine]) -> String {
         .unwrap_or_default()
 }
 
+/// Stack bytes a lifted `ret N` cleans beyond the return address, if any.
+fn ret_pop(f: &crate::engine::decompile::func::LiftedFunc) -> Option<u16> {
+    let (sp_reg, slot) = match f.arch {
+        Arch::X86_32 => ("esp", 4u64),
+        Arch::X86_64 => ("rsp", 8u64),
+        _ => return None,
+    };
+    let const_of = |expr: &Expr| match expr {
+        Expr::Const { value, .. } => Some(*value),
+        _ => None,
+    };
+    let is_sp = |expr: &Expr| matches!(expr, Expr::Var(Var::Reg { name, .. }) if name == sp_reg);
+    for block in f.blocks.values() {
+        for insn in &block.insns {
+            if !insn
+                .stmts
+                .iter()
+                .any(|stmt| matches!(stmt, Stmt::Return { .. }))
+            {
+                continue;
+            }
+            for stmt in &insn.stmts {
+                let Stmt::Assign {
+                    dst: Var::Reg { name, .. },
+                    src:
+                        Expr::Bin {
+                            op: BinOp::Add,
+                            a,
+                            b,
+                            ..
+                        },
+                } = stmt
+                else {
+                    continue;
+                };
+                if name != sp_reg {
+                    continue;
+                }
+                let added = if is_sp(a) {
+                    const_of(b)
+                } else if is_sp(b) {
+                    const_of(a)
+                } else {
+                    None
+                };
+                if let Some(added) = added
+                    && added > slot
+                    && let Ok(pop) = u16::try_from(added - slot)
+                {
+                    return Some(pop);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Convention of one lifted function: a 32-bit `ret N` makes it stdcall.
+fn own_conv(
+    arch: Arch,
+    format: BinaryFormat,
+    f: &crate::engine::decompile::func::LiftedFunc,
+) -> CallConv {
+    if f.arch == Arch::X86_32 {
+        return ret_pop(f).map_or(CallConv::Cdecl32, |pop| CallConv::Stdcall32 { pop });
+    }
+    default_conv(arch, format)
+}
+
+/// Cleaned stack bytes of the callee at `target` in `analysis`, if it is a
+/// known function whose `ret N` lifts with `N > 0`.
+fn callee_pop_of(arch: Arch, analysis: &Analysis, target: u64, limits: Limits) -> Option<u16> {
+    let func = analysis.functions.get(&target)?;
+    let mut budget = Budget::new(limits);
+    let lifted = lift_function(arch, func, &mut budget).ok()??;
+    ret_pop(&lifted)
+}
+
 /// Partial result after a budget failure: re-lift once at 4x limits and
 /// emit the pre-SSA form when that fits.
 fn budget_fallback(
@@ -275,7 +353,7 @@ fn budget_fallback(
             Decompiled {
                 entry,
                 arch: arch_name(arch).to_owned(),
-                conv: Some(default_conv(arch, format)),
+                conv: Some(own_conv(arch, format, &lifted)),
                 status: DecompileStatus::Partial,
                 signature: signature_of(&lines),
                 lines,
@@ -335,6 +413,7 @@ fn resolve_protos(
 fn decompile_inner(
     arch: Arch,
     format: BinaryFormat,
+    analysis: &Analysis,
     func: &Function,
     entry: u64,
     limits: Limits,
@@ -357,12 +436,21 @@ fn decompile_inner(
         Err(exceeded) => return budget_fallback(arch, format, func, entry, limits, exceeded),
     };
 
-    let conv: CallConv = default_conv(arch, format);
-    let frame = match recover_frame(&mut lifted, &mut budget) {
+    let conv = own_conv(arch, format, &lifted);
+    let pop_cache = std::cell::RefCell::new(std::collections::HashMap::new());
+    let callee_pop = |target: u64| -> Option<u16> {
+        if let Some(pop) = pop_cache.borrow().get(&target) {
+            return *pop;
+        }
+        let pop = callee_pop_of(arch, analysis, target, limits);
+        pop_cache.borrow_mut().insert(target, pop);
+        pop
+    };
+    let frame = match recover_frame(&mut lifted, &mut budget, &callee_pop) {
         Ok(frame) => frame,
         Err(exceeded) => return budget_fallback(arch, format, func, entry, limits, exceeded),
     };
-    annotate_calls(&mut lifted, conv);
+    annotate_calls(&mut lifted, conv, &callee_pop);
     let mut ssa = match build_ssa(lifted, conv, &mut budget) {
         Ok(ssa) => ssa,
         Err(exceeded) => return budget_fallback(arch, format, func, entry, limits, exceeded),
@@ -429,7 +517,7 @@ pub fn decompile_function(
 ) -> Option<Decompiled> {
     let func = analysis.functions.get(&entry)?;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        decompile_inner(arch, format, func, entry, limits, protos)
+        decompile_inner(arch, format, analysis, func, entry, limits, protos)
     }));
     match result {
         Ok(decompiled) => Some(decompiled),

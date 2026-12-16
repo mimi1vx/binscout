@@ -193,14 +193,14 @@ fn machine(x0: u64) -> Machine {
 fn assert_oracle(words: &[u32], x0: u64, expected: u64) {
     let mut lifted_run = lifted(words);
     let mut budget = Budget::new(Limits::default());
-    recover_frame(&mut lifted_run, &mut budget).expect("within budget");
-    annotate_calls(&mut lifted_run, CallConv::Aapcs64);
+    recover_frame(&mut lifted_run, &mut budget, &|_| None).expect("within budget");
+    annotate_calls(&mut lifted_run, CallConv::Aapcs64, &|_| None);
     let lifted_outcome = run_lifted(&lifted_run, machine(x0), MAX_STEPS);
 
     let mut ssa_run = lifted(words);
     let mut budget = Budget::new(Limits::default());
-    recover_frame(&mut ssa_run, &mut budget).expect("within budget");
-    annotate_calls(&mut ssa_run, CallConv::Aapcs64);
+    recover_frame(&mut ssa_run, &mut budget, &|_| None).expect("within budget");
+    annotate_calls(&mut ssa_run, CallConv::Aapcs64, &|_| None);
     let mut budget = Budget::new(Limits::default());
     let mut ssa: SsaFunc =
         build_ssa(ssa_run, CallConv::Aapcs64, &mut budget).expect("within budget");
