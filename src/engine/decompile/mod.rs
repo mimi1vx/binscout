@@ -6,6 +6,7 @@ pub mod frame;
 pub mod func;
 pub mod ir;
 pub mod lift;
+pub mod simplify;
 pub mod ssa;
 
 /// Outcome status of decompiling one function.
