@@ -50,7 +50,8 @@ These stability guarantees hold across wire revisions:
   saving and never creates a sidecar; `rename`/`comment`/`type-hint`
   persist immediately, as do `define-func`/`undefine-func` (which
   re-analyze first so derived rows match the stored seeds) and
-  `annotations-import`. Failed validations
+  `annotations-import`; `load --decompile` additionally fills the
+  sidecar's `decompiled` cache table. Failed validations
   never write.
 - MCP tools return one JSON document as text per call; failures are
   tool errors, never silent empty results. Calls on the same binary or
@@ -406,6 +407,35 @@ append their string preview as `// "..."` and annotations append as
 `// ...`. Lines also carry the additive `target_name`/`comment`/
 `string` fields (omitted when absent). Read-only: querying never writes
 a sidecar.
+
+### `decompile`
+
+```sh
+binscout decompile B ADDR
+```
+
+MCP tool `decompile` (`binary`, `db`?, `raw`?, `addr`), also a `batch`
+op. `ADDR` snaps to its containing function (`NotFound` when in no
+function; unparsable addresses are `Invalid`). See
+[Decompiler](decompiler.md) for the pipeline, statuses, coverage
+limits, and cache. The result carries `entry`/`entry_hex`,
+`containing_entry`/`containing_entry_hex`, and
+`query_addr`/`query_addr_hex` twins, a top-level `cached` bool, and
+the `decompile` object: `entry` (integer, no hex twin inside the
+object), `arch`, `conv` (the calling convention — `"SysV64"`,
+`"Win64"`, `"Cdecl32"`, `"Aapcs64"`, or `{"Stdcall32": {"pop": <n>}}`
+with the callee-cleaned byte count — or null), `status`
+(`complete`/`partial`/`unsupported`), `signature` (the first line's
+text, empty when there are no lines), `lines` (each `addr`/`addr_hex`
+— null for braces and declarations — `indent`, and `text` with names
+resolved at render time), `warnings`, and `text` (the lines joined
+with four spaces per indent level). An unsupported architecture is a
+normal result with `status` `unsupported` and empty `text`, not an
+error. Read-only: querying never writes a sidecar. `load --decompile`
+(CLI) / `load` with `decompile: true` (MCP) is the only command that
+fills the cache; it adds a `decompile` summary (`functions`,
+`written`, `complete`, `partial`, `unsupported`) to the `load`
+result.
 
 ### `diagnostics`
 
