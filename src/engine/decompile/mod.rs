@@ -2,12 +2,23 @@
 //! structure → emit, for x86_32, x86_64, and aarch64.
 
 pub mod abi;
+pub mod emit;
 pub mod frame;
 pub mod func;
 pub mod ir;
 pub mod lift;
 pub mod simplify;
 pub mod ssa;
+
+use crate::arch::{Arch, arch_name};
+use crate::engine::analysis::{Analysis, Function};
+use crate::engine::decompile::abi::{CallConv, annotate_calls, default_conv};
+use crate::engine::decompile::emit::{Decompiled, emit_lifted, emit_ssa};
+use crate::engine::decompile::frame::recover_frame;
+use crate::engine::decompile::func::lift_function;
+use crate::engine::decompile::simplify::simplify;
+use crate::engine::decompile::ssa::build_ssa;
+use crate::format::loader::BinaryFormat;
 
 /// Outcome status of decompiling one function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -206,6 +217,169 @@ impl Budget {
     /// Amount spent so far on `resource`.
     pub fn used(&self, resource: Resource) -> usize {
         self.used[idx(resource)]
+    }
+}
+
+/// Limits with every field multiplied by 4 (saturating), for one retry.
+fn scaled_limits(limits: Limits) -> Limits {
+    Limits {
+        max_insns: limits.max_insns.saturating_mul(4),
+        max_blocks: limits.max_blocks.saturating_mul(4),
+        max_values: limits.max_values.saturating_mul(4),
+        max_struct_iters: limits.max_struct_iters.saturating_mul(4),
+    }
+}
+
+/// Push one warning per unlifted instruction; Partial when there is any.
+fn unlifted_warnings(unlifted: &[(u64, String)], warnings: &mut Vec<String>) -> DecompileStatus {
+    if unlifted.is_empty() {
+        return DecompileStatus::Complete;
+    }
+    for (addr, mnem) in unlifted {
+        warnings.push(format!("unlifted '{mnem}' at {addr:#x}"));
+    }
+    DecompileStatus::Partial
+}
+
+/// Signature text of emitted `lines`, or empty when there are none.
+fn signature_of(lines: &[emit::DecompLine]) -> String {
+    lines
+        .first()
+        .map(|line| line.text.clone())
+        .unwrap_or_default()
+}
+
+/// Partial result after a budget failure: re-lift once at 4x limits and
+/// emit the pre-SSA form when that fits.
+fn budget_fallback(
+    arch: Arch,
+    format: BinaryFormat,
+    func: &Function,
+    entry: u64,
+    limits: Limits,
+    exceeded: BudgetExceeded,
+) -> Decompiled {
+    let mut warnings = vec![exceeded.to_string()];
+    let mut budget = Budget::new(scaled_limits(limits));
+    match lift_function(arch, func, &mut budget) {
+        Ok(Some(lifted)) => {
+            let _ = unlifted_warnings(&lifted.unlifted, &mut warnings);
+            let lines = emit_lifted(&lifted);
+            Decompiled {
+                entry,
+                arch: arch_name(arch).to_owned(),
+                conv: Some(default_conv(arch, format)),
+                status: DecompileStatus::Partial,
+                signature: signature_of(&lines),
+                lines,
+                warnings,
+            }
+        }
+        _ => Decompiled {
+            entry,
+            arch: arch_name(arch).to_owned(),
+            conv: None,
+            status: DecompileStatus::Partial,
+            signature: String::new(),
+            lines: Vec::new(),
+            warnings,
+        },
+    }
+}
+
+/// The decompilation pipeline without the panic safety net.
+fn decompile_inner(
+    arch: Arch,
+    format: BinaryFormat,
+    func: &Function,
+    entry: u64,
+    limits: Limits,
+) -> Decompiled {
+    let mut budget = Budget::new(limits);
+    let mut lifted = match lift_function(arch, func, &mut budget) {
+        Ok(Some(lifted)) => lifted,
+        Ok(None) => {
+            return Decompiled {
+                entry,
+                arch: arch_name(arch).to_owned(),
+                conv: None,
+                status: DecompileStatus::Unsupported,
+                signature: String::new(),
+                lines: Vec::new(),
+                warnings: vec![format!("unsupported arch: {}", arch_name(arch))],
+            };
+        }
+        Err(exceeded) => return budget_fallback(arch, format, func, entry, limits, exceeded),
+    };
+
+    let conv: CallConv = default_conv(arch, format);
+    let frame = match recover_frame(&mut lifted, &mut budget) {
+        Ok(frame) => frame,
+        Err(exceeded) => return budget_fallback(arch, format, func, entry, limits, exceeded),
+    };
+    annotate_calls(&mut lifted, conv);
+    let mut ssa = match build_ssa(lifted, conv, &mut budget) {
+        Ok(ssa) => ssa,
+        Err(exceeded) => return budget_fallback(arch, format, func, entry, limits, exceeded),
+    };
+    if let Err(exceeded) = simplify(&mut ssa, &mut budget) {
+        return budget_fallback(arch, format, func, entry, limits, exceeded);
+    }
+
+    let lines = emit_ssa(&ssa);
+    let mut warnings = ssa.warnings.clone();
+    let mut status = DecompileStatus::Complete;
+    status = status.worst(unlifted_warnings(&ssa.unlifted, &mut warnings));
+    if !frame.consistent {
+        warnings.push("stack pointer not tracked; stack slots may be wrong".to_owned());
+    }
+    Decompiled {
+        entry,
+        arch: arch_name(arch).to_owned(),
+        conv: Some(conv),
+        status,
+        signature: signature_of(&lines),
+        lines,
+        warnings,
+    }
+}
+
+/// Decompile the function at `entry` in `analysis`, never panicking.
+///
+/// Returns `None` only when `analysis` has no function at `entry`. The
+/// result carries unresolved name tokens; callers run
+/// [`Decompiled::resolve_names`] on it.
+pub fn decompile_function(
+    arch: Arch,
+    format: BinaryFormat,
+    analysis: &Analysis,
+    entry: u64,
+    limits: Limits,
+) -> Option<Decompiled> {
+    let func = analysis.functions.get(&entry)?;
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        decompile_inner(arch, format, func, entry, limits)
+    }));
+    match result {
+        Ok(decompiled) => Some(decompiled),
+        Err(payload) => {
+            let message = if let Some(s) = payload.downcast_ref::<&str>() {
+                (*s).to_owned()
+            } else if let Some(s) = payload.downcast_ref::<String>() {
+                s.clone()
+            } else {
+                "unknown panic".to_owned()
+            };
+            Some(Decompiled {
+                entry,
+                arch: arch_name(arch).to_owned(),
+                conv: None,
+                status: DecompileStatus::Partial,
+                signature: String::new(),
+                lines: Vec::new(),
+                warnings: vec![format!("internal decompiler error: {message}")],
+            })
+        }
     }
 }
 

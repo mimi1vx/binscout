@@ -1,12 +1,15 @@
 use binscout::decode::disasm::Arch;
 use binscout::engine::analysis::analyze_raw;
 use binscout::engine::decompile::abi::{CallConv, annotate_calls, default_conv};
+use binscout::engine::decompile::emit::Decompiled;
 use binscout::engine::decompile::frame::{Frame, recover_frame};
 use binscout::engine::decompile::func::{LiftedFunc, lift_function};
 use binscout::engine::decompile::ir::{CallTarget, Cond, Expr, LiftedInsn, Stmt, Var};
 use binscout::engine::decompile::simplify::simplify;
 use binscout::engine::decompile::ssa::{SsaFunc, build_ssa};
-use binscout::engine::decompile::{Budget, BudgetExceeded, Limits, Resource, Stage};
+use binscout::engine::decompile::{
+    Budget, BudgetExceeded, DecompileStatus, Limits, Resource, Stage, decompile_function,
+};
 use binscout::format::loader::BinaryFormat;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -572,4 +575,138 @@ fn simplify_idempotent() {
     let mut budget = Budget::new(Limits::default());
     simplify(&mut func, &mut budget).expect("within budget");
     assert_eq!(before, format!("{func:?}"));
+}
+
+fn decomp(hex: &str, base: u64) -> Decompiled {
+    let bytes = bytes_of(hex);
+    let a = analyze_raw(&bytes, base, Arch::X86_64, Some(base)).expect("analyzes");
+    let mut d = decompile_function(Arch::X86_64, BinaryFormat::Elf, &a, base, Limits::default())
+        .expect("function exists");
+    d.resolve_names(&|_| None);
+    d
+}
+
+#[test]
+fn emit_straight() {
+    // mov eax,1; add eax,2; ret folds to returning the constant 3 (64-bit).
+    let d = decomp("b80100000083c002c3", 0x1000);
+    assert_eq!(d.status, DecompileStatus::Complete);
+    assert_eq!(d.text(), "uint64_t sub_1000(void)\n{\n    return 3;\n}");
+}
+
+#[test]
+fn emit_diamond() {
+    // xor eax,eax; cmp edi,0; je +7 -> mov eax,2; mov eax,1; jmp -> ret.
+    // The taken arm (2) is at 0x100e, the fallthrough arm (1) at 0x1007,
+    // and both arms assign the single phi web rax_2 before the join return.
+    let d = decomp(DIAMOND_HEX, 0x1000);
+    assert_eq!(d.status, DecompileStatus::Complete);
+    assert_eq!(
+        d.text(),
+        "uint64_t sub_1000(uint64_t a1)\n{\n    uint64_t rax_2;\n    if ((uint32_t)a1 == 0) goto L_100e;\n    rax_2 = 1;\n    goto L_1013;\nL_100e:\n    rax_2 = 2;\nL_1013:\n    return rax_2;\n}"
+    );
+}
+
+#[test]
+fn emit_loop() {
+    // xor eax,eax; inc eax; cmp eax,3; jl back to 0x1002; ret.
+    // The loop-carried web is rax_1 (lowest version); the back edge is a
+    // signed 32-bit compare of the incremented value against 3.
+    let d = decomp(LOOP_HEX, 0x1000);
+    assert_eq!(d.status, DecompileStatus::Complete);
+    assert_eq!(
+        d.text(),
+        "uint64_t sub_1000(void)\n{\n    uint64_t rax_1;\n    rax_1 = 0;\nL_1002:\n    rax_1 = (uint64_t)((uint32_t)rax_1 + 1);\n    if ((int32_t)(uint32_t)rax_1 < (int32_t)3) goto L_1002;\n    return rax_1;\n}"
+    );
+}
+
+#[test]
+fn emit_call() {
+    // mov edi,1; mov esi,2; call +5 (0x1014); ret returns the call result.
+    let d = decomp(CALL_HEX, 0x1000);
+    assert_eq!(d.status, DecompileStatus::Complete);
+    assert_eq!(
+        d.text(),
+        "uint64_t sub_1000(void)\n{\n    uint64_t rax_1;\n    rax_1 = sub_1014(1, 2);\n    return rax_1;\n}"
+    );
+}
+
+#[test]
+fn emit_names_resolve() {
+    let bytes = bytes_of(CALL_HEX);
+    let a = analyze_raw(&bytes, 0x1000, Arch::X86_64, Some(0x1000)).expect("analyzes");
+    let mut d = decompile_function(
+        Arch::X86_64,
+        BinaryFormat::Elf,
+        &a,
+        0x1000,
+        Limits::default(),
+    )
+    .expect("function exists");
+    d.resolve_names(&|addr| (addr == 0x1014).then(|| "helper".to_owned()));
+    let text = d.text();
+    assert!(text.contains("helper(1, 2)"), "{text}");
+    assert!(!text.contains("sub_1014"), "{text}");
+}
+
+#[test]
+fn emit_unsupported() {
+    // bx lr on arm32: the lifter has no arm32 support.
+    let a = analyze_raw(&[0x1e, 0xff, 0x2f, 0xe1], 0, Arch::Arm32, Some(0)).expect("analyzes");
+    let d = decompile_function(Arch::Arm32, BinaryFormat::Elf, &a, 0, Limits::default())
+        .expect("function exists");
+    assert_eq!(d.status, DecompileStatus::Unsupported);
+    assert_eq!(d.conv, None);
+    assert!(d.lines.is_empty());
+    assert_eq!(d.warnings, ["unsupported arch: arm32"]);
+}
+
+#[test]
+fn emit_partial_unlifted() {
+    // cpuid; ret — cpuid is unlifted, the return has no value set.
+    let d = decomp("0fa2c3", 0x1000);
+    assert_eq!(d.status, DecompileStatus::Partial);
+    assert!(
+        d.warnings.iter().any(|w| w == "unlifted 'cpuid' at 0x1000"),
+        "{:?}",
+        d.warnings
+    );
+    assert_eq!(
+        d.text(),
+        "void sub_1000(void)\n{\n    __asm__(\"cpuid\");\n    return;\n}"
+    );
+}
+
+#[test]
+fn emit_budget_fallback() {
+    let bytes = bytes_of(LOOP_HEX);
+    let a = analyze_raw(&bytes, 0x1000, Arch::X86_64, Some(0x1000)).expect("analyzes");
+    let limits = Limits {
+        max_values: 1,
+        ..Limits::default()
+    };
+    let d = decompile_function(Arch::X86_64, BinaryFormat::Elf, &a, 0x1000, limits)
+        .expect("function exists");
+    assert_eq!(d.status, DecompileStatus::Partial);
+    assert!(
+        d.warnings.iter().any(|w| w.contains("budget")),
+        "{:?}",
+        d.warnings
+    );
+    assert!(!d.lines.is_empty());
+}
+
+#[test]
+fn line_addr_hex_serializes() {
+    let d = decomp(DIAMOND_HEX, 0x1000);
+    let first = serde_json::to_value(&d.lines[0]).expect("json");
+    assert_eq!(first["addr_hex"], "0x1000");
+    let decl = d
+        .lines
+        .iter()
+        .find(|line| line.text == "uint64_t rax_2;")
+        .expect("declaration line");
+    let v = serde_json::to_value(decl).expect("json");
+    assert!(v["addr"].is_null(), "{v}");
+    assert!(v["addr_hex"].is_null(), "{v}");
 }
