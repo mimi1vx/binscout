@@ -13,6 +13,7 @@ use crate::engine::decompile::ir::{
 };
 use crate::engine::decompile::ssa::SsaFunc;
 use crate::engine::decompile::structure::Node;
+use crate::engine::decompile::types::{CType, TypeMap, Webs};
 
 /// One line of decompiled C.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -141,22 +142,160 @@ fn uint_type(bits: u16) -> String {
     format!("uint{bits}_t")
 }
 
+/// Declarator text for `name` of type `ty`, e.g. `uint32_t *a1`.
+fn decl_text(ty: &CType, name: &str) -> String {
+    match ty {
+        CType::Ptr(_) | CType::Code => format!("{}{name}", ty.render()),
+        _ => format!("{} {name}", ty.render()),
+    }
+}
+
+/// True when `expr` is a comparison, optionally zero-extended.
+fn is_bool_core(expr: &Expr) -> bool {
+    match expr {
+        Expr::Cmp { .. } | Expr::CondOf { .. } => true,
+        Expr::Ext {
+            signed: false, a, ..
+        } => is_bool_core(a),
+        _ => false,
+    }
+}
+
+/// Drop extension/truncation wrappers whose width the target type already
+/// carries, as recorded by type inference.
+fn unwrap_for_target<'e>(expr: &'e Expr, target: &CType) -> &'e Expr {
+    let mut current = expr;
+    loop {
+        match current {
+            Expr::Ext { a, .. } if matches!(target, CType::Bool) && is_bool_core(a) => {
+                current = a;
+            }
+            Expr::Ext { a, .. } if matches!(target, CType::Int { bits, .. } if a.bits() == *bits) =>
+            {
+                current = a;
+            }
+            Expr::Trunc { bits, a } if matches!(target, CType::Int { bits: target_bits, .. } if bits == target_bits) =>
+            {
+                current = a;
+            }
+            _ => break,
+        }
+    }
+    current
+}
+
 /// Variable naming and declaration state for one emission.
 struct Ctx {
-    /// Web name per SSA variable (empty in lifted mode and for non-phi vars).
-    webs: BTreeMap<Var, String>,
+    /// Web name per SSA variable (empty in lifted mode).
+    names: BTreeMap<Var, String>,
     /// Param name per param variable.
     params: BTreeMap<Var, String>,
     /// Names of params, so a web containing one is never declared.
     param_names: BTreeSet<String>,
-    /// Declarations collected so far: name -> widest bits.
-    decls: BTreeMap<String, u16>,
+    /// Declarations collected so far: name -> type.
+    decls: BTreeMap<String, CType>,
+    /// Phi webs shared with type inference.
+    webs: Webs,
+    /// Inferred types (empty in lifted mode).
+    types: TypeMap,
 }
 
 impl Ctx {
+    /// Inferred type of `var`'s web, if known.
+    fn var_type(&self, var: &Var) -> Option<CType> {
+        self.types.vars.get(&self.webs.of(var)).cloned()
+    }
+
+    /// True when `expr` already reads as a signed `width`-bit value, so a
+    /// signed cast would be redundant: a signed web variable, a truncation
+    /// of one to `width`, or a `width`-bit constant.
+    fn signed_ready(&self, expr: &Expr, width: u16) -> bool {
+        let ready_var = |var: &Var| {
+            matches!(
+                self.var_type(var),
+                Some(CType::Int {
+                    bits,
+                    signed: Some(true)
+                }) if bits == width
+            )
+        };
+        match expr {
+            Expr::Var(var) => ready_var(var),
+            Expr::Trunc { bits, a } if *bits == width => {
+                matches!(&**a, Expr::Var(var) if ready_var(var))
+            }
+            Expr::Const { bits, .. } => *bits == width,
+            _ => false,
+        }
+    }
+
+    /// `(place, pointee bits, indexed)` when `addr` dereferences a
+    /// pointer-typed web: the web itself, or the web plus a constant
+    /// offset that is a whole number of pointee-sized steps.
+    fn ptr_place(&self, addr: &Expr) -> Option<(String, u16, bool)> {
+        fn pointee(ctx: &Ctx, var: &Var) -> Option<u16> {
+            match ctx.var_type(var) {
+                Some(CType::Ptr(inner)) => match *inner {
+                    CType::Int { bits, .. } => Some(bits),
+                    _ => None,
+                },
+                _ => None,
+            }
+        }
+        fn indexed(name: String, offset: i64, bits: u16) -> Option<(String, u16, bool)> {
+            let elem = i64::from(bits / 8);
+            if elem <= 0 || offset % elem != 0 {
+                return None;
+            }
+            let k = offset / elem;
+            if k == 0 {
+                Some((name, bits, false))
+            } else {
+                Some((format!("{name}[{k}]"), bits, true))
+            }
+        }
+        match addr {
+            Expr::Var(var) => pointee(self, var).map(|bits| (self.var_name(var), bits, false)),
+            Expr::Bin { op, a, b, .. } => {
+                fn const_of(expr: &Expr) -> Option<i64> {
+                    match expr {
+                        Expr::Const { value, .. } => i64::try_from(*value).ok(),
+                        _ => None,
+                    }
+                }
+                fn var_of(expr: &Expr) -> Option<&Var> {
+                    match expr {
+                        Expr::Var(var) => Some(var),
+                        _ => None,
+                    }
+                }
+                if matches!(op, BinOp::Add)
+                    && let (Some(var), Some(off)) = (var_of(a), const_of(b))
+                    && let Some(bits) = pointee(self, var)
+                {
+                    return indexed(self.var_name(var), off, bits);
+                }
+                if matches!(op, BinOp::Add)
+                    && let (Some(var), Some(off)) = (var_of(b), const_of(a))
+                    && let Some(bits) = pointee(self, var)
+                {
+                    return indexed(self.var_name(var), off, bits);
+                }
+                if matches!(op, BinOp::Sub)
+                    && let (Some(var), Some(off)) = (var_of(a), const_of(b))
+                    && let Some(bits) = pointee(self, var)
+                {
+                    return indexed(self.var_name(var), -off, bits);
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
     /// Name of `var` as a C identifier.
     fn var_name(&self, var: &Var) -> String {
-        if let Some(name) = self.webs.get(var) {
+        if let Some(name) = self.names.get(var) {
             return name.clone();
         }
         if let Some(name) = self.params.get(var) {
@@ -193,12 +332,14 @@ impl Ctx {
         if self.param_names.contains(&name) || matches!(name.as_str(), "rsp" | "esp" | "sp") {
             return;
         }
-        let bits = var.bits();
-        if bits == 0 {
+        let ty = self.var_type(var).unwrap_or_else(|| CType::Int {
+            bits: var.bits(),
+            signed: None,
+        });
+        if matches!(ty, CType::Int { bits: 0, .. }) {
             return;
         }
-        let entry = self.decls.entry(name).or_insert(bits);
-        *entry = (*entry).max(bits);
+        self.decls.entry(name).or_insert(ty);
     }
 
     /// C text for `expr`; parenthesise a binary/compare/select when nested.
@@ -226,9 +367,16 @@ impl Ctx {
                     format!("{value:#x}")
                 }
             }
-            Expr::Load { addr, bits } => {
-                format!("*({} *)({})", uint_type(*bits), self.expr(addr, false))
-            }
+            Expr::Load { addr, bits } => match self.ptr_place(addr) {
+                Some((place, pointee, indexed)) if pointee == *bits => {
+                    if indexed {
+                        place
+                    } else {
+                        format!("*{place}")
+                    }
+                }
+                _ => format!("*({} *)({})", uint_type(*bits), self.expr(addr, false)),
+            },
             Expr::Un { op, a, .. } => {
                 let prefix = match op {
                     UnOp::Neg => "-",
@@ -238,7 +386,9 @@ impl Ctx {
                 format!("{prefix}{}", self.expr(a, true))
             }
             Expr::Bin { op, a, b, bits } => {
-                let left = if matches!(op, BinOp::SDiv | BinOp::SRem | BinOp::AShr) {
+                let left = if matches!(op, BinOp::SDiv | BinOp::SRem | BinOp::AShr)
+                    && !self.signed_ready(a, *bits)
+                {
                     format!("(int{}_t){}", signed_bits(*bits, a), self.expr(a, true))
                 } else {
                     self.expr(a, true)
@@ -269,6 +419,19 @@ impl Ctx {
                 }
             }
             Expr::Trunc { bits, a } => {
+                // A variable already typed at the truncation width needs
+                // no cast: the narrowing was inferred, not performed here.
+                if let Expr::Var(var) = &**a
+                    && matches!(
+                        self.var_type(var),
+                        Some(CType::Int {
+                            bits: web_bits,
+                            ..
+                        }) if web_bits == *bits
+                    )
+                {
+                    return self.var_name(var);
+                }
                 format!("({}){}", uint_type(*bits), self.expr(a, true))
             }
             Expr::Select { cond, t, f, .. } => {
@@ -299,12 +462,17 @@ impl Ctx {
             _ => {
                 let op = cond_op_str(cc);
                 if is_signed_cond(cc) {
-                    let bits = signed_bits(a.bits(), a);
-                    format!(
-                        "(int{bits}_t){} {op} (int{bits}_t){}",
-                        self.expr(a, true),
-                        self.expr(b, true)
-                    )
+                    let width = if a.bits() != 0 { a.bits() } else { b.bits() };
+                    if self.signed_ready(a, width) && self.signed_ready(b, width) {
+                        format!("{} {op} {}", self.expr(a, true), self.expr(b, true))
+                    } else {
+                        let bits = signed_bits(a.bits(), a);
+                        format!(
+                            "(int{bits}_t){} {op} (int{bits}_t){}",
+                            self.expr(a, true),
+                            self.expr(b, true)
+                        )
+                    }
                 } else {
                     format!("{} {op} {}", self.expr(a, true), self.expr(b, true))
                 }
@@ -433,6 +601,11 @@ fn stmt_lines(
                 return;
             }
             ctx.declare(dst);
+            let target = ctx.var_type(dst).unwrap_or(CType::Int {
+                bits: dst.bits(),
+                signed: None,
+            });
+            let src = unwrap_for_target(src, &target);
             let text = format!("{} = {};", ctx.var_name(dst), ctx.expr(src, false));
             push(text, body);
         }
@@ -441,12 +614,21 @@ fn stmt_lines(
             value,
             bits,
         } => {
-            let text = format!(
-                "*({} *)({}) = {};",
-                uint_type(*bits),
-                ctx.expr(a, false),
-                ctx.expr(value, false)
-            );
+            let (lhs, rendered) = match ctx.ptr_place(a) {
+                Some((place, pointee, indexed)) if pointee == *bits => {
+                    let target = CType::Int {
+                        bits: *bits,
+                        signed: None,
+                    };
+                    let lhs = if indexed { place } else { format!("*{place}") };
+                    (lhs, ctx.expr(unwrap_for_target(value, &target), false))
+                }
+                _ => (
+                    format!("*({} *)({})", uint_type(*bits), ctx.expr(a, false)),
+                    ctx.expr(value, false),
+                ),
+            };
+            let text = format!("{lhs} = {rendered};");
             push(text, body);
         }
         Stmt::Call {
@@ -481,6 +663,7 @@ fn stmt_lines(
             fallthrough,
         } => {
             labels.insert(*taken);
+            let cond = unwrap_for_target(cond, &CType::Bool);
             push(
                 format!("if ({}) goto L_{taken:x};", ctx.expr(cond, false)),
                 body,
@@ -494,58 +677,17 @@ fn stmt_lines(
             push(format!("goto *({});", ctx.expr(a, false)), body);
         }
         Stmt::Return { value } => match value {
-            Some(value) => push(format!("return {};", ctx.expr(value, false)), body),
+            Some(value) => {
+                let target = ctx.types.ret.clone();
+                let value = unwrap_for_target(value, &target);
+                push(format!("return {};", ctx.expr(value, false)), body)
+            }
             None => push("return;".to_owned(), body),
         },
         Stmt::Phi { .. } => {}
         Stmt::Unlifted { mnem } => {
             let escaped = mnem.replace('\\', "\\\\").replace('"', "\\\"");
             push(format!("__asm__(\"{escaped}\");"), body);
-        }
-    }
-}
-
-/// Union-find over SSA variables, for phi webs.
-struct UnionFind {
-    index: BTreeMap<Var, usize>,
-    parent: Vec<usize>,
-}
-
-impl UnionFind {
-    fn new() -> Self {
-        UnionFind {
-            index: BTreeMap::new(),
-            parent: Vec::new(),
-        }
-    }
-
-    fn ensure(&mut self, var: &Var) -> usize {
-        if let Some(&i) = self.index.get(var) {
-            return i;
-        }
-        let i = self.parent.len();
-        self.index.insert(var.clone(), i);
-        self.parent.push(i);
-        i
-    }
-
-    fn find(&mut self, mut i: usize) -> usize {
-        let mut path = Vec::new();
-        while self.parent[i] != i {
-            path.push(i);
-            i = self.parent[i];
-        }
-        for p in path {
-            self.parent[p] = i;
-        }
-        i
-    }
-
-    fn union(&mut self, a: &Var, b: &Var) {
-        let (ia, ib) = (self.ensure(a), self.ensure(b));
-        let (ra, rb) = (self.find(ia), self.find(ib));
-        if ra != rb {
-            self.parent[rb] = ra;
         }
     }
 }
@@ -647,37 +789,28 @@ fn web_name(members: &[Var], params: &[Var]) -> (String, u16, bool) {
 }
 
 /// Build web names and phi-web declarations for an SSA function.
-fn build_ctx(func: &SsaFunc) -> Ctx {
-    let mut uf = UnionFind::new();
-    for block in func.blocks.values() {
-        for stmt in &block.phis {
-            if let Stmt::Phi { dst, args } = stmt {
-                for (_, arg) in args {
-                    uf.union(dst, arg);
-                }
-                uf.ensure(dst);
-            }
-        }
-    }
-    let mut groups: BTreeMap<usize, Vec<Var>> = BTreeMap::new();
-    let vars: Vec<Var> = uf.index.keys().cloned().collect();
-    for var in vars {
-        let root = uf.find(uf.index[&var]);
-        groups.entry(root).or_default().push(var);
-    }
-
-    let mut webs: BTreeMap<Var, String> = BTreeMap::new();
-    let mut decls: BTreeMap<String, u16> = BTreeMap::new();
-    for members in groups.values_mut() {
+fn build_ctx(func: &SsaFunc, webs: &Webs, types: &TypeMap) -> Ctx {
+    let mut names: BTreeMap<Var, String> = BTreeMap::new();
+    let mut decls: BTreeMap<String, CType> = BTreeMap::new();
+    for (root, members) in webs.groups() {
+        let mut members = members.clone();
         members.sort();
         members.dedup();
-        let (name, bits, skip) = web_name(members, &func.params);
-        for member in members {
-            webs.insert(member.clone(), name.clone());
+        let (name, bits, skip) = web_name(&members, &func.params);
+        for member in &members {
+            names.insert(member.clone(), name.clone());
         }
-        if !skip && bits != 0 {
-            let entry = decls.entry(name).or_insert(bits);
-            *entry = (*entry).max(bits);
+        // Only phi webs seed declarations; singletons are declared when
+        // their defining statement renders, so never-defined values
+        // (call clobbers) stay undeclared.
+        if !skip && webs.phi_roots().contains(root) {
+            let ty = types.vars.get(root).cloned().unwrap_or(CType::Int {
+                bits: if bits == 0 { 64 } else { bits },
+                signed: None,
+            });
+            if bits != 0 || types.vars.contains_key(root) {
+                decls.entry(name).or_insert(ty);
+            }
         }
     }
 
@@ -690,30 +823,17 @@ fn build_ctx(func: &SsaFunc) -> Ctx {
     }
 
     Ctx {
-        webs,
+        names,
         params,
         param_names,
         decls,
+        webs: webs.clone(),
+        types: types.clone(),
     }
 }
 
 /// Signature line text for an SSA function.
-fn ssa_signature(func: &SsaFunc) -> String {
-    let ret_bits: Option<u16> = func
-        .blocks
-        .values()
-        .flat_map(|block| &block.insns)
-        .flat_map(|insn| &insn.stmts)
-        .filter_map(|stmt| match stmt {
-            Stmt::Return { value: Some(value) } => Some(value.bits()),
-            _ => None,
-        })
-        .next();
-    let ret_type = match ret_bits {
-        Some(bits) if bits != 0 => uint_type(bits),
-        Some(_) => uint_type(func.conv.reg_bits()),
-        None => "void".to_owned(),
-    };
+fn ssa_signature(func: &SsaFunc, types: &TypeMap) -> String {
     let params = if func.params.is_empty() {
         "void".to_owned()
     } else {
@@ -721,22 +841,29 @@ fn ssa_signature(func: &SsaFunc) -> String {
             .iter()
             .enumerate()
             .map(|(i, param)| {
-                let bits = if param.bits() == 0 {
-                    func.conv.reg_bits()
-                } else {
-                    param.bits()
-                };
-                format!("{} a{}", uint_type(bits), i + 1)
+                let ty = types.params.get(i).cloned().unwrap_or_else(|| CType::Int {
+                    bits: if param.bits() == 0 {
+                        func.conv.reg_bits()
+                    } else {
+                        param.bits()
+                    },
+                    signed: None,
+                });
+                decl_text(&ty, &format!("a{}", i + 1))
             })
             .collect::<Vec<_>>()
             .join(", ")
     };
-    format!("{} {}({params})", ret_type, name_token(func.entry))
+    format!(
+        "{} {}({params})",
+        types.ret.render(),
+        name_token(func.entry)
+    )
 }
 
 /// Render a simplified SSA function as flat C lines.
-pub fn emit_ssa(func: &SsaFunc) -> Vec<DecompLine> {
-    let mut ctx = build_ctx(func);
+pub fn emit_ssa(func: &SsaFunc, webs: &Webs, types: &TypeMap) -> Vec<DecompLine> {
+    let mut ctx = build_ctx(func, webs, types);
     let blocks: Vec<BlockView<'_>> = func
         .blocks
         .values()
@@ -746,7 +873,7 @@ pub fn emit_ssa(func: &SsaFunc) -> Vec<DecompLine> {
         })
         .collect();
 
-    let signature = ssa_signature(func);
+    let signature = ssa_signature(func, types);
 
     // Declarations also cover defined singletons (call returns, plain
     // assigns); ctx.decls seeds from phi webs and grows while rendering.
@@ -781,8 +908,8 @@ fn render_body(
         line(None, 0, "{".to_owned()),
     ];
     if !suppress_decls {
-        for (name, bits) in &ctx.decls {
-            lines.push(line(None, 1, format!("{} {};", uint_type(*bits), name)));
+        for (name, ty) in &ctx.decls {
+            lines.push(line(None, 1, format!("{};", decl_text(ty, name))));
         }
     }
     for (block, body) in blocks.iter().zip(bodies) {
@@ -798,10 +925,16 @@ fn render_body(
 /// Render a lifted (pre-SSA) function as flat C lines, for the budget fallback.
 pub fn emit_lifted(func: &LiftedFunc) -> Vec<DecompLine> {
     let mut ctx = Ctx {
-        webs: BTreeMap::new(),
+        names: BTreeMap::new(),
         params: BTreeMap::new(),
         param_names: BTreeSet::new(),
         decls: BTreeMap::new(),
+        webs: Webs::default(),
+        types: TypeMap {
+            vars: BTreeMap::new(),
+            params: Vec::new(),
+            ret: CType::Void,
+        },
     };
     let blocks: Vec<BlockView<'_>> = func
         .blocks
@@ -943,19 +1076,24 @@ fn render_node(node: &Node, indent: u16, func: &SsaFunc, ctx: &mut Ctx, out: &mu
 }
 
 /// Render a simplified SSA function from its structured [`Node`] tree.
-pub fn emit_structured(func: &SsaFunc, node: &Node) -> Vec<DecompLine> {
-    let mut ctx = build_ctx(func);
+pub fn emit_structured(
+    func: &SsaFunc,
+    node: &Node,
+    webs: &Webs,
+    types: &TypeMap,
+) -> Vec<DecompLine> {
+    let mut ctx = build_ctx(func, webs, types);
     // Render the body first so declarations gathered while rendering can
     // precede it, as in the flat layout.
     let mut body: Vec<DecompLine> = Vec::new();
     render_node(node, 1, func, &mut ctx, &mut body);
 
     let mut lines = vec![
-        line(Some(func.entry), 0, ssa_signature(func)),
+        line(Some(func.entry), 0, ssa_signature(func, types)),
         line(None, 0, "{".to_owned()),
     ];
-    for (name, bits) in &ctx.decls {
-        lines.push(line(None, 1, format!("{} {};", uint_type(*bits), name)));
+    for (name, ty) in &ctx.decls {
+        lines.push(line(None, 1, format!("{};", decl_text(ty, name))));
     }
     lines.extend(body);
     lines.push(line(None, 0, "}".to_owned()));

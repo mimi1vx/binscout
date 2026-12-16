@@ -1,3 +1,5 @@
+mod common;
+
 use binscout::decode::disasm::Arch;
 use binscout::engine::analysis::analyze_raw;
 use binscout::engine::decompile::abi::{CallConv, annotate_calls, default_conv};
@@ -588,10 +590,11 @@ fn decomp(hex: &str, base: u64) -> Decompiled {
 
 #[test]
 fn emit_straight() {
-    // mov eax,1; add eax,2; ret folds to returning the constant 3 (64-bit).
+    // mov eax,1; add eax,2; ret folds to returning the constant 3; the
+    // 32-bit eax operations type the return as uint32_t.
     let d = decomp("b80100000083c002c3", 0x1000);
     assert_eq!(d.status, DecompileStatus::Complete);
-    assert_eq!(d.text(), "uint64_t sub_1000(void)\n{\n    return 3;\n}");
+    assert_eq!(d.text(), "uint32_t sub_1000(void)\n{\n    return 3;\n}");
 }
 
 #[test]
@@ -603,7 +606,7 @@ fn emit_diamond() {
     assert_eq!(d.status, DecompileStatus::Complete);
     assert_eq!(
         d.text(),
-        "uint64_t sub_1000(uint64_t a1)\n{\n    uint64_t rax_2;\n    if ((uint32_t)a1 == 0) {\n        rax_2 = 2;\n    } else {\n        rax_2 = 1;\n    }\n    return rax_2;\n}"
+        "uint32_t sub_1000(uint32_t a1)\n{\n    uint32_t rax_2;\n    if (a1 == 0) {\n        rax_2 = 2;\n    } else {\n        rax_2 = 1;\n    }\n    return rax_2;\n}"
     );
 }
 
@@ -617,7 +620,7 @@ fn emit_loop() {
     assert_eq!(d.status, DecompileStatus::Complete);
     assert_eq!(
         d.text(),
-        "uint64_t sub_1000(void)\n{\n    uint64_t rax_1;\n    rax_1 = 0;\n    do {\n        rax_1 = (uint64_t)((uint32_t)rax_1 + 1);\n    } while ((int32_t)(uint32_t)rax_1 < (int32_t)3);\n    return rax_1;\n}"
+        "int32_t sub_1000(void)\n{\n    int32_t rax_1;\n    rax_1 = 0;\n    do {\n        rax_1 = rax_1 + 1;\n    } while (rax_1 < 3);\n    return rax_1;\n}"
     );
 }
 
@@ -652,7 +655,7 @@ fn struct_while() {
     // Hand-checked: eax=0; while ((int32)eax < 10) eax++ (32-bit inc); ret eax.
     assert_eq!(
         text,
-        "uint64_t sub_3000(void)\n{\n    uint64_t rax_1;\n    rax_1 = 0;\n    while ((int32_t)(uint32_t)rax_1 < (int32_t)0xa) {\n        rax_1 = (uint64_t)((uint32_t)rax_1 + 1);\n    }\n    return rax_1;\n}"
+        "int32_t sub_3000(void)\n{\n    int32_t rax_1;\n    rax_1 = 0;\n    while (rax_1 < 0xa) {\n        rax_1 = rax_1 + 1;\n    }\n    return rax_1;\n}"
     );
 }
 
@@ -669,7 +672,7 @@ fn struct_andand() {
     // (return 0); both positive fall through to mov eax,1; ret.
     assert_eq!(
         text,
-        "uint64_t sub_4000(uint64_t a1, uint64_t a2)\n{\n    if (((int32_t)(uint32_t)a1 <= (int32_t)0) || ((int32_t)(uint32_t)a2 <= (int32_t)0)) {\n        return 0;\n    } else {\n        return 1;\n    }\n}"
+        "uint32_t sub_4000(int32_t a1, int32_t a2)\n{\n    if ((a1 <= 0) || (a2 <= 0)) {\n        return 0;\n    } else {\n        return 1;\n    }\n}"
     );
 }
 
@@ -691,7 +694,7 @@ fn struct_irreducible() {
     // the inc block, labelled where that second entry lands.
     assert_eq!(
         text,
-        "uint64_t sub_6000(uint64_t a1)\n{\n    uint64_t rax_0;\n    if ((uint32_t)a1 != 0) {\nL_6004:\n        rax_0 = (uint64_t)((uint32_t)rax_0 + 1);\n    }\n    rax_0 = (uint64_t)((uint32_t)rax_0 - 1);\n    if ((uint32_t)rax_0 != 5) {\n        goto L_6004;\n    }\n    return rax_0;\n}"
+        "uint32_t sub_6000(uint32_t a1)\n{\n    uint32_t rax_0;\n    if (a1 != 0) {\nL_6004:\n        rax_0 = rax_0 + 1;\n    }\n    rax_0 = rax_0 - 1;\n    if (rax_0 != 5) {\n        goto L_6004;\n    }\n    return rax_0;\n}"
     );
 }
 
@@ -794,9 +797,86 @@ fn line_addr_hex_serializes() {
     let decl = d
         .lines
         .iter()
-        .find(|line| line.text == "uint64_t rax_2;")
+        .find(|line| line.text.ends_with(" rax_2;"))
         .expect("declaration line");
     let v = serde_json::to_value(decl).expect("json");
     assert!(v["addr"].is_null(), "{v}");
     assert!(v["addr_hex"].is_null(), "{v}");
+}
+
+#[test]
+fn types_straight_u32() {
+    // mov eax,1; add eax,2; ret — 32-bit eax ops type the return uint32_t.
+    let d = decomp("b80100000083c002c3", 0x1000);
+    assert_eq!(d.signature, "uint32_t sub_1000(void)");
+    assert_eq!(d.text(), "uint32_t sub_1000(void)\n{\n    return 3;\n}");
+}
+
+#[test]
+fn types_signed_param() {
+    // cmp edi,0; jl -> xor eax,eax; mov eax,1; ret — edi is compared as a
+    // signed 32-bit value, so a1 is int32_t with no cast in the compare.
+    let d = decomp("83ff007c06b801000000c331c0c3", 0x1000);
+    assert_eq!(d.signature, "uint32_t sub_1000(int32_t a1)");
+    assert_eq!(
+        d.text(),
+        "uint32_t sub_1000(int32_t a1)\n{\n    if (a1 < 0) {\n        return 0;\n    } else {\n        return 1;\n    }\n}"
+    );
+}
+
+#[test]
+fn types_pointer_param() {
+    // mov eax,[rdi]; ret — rdi is dereferenced at 32 bits, so a1 is a
+    // uint32_t pointer and the load renders as *a1.
+    let d = decomp("8b07c3", 0x1000);
+    assert_eq!(d.signature, "uint32_t sub_1000(uint32_t *a1)");
+    assert_eq!(
+        d.text(),
+        "uint32_t sub_1000(uint32_t *a1)\n{\n    return *a1;\n}"
+    );
+}
+
+#[test]
+fn types_diamond() {
+    // cmp edi,0 with je (equality): a1 narrows to 32 bits by its trunc
+    // uses, and equality gives no signedness evidence.
+    let d = decomp(DIAMOND_HEX, 0x2000);
+    assert_eq!(d.signature, "uint32_t sub_2000(uint32_t a1)");
+}
+
+#[test]
+fn types_bool() {
+    // xor eax,eax; cmp edi,5; setl al; ret — the stored signed-less-than
+    // condition is the returned bool, and edi is a signed 32-bit compare.
+    let d = decomp("31c083ff050f9cc0c3", 0x1000);
+    assert_eq!(d.signature, "bool sub_1000(int32_t a1)");
+    assert_eq!(
+        d.text(),
+        "bool sub_1000(int32_t a1)\n{\n    return a1 < 5;\n}"
+    );
+}
+
+#[test]
+fn types_win64_helper() {
+    let dir = common::tmpdir("decompile-types-pdb-mini");
+    // Checked-in fixture bytes, not a builder output.
+    let bin = common::write_bin(
+        &dir,
+        "pdb-mini.exe",
+        include_bytes!("fixtures/pdb-mini.exe"),
+    );
+    let db = common::temp_db(&dir, "pdb-mini");
+    let p = binscout::Project::open_with_db(&bin, &db).expect("fixture must open");
+    let v = p
+        .query()
+        .decompile_of(0x140001000)
+        .expect("helper decompiles");
+    // Hand-checked: mov eax,[rsp+4] spill of ecx; shl eax,1; add eax,1 —
+    // 32-bit ops on the Win64 first argument, so uint32_t throughout.
+    assert_eq!(v["decompile"]["signature"], "uint32_t helper(uint32_t a1)");
+    assert_eq!(
+        v["decompile"]["text"],
+        "uint32_t helper(uint32_t a1)\n{\n    return (a1 << 1) + 1;\n}"
+    );
+    common::cleanup(&dir);
 }

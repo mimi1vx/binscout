@@ -11,6 +11,7 @@ pub mod lift;
 pub mod simplify;
 pub mod ssa;
 pub mod structure;
+pub mod types;
 
 use crate::arch::{Arch, arch_name};
 use crate::engine::analysis::{Analysis, Function};
@@ -20,6 +21,7 @@ use crate::engine::decompile::frame::recover_frame;
 use crate::engine::decompile::func::lift_function;
 use crate::engine::decompile::simplify::simplify;
 use crate::engine::decompile::ssa::build_ssa;
+use crate::engine::decompile::types::{Webs, infer};
 use crate::format::loader::BinaryFormat;
 
 /// Outcome status of decompiling one function.
@@ -327,6 +329,11 @@ fn decompile_inner(
     if let Err(exceeded) = simplify(&mut ssa, &mut budget) {
         return budget_fallback(arch, format, func, entry, limits, exceeded);
     }
+    let webs = Webs::build(&ssa);
+    let types = match infer(&ssa, &webs, &mut budget) {
+        Ok(types) => types,
+        Err(exceeded) => return budget_fallback(arch, format, func, entry, limits, exceeded),
+    };
 
     let mut warnings = ssa.warnings.clone();
     let mut status = DecompileStatus::Complete;
@@ -336,12 +343,12 @@ fn decompile_inner(
     let lines = match crate::engine::decompile::structure::structure(&ssa, &mut budget) {
         Ok((node, struct_warnings)) => {
             warnings.extend(struct_warnings);
-            emit_structured(&ssa, &node)
+            emit_structured(&ssa, &node, &webs, &types)
         }
         Err(exceeded) => {
             warnings.push(exceeded.to_string());
             status = status.worst(DecompileStatus::Partial);
-            emit_ssa(&ssa)
+            emit_ssa(&ssa, &webs, &types)
         }
     };
     if !frame.consistent {
