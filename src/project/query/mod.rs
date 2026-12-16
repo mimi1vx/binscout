@@ -62,6 +62,13 @@ pub struct FunctionFilter {
 ///
 /// A pure derived view over the project: building it writes nothing, and
 /// the rows it annotates are never persisted.
+/// Owned cache-key inputs for one entry (see
+/// [`crate::engine::decompile::KeyInputs`], which borrows these).
+struct DecompileKeyInputs {
+    callee_names: Vec<(u64, Option<String>)>,
+    protos: Vec<(u64, String)>,
+}
+
 struct EnrichCtx<'a> {
     /// First symbol-table name per code address.
     symbols: BTreeMap<u64, &'a str>,
@@ -1096,28 +1103,58 @@ impl Query<'_, Snapshot> {
             "pseudo": pseudo,
         }))
     }
-    /// Decompile the function containing `addr` (snaps to its entry).
-    /// Read-only: never writes the binary or the sidecar.
+    /// Key inputs for `entry`: direct-callee display names and raw `proto:`
+    /// texts at the entry and callees, both sorted by address.
     ///
-    /// # Errors
-    /// [`Error::NotFound`] when `addr` lies in no function.
-    pub fn decompile_of(&self, addr: u64) -> Result<serde_json::Value> {
-        let entry = self
-            .source
-            .analysis()
-            .containing_function(addr)
-            .ok_or_else(|| Error::NotFound(format!("function {addr:#x}")))?;
-        let _func = self
-            .source
-            .analysis()
-            .functions
-            .get(&entry)
-            .ok_or_else(|| Error::NotFound(format!("function {addr:#x}")))?;
+    /// The entry itself is excluded from the callee names: its own name
+    /// resolves at render time, so renaming it must not invalidate a row.
+    fn key_inputs(&self, ctx: &EnrichCtx<'_>, entry: u64) -> DecompileKeyInputs {
+        use crate::engine::decompile::protos::PROTO_PREFIX;
+        let callees = self.source.analysis().calls_of(entry);
+        let callee_names = callees
+            .iter()
+            .filter(|&&target| target != entry)
+            .map(|&target| {
+                let name = self.source.function_name(target).or_else(|| {
+                    ctx.symbols
+                        .get(&target)
+                        .map(|symbol| (*symbol).to_owned())
+                        .or_else(|| ctx.imports.get(&target).map(|import| (*import).to_owned()))
+                });
+                (target, name)
+            })
+            .collect::<Vec<_>>();
+        let mut targets = callees;
+        targets.push(entry);
+        targets.sort_unstable();
+        targets.dedup();
+        let protos = targets
+            .into_iter()
+            .filter_map(|target| {
+                let comment = self
+                    .source
+                    .annotation(target)
+                    .and_then(|annotation| annotation.comment.as_deref())?;
+                let text = comment.strip_prefix(PROTO_PREFIX)?;
+                Some((target, text.to_owned()))
+            })
+            .collect::<Vec<_>>();
+        DecompileKeyInputs {
+            callee_names,
+            protos,
+        }
+    }
+
+    /// Run the decompiler for `entry`, unresolved (name tokens intact).
+    fn decompile_entry(
+        &self,
+        ctx: &EnrichCtx<'_>,
+        entry: u64,
+    ) -> Option<crate::engine::decompile::emit::Decompiled> {
         let format = match self.source.binary().format {
             BinaryFormat::Raw => BinaryFormat::Elf,
             format => format,
         };
-        let ctx = self.enrich_ctx();
         // Unsupported arches return before any prototype lookup, and
         // `default_conv` debug-asserts on them, so only ask it when supported.
         let conv = match self.source.binary().arch {
@@ -1147,7 +1184,7 @@ impl Query<'_, Snapshot> {
                 .and_then(|name| builtin(name, conv))
                 .map(Ok::<Proto, String>)
         };
-        let mut d = crate::engine::decompile::decompile_function(
+        crate::engine::decompile::decompile_function(
             self.source.binary().arch,
             format,
             self.source.analysis(),
@@ -1155,7 +1192,85 @@ impl Query<'_, Snapshot> {
             crate::engine::decompile::Limits::default(),
             &protos,
         )
-        .ok_or_else(|| Error::NotFound(format!("function {entry:#x}")))?;
+    }
+
+    /// Unresolved decompiled rows for every function, in entry order.
+    pub(crate) fn decompiled_rows(&self) -> BTreeMap<u64, store::DecompiledRow> {
+        let ctx = self.enrich_ctx();
+        let mut rows = BTreeMap::new();
+        let entries: Vec<u64> = self.source.analysis().functions.keys().copied().collect();
+        for entry in entries {
+            let key_inputs = self.key_inputs(&ctx, entry);
+            let inputs = crate::engine::decompile::KeyInputs {
+                callee_names: &key_inputs.callee_names,
+                protos: &key_inputs.protos,
+                limits: crate::engine::decompile::Limits::default(),
+            };
+            let key = crate::engine::decompile::cache_key(
+                self.source.content_hash(),
+                self.source.analysis(),
+                entry,
+                &inputs,
+            );
+            if let Some(body) = self.decompile_entry(&ctx, entry) {
+                rows.insert(entry, store::DecompiledRow { key, body });
+            }
+        }
+        rows
+    }
+
+    /// Decompile the function containing `addr` (snaps to its entry).
+    ///
+    /// Serves the cached row when its key still matches; otherwise computes
+    /// fresh. Read-only either way: never writes the binary or the sidecar.
+    ///
+    /// # Errors
+    /// [`Error::NotFound`] when `addr` lies in no function.
+    pub fn decompile_of(&self, addr: u64) -> Result<serde_json::Value> {
+        let entry = self
+            .source
+            .analysis()
+            .containing_function(addr)
+            .ok_or_else(|| Error::NotFound(format!("function {addr:#x}")))?;
+        let _func = self
+            .source
+            .analysis()
+            .functions
+            .get(&entry)
+            .ok_or_else(|| Error::NotFound(format!("function {addr:#x}")))?;
+        let ctx = self.enrich_ctx();
+        let key_inputs = self.key_inputs(&ctx, entry);
+        let inputs = crate::engine::decompile::KeyInputs {
+            callee_names: &key_inputs.callee_names,
+            protos: &key_inputs.protos,
+            limits: crate::engine::decompile::Limits::default(),
+        };
+        let key = crate::engine::decompile::cache_key(
+            self.source.content_hash(),
+            self.source.analysis(),
+            entry,
+            &inputs,
+        );
+        let mut cache_warning = None;
+        let (mut d, cached) = match store::load_decompiled(self.source.db_path(), entry) {
+            Ok(Some(row)) if row.key == key => (row.body, true),
+            Ok(_) => (
+                self.decompile_entry(&ctx, entry)
+                    .ok_or_else(|| Error::NotFound(format!("function {entry:#x}")))?,
+                false,
+            ),
+            Err(e) => {
+                cache_warning = Some(format!("decompile cache unreadable: {e}"));
+                (
+                    self.decompile_entry(&ctx, entry)
+                        .ok_or_else(|| Error::NotFound(format!("function {entry:#x}")))?,
+                    false,
+                )
+            }
+        };
+        if let Some(warning) = cache_warning {
+            d.warnings.push(warning);
+        }
         // `target_name_in`'s `func@...` fallback is not a C identifier;
         // dropping it lets `resolve_names` supply the `sub_<hex>` default.
         d.resolve_names(&|a| {
@@ -1171,7 +1286,7 @@ impl Query<'_, Snapshot> {
             "entry": entry_json, "entry_hex": entry_hex,
             "containing_entry": entry, "containing_entry_hex": entry_hex,
             "query_addr": query_json, "query_addr_hex": query_hex,
-            "decompile": d_json, "cached": false,
+            "decompile": d_json, "cached": cached,
         }))
     }
     /// Lift `len` bytes at `va` to IR.

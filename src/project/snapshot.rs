@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use serde::Serialize;
+
 use crate::engine::analysis::{Analysis, AnalysisSummary, analyze_with_seeds};
 use crate::error::{Error, Result};
 use crate::format::loader::{LoadedBinary, RawOptions, load_raw_vec};
@@ -19,6 +21,21 @@ use crate::project::open::{
 use crate::project::store;
 use crate::project::store::{Annotation, BinaryMeta};
 use crate::scan::strings::StringHit;
+
+/// Outcome counts from [`Snapshot::save_decompiled_all`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct DecompileSummary {
+    /// Function entries decompiled.
+    pub functions: usize,
+    /// Rows written to the sidecar.
+    pub written: usize,
+    /// Bodies with complete status.
+    pub complete: usize,
+    /// Bodies with partial status.
+    pub partial: usize,
+    /// Bodies with unsupported status.
+    pub unsupported: usize,
+}
 
 /// Opened analysis project: binary plus its cached analysis and annotations.
 ///
@@ -403,6 +420,35 @@ impl Snapshot {
     pub fn save(&self) -> Result<()> {
         let mut db = store::open_db(&self.db_path)?;
         self.persist_full(&mut db, &self.annotations, &self.func_seeds)
+    }
+
+    /// Decompile every function and replace the sidecar's decompiled rows.
+    ///
+    /// Bodies stay unresolved (name tokens intact) so later reads resolve
+    /// current names at render time. Only ever writes [`Snapshot::db_path`];
+    /// the binary is untouched.
+    ///
+    /// # Errors
+    /// [`Error::Storage`] on any `redb` or encoding failure.
+    pub fn save_decompiled_all(&self) -> Result<DecompileSummary> {
+        let rows = self.query().decompiled_rows();
+        let functions = rows.len();
+        let (mut complete, mut partial, mut unsupported) = (0, 0, 0);
+        for row in rows.values() {
+            match row.body.status {
+                crate::engine::decompile::DecompileStatus::Complete => complete += 1,
+                crate::engine::decompile::DecompileStatus::Partial => partial += 1,
+                crate::engine::decompile::DecompileStatus::Unsupported => unsupported += 1,
+            }
+        }
+        let written = store::save_decompiled(&self.db_path, &rows)?;
+        Ok(DecompileSummary {
+            functions,
+            written,
+            complete,
+            partial,
+            unsupported,
+        })
     }
 
     /// Rewrite the full snapshot through an open handle, compact, and mark
