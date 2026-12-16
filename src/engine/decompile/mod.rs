@@ -1,6 +1,8 @@
 //! Native decompiler pipeline lift → frame → ABI → SSA → simplify → types →
 //! structure → emit, for x86_32, x86_64, and aarch64.
 
+pub mod ir;
+
 /// Outcome status of decompiling one function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
