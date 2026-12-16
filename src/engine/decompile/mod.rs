@@ -5,6 +5,7 @@ pub mod abi;
 pub mod emit;
 pub mod frame;
 pub mod func;
+pub mod interp;
 pub mod ir;
 pub mod lift;
 pub mod simplify;
