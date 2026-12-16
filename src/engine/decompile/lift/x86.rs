@@ -423,8 +423,12 @@ fn arith(instr: &Instruction, op: BinOp, kind: FlagKind, full_bits: u16) -> Opti
             write_op(instr, 0, zero, full_bits)?,
         ]);
     }
-    let flags = flags_stmt(kind, dst_old.clone(), src.clone(), width);
-    let result = bin(op, dst_old, src, width);
+    let result = bin(op, dst_old.clone(), src.clone(), width);
+    let flags = if kind == FlagKind::Logic {
+        flags_stmt(kind, result.clone(), Expr::c(0, width), width)
+    } else {
+        flags_stmt(kind, dst_old, src, width)
+    };
     Some(vec![flags, write_op(instr, 0, result, full_bits)?])
 }
 
@@ -610,7 +614,7 @@ fn lift_instr(instr: &Instruction, insn: &Insn, full_bits: u16) -> Option<Vec<St
             let result = bin(shift, dst_old, count, width);
             let write = write_op(instr, 0, result.clone(), full_bits)?;
             let flags = flags_stmt(FlagKind::Logic, result, Expr::c(0, width), width);
-            Some(vec![write, flags])
+            Some(vec![flags, write])
         }
         Mnemonic::Seto
         | Mnemonic::Setno

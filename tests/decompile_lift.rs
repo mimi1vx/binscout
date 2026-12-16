@@ -386,8 +386,8 @@ fn shl_rax_imm() {
     assert_eq!(
         one("48c1e004").stmts,
         vec![
-            assign("rax", shifted.clone()),
-            flags_of(FlagKind::Logic, shifted, c(0, 64), 64),
+            flags_of(FlagKind::Logic, shifted.clone(), c(0, 64), 64),
+            assign("rax", shifted),
         ]
     );
 }
@@ -399,8 +399,8 @@ fn sar_rax_one() {
     assert_eq!(
         one("48d1f8").stmts,
         vec![
-            assign("rax", shifted.clone()),
-            flags_of(FlagKind::Logic, shifted, c(0, 64), 64),
+            flags_of(FlagKind::Logic, shifted.clone(), c(0, 64), 64),
+            assign("rax", shifted),
         ]
     );
 }
