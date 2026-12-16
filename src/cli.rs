@@ -73,7 +73,12 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub enum Cmd {
     /// Open a binary, cache the analysis snapshot, print project info.
-    Load { binary: PathBuf },
+    Load {
+        binary: PathBuf,
+        /// Also decompile every function into the sidecar cache.
+        #[arg(long)]
+        decompile: bool,
+    },
     /// List functions (rename-resolved), paged and optionally filtered.
     Functions {
         binary: PathBuf,
@@ -581,7 +586,15 @@ impl Cli {
         };
         let import_root = import_root_owned.as_deref();
         let result = match self.cmd {
-            Cmd::Load { binary } => load(&binary, db, raw_opts, fat_arch, &debug, import_root),
+            Cmd::Load { binary, decompile } => load(
+                &binary,
+                db,
+                raw_opts,
+                fat_arch,
+                &debug,
+                import_root,
+                decompile,
+            ),
             Cmd::Functions {
                 binary,
                 query,
@@ -1197,7 +1210,20 @@ fn load(
     fat_arch: Option<&str>,
     debug: &binscout::DebugOptions,
     import_root: Option<&std::path::Path>,
+    decompile: bool,
 ) -> binscout::error::Result<serde_json::Value> {
+    if decompile {
+        // Cache filling needs the analysis, which a loader-only hit lacks.
+        let p = open(binary, db, raw, fat_arch, debug, import_root)?;
+        if !p.snapshot().is_fresh() {
+            p.snapshot().save()?;
+        }
+        let summary = p.snapshot().save_decompiled_all()?;
+        let mut value =
+            serde_json::to_value(p.query().project_info()).expect("project_info serializes");
+        value["decompile"] = serde_json::to_value(summary).expect("summary serializes");
+        return Ok(value);
+    }
     match open_loader(binary, db, raw, fat_arch, debug, import_root)? {
         binscout::LoaderOpened::Cached(p) => {
             // Cache hit: the open replayed the stored snapshot, so there is

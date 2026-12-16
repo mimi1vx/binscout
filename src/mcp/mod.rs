@@ -366,6 +366,26 @@ pub struct BinaryParams {
     pub debug_file: Option<String>,
 }
 
+/// Parameters for the `load` tool: [`BinaryParams`] plus cache filling.
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct LoadParams {
+    /// Path to the analyzed binary.
+    pub binary: String,
+    /// Explicit project DB path.
+    pub db: Option<String>,
+    /// Optional explicit raw mapping (`arch`/`base` required, `entry` optional).
+    pub raw: Option<RawParams>,
+    /// Fat Mach-O slice selection (canonical `x86_64`/`x86_32`/`aarch64`/`arm32`
+    /// or a `lipo` alias like `arm64`); required for fat containers.
+    pub fat_arch: Option<String>,
+    /// PDB path for debug names (PE only; local file, never fetched).
+    pub pdb: Option<String>,
+    /// External DWARF object path for debug names (local file, never fetched).
+    pub debug_file: Option<String>,
+    /// Also decompile every function into the sidecar cache.
+    pub decompile: Option<bool>,
+}
+
 /// Parameters for paged single-binary tools (`stack_strings`, `go_funcs`).
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 pub struct PagedBinaryParams {
@@ -1445,8 +1465,9 @@ impl BinscoutMcp {
         name = "load",
         description = "Open a binary and persist the analysis snapshot to the project DB (binary untouched); CLI `load` parity, warms the sidecar so later opens replay it instead of re-analyzing"
     )]
-    async fn load(&self, p: Parameters<BinaryParams>) -> Result<String, ErrorData> {
+    async fn load(&self, p: Parameters<LoadParams>) -> Result<String, ErrorData> {
         let p = all_params(p);
+        let decompile = p.decompile == Some(true);
         let entry = self
             .open_owned(
                 p.binary,
@@ -1463,7 +1484,13 @@ impl BinscoutMcp {
         if !proj.snapshot().is_fresh() {
             proj.snapshot().save().map_err(error_data)?;
         }
-        ok(serde_json::to_value(proj.query().project_info()).expect("project_info serializes"))
+        let mut value =
+            serde_json::to_value(proj.query().project_info()).expect("project_info serializes");
+        if decompile {
+            let summary = proj.snapshot().save_decompiled_all().map_err(error_data)?;
+            value["decompile"] = serde_json::to_value(summary).expect("summary serializes");
+        }
+        ok(value)
     }
 
     #[tool(
