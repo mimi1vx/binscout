@@ -499,7 +499,7 @@ fn decompile_inner(
 
 /// Extra inputs to [`cache_key`] that are not part of the analysis itself.
 pub struct KeyInputs<'a> {
-    /// Callee display names (or `None`), sorted by address.
+    /// Callee names and any active entry built-in, sorted by address.
     pub callee_names: &'a [(u64, Option<String>)],
     /// Raw `proto:` comment text at the entry and callees, sorted by address.
     pub protos: &'a [(u64, String)],
@@ -509,9 +509,8 @@ pub struct KeyInputs<'a> {
 
 /// Validity key for a cached decompile of `entry`: changes whenever any input that can change the unresolved output changes.
 ///
-/// The function's own display name is not part of the key (names resolve at
-/// render time); callee names are, because builtin prototypes are looked up
-/// by callee name and change argument counts and types.
+/// Ordinary entry renames resolve at render time. Built-in prototypes change
+/// argument counts and types, so their names must participate in the key.
 #[must_use]
 pub fn cache_key(content_hash: u64, analysis: &Analysis, entry: u64, inputs: &KeyInputs) -> u64 {
     use xxhash_rust::xxh3::xxh3_64;
@@ -525,7 +524,7 @@ pub fn cache_key(content_hash: u64, analysis: &Analysis, entry: u64, inputs: &Ke
         put_len(buf, bytes.len());
         buf.extend_from_slice(bytes);
     }
-    let mut buf: Vec<u8> = Vec::new();
+    let mut buf = b"decompile-v2".to_vec();
     put_u64(&mut buf, content_hash);
     put_u64(&mut buf, crate::engine::analysis::ANALYSIS_REVISION);
     put_u64(&mut buf, entry);

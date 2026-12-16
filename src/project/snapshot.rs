@@ -431,19 +431,18 @@ impl Snapshot {
     /// # Errors
     /// [`Error::Storage`] on any `redb` or encoding failure.
     pub fn save_decompiled_all(&self) -> Result<DecompileSummary> {
-        let rows = self.query().decompiled_rows();
-        let functions = rows.len();
+        let query = self.query();
         let (mut complete, mut partial, mut unsupported) = (0, 0, 0);
-        for row in rows.values() {
-            match row.body.status {
+        let rows = query
+            .decompiled_rows()
+            .inspect(|(_, row)| match row.body.status {
                 crate::engine::decompile::DecompileStatus::Complete => complete += 1,
                 crate::engine::decompile::DecompileStatus::Partial => partial += 1,
                 crate::engine::decompile::DecompileStatus::Unsupported => unsupported += 1,
-            }
-        }
-        let written = store::save_decompiled(&self.db_path, &rows)?;
+            });
+        let written = store::save_decompiled_rows(&self.db_path, rows)?;
         Ok(DecompileSummary {
-            functions,
+            functions: complete + partial + unsupported,
             written,
             complete,
             partial,

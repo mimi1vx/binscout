@@ -65,6 +65,7 @@ pub use meta::{
 pub use read::{
     Loaded, MetaState, Snapshot, load, load_cached, load_decompiled, load_meta_and_annotations,
 };
+pub(crate) use write::save_decompiled_rows;
 pub use write::{AnnotationSave, save, save_annotation, save_annotation_batch, save_decompiled};
 
 /// Open (creating if needed) the project DB at `path`.

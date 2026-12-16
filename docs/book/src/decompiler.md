@@ -180,9 +180,9 @@ Rows store the unresolved body plus a validity key. The key covers the
 binary content hash, the analysis revision, the entry, the function's
 block starts and instruction bytes, the direct callees' display names,
 the raw `proto:` texts at the entry and direct callees, and the limits
-the run used. Names resolve at render time, so renaming the function
-itself does not invalidate its row — the new name appears in the
-signature on the next read. Renaming a callee does invalidate it: the
+the run used. Ordinary entry renames resolve at render time. Renaming
+the function to or from a built-in such as `strlen` invalidates its row
+unless a `proto:` comment overrides the built-in. Renaming a callee also invalidates it: the
 callee name selects the built-in prototype, which can change argument
 counts and types. Changing a callee's instructions or a `proto:`
 comment likewise misses.
