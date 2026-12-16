@@ -34,7 +34,7 @@ always match the stored seeds.
 | `diagnostics` | `(addr, kind)` | key-only provenance row (unresolved indirect sites, noreturn cuts, decode failures) |
 | `annotations` | address | rename and/or comment |
 | `func_seeds` | address | user function seed (decode mode, excluded flag) |
-| `decompiled` | entry address | unresolved decompile result plus validity key (JSON) |
+| `decompiled` | entry address | unresolved decompile result plus validity key (JSON `{key, body}`; replaced wholesale by `load --decompile`, capped at 100,000 rows) |
 
 Block layouts store address ranges plus per-instruction sizes, not
 rendered instructions: the open path re-decodes each recorded address

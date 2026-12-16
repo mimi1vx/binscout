@@ -6,6 +6,7 @@
 - [JSON protocol](json-protocol.md)
 - [Migration guidance](migration.md)
 - [MCP tools](mcp-tools.md)
+- [Decompiler](decompiler.md)
 - [Find main](recipe-find-main.md)
 - [Trace string](recipe-trace-string.md)
 - [Audit imports](recipe-audit-imports.md)

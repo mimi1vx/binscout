@@ -83,6 +83,7 @@ is required before any future shared/HTTP deployment.
 | `cfg` | `binscout cfg fw.elf 0x400000` | block nodes plus `(from, to)` edges; `inferred_edges` holds provenance-marked indirect-jump resolutions (single-slot absolutes in raw mappings and guard-bounded switch tables; same-function targets only) |
 | `structure` | `binscout structure fw.elf 0x400000` | approximate control-flow structure: syntactic loops and ifs over the CFG plus the IR lift, with an approximation warning |
 | `pseudo` | `binscout pseudo fw.elf 0x400000` | approximate pseudo-C of one function: one lossy C-like line per IR row plus assembled text, with an approximation warning |
+| `decompile` | `binscout decompile fw.elf 0x400000` | decompiled C of one function with recovered parameters, locals, and basic types; `status` is `complete`/`partial`/`unsupported` with per-result `warnings`; read-only (serves the `load --decompile` cache when its key matches) |
 | `callees` | `binscout callees fw.elf 0x400000 --depth 5` | transitive callees out to `--depth` hops (direct are depth 1), ordered by entry with shortest distance, paged under the page envelope |
 | `callers` | `binscout callers fw.elf 0x400000 --depth 5` | transitive callers out to `--depth` hops, ordered by entry with shortest distance, paged under the page envelope |
 | `slice` | `binscout slice fw.elf 0x400000 --depth 5` | backward slice of an address: every instruction that can reach it via xref edges (any kind) and intra-function CFG predecessors out to `--depth` hops (direct are depth 1, default 8), ordered by address with shortest distance, paged under the page envelope; unmapped roots are a `NotFound` error |
@@ -120,9 +121,9 @@ omitting the flag leaves that field alone.
 
 ## MCP server
 
-`binscout-mcp` serves 43 tools over stdio (newline-delimited JSON-RPC):
+`binscout-mcp` serves 44 tools over stdio (newline-delimited JSON-RPC):
 `project_info`, `load`, `functions`, `func`, `blocks`, `block_insns`,
-`diagnostics`, `disasm`, `bytes`, `cfg`, `structure`, `pseudo`,
+`diagnostics`, `disasm`, `bytes`, `cfg`, `structure`, `pseudo`, `decompile`,
 `callees`, `callers`, `slice`, `xrefs`, `strings`, `stack_strings`,
 `symbols`, `stats`,
 `sections`, `ir`, `ir_coverage`, `flirt_hints`, `sig_gen`, `go_funcs`,

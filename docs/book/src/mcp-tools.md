@@ -1,6 +1,6 @@
 # MCP tools
 
-`binscout-mcp` serves 43 tools over stdio (newline-delimited JSON-RPC).
+`binscout-mcp` serves 44 tools over stdio (newline-delimited JSON-RPC).
 Each takes `binary` plus an optional `db` path, an optional `raw`
 mapping object or `fat_arch` slice selection, and optional `pdb` /
 `debug_file` debug inputs (`ir_coverage` takes `arch` and opens a
@@ -28,7 +28,7 @@ preserves other servers/settings; a changed existing file is backed up to
 | Tool | Parameters | Does |
 |---|---|---|
 | `project_info` | binary | Open a binary and report arch, format, entry, mapping (`mode`, `base`), diagnostic totals, and `analysis_revision`; read-only, never saves the snapshot — call `load` once to persist the sidecar so later opens replay it instead of re-analyzing |
-| `load` | binary | Persist the analysis snapshot to the project DB (binary untouched); CLI `load` parity, warms the sidecar so later opens replay it instead of re-analyzing |
+| `load` | binary, decompile? | Persist the analysis snapshot to the project DB (binary untouched); CLI `load` parity, warms the sidecar so later opens replay it instead of re-analyzing; `decompile: true` also decompiles every function into the sidecar cache and adds a `decompile` summary (`functions`/`written`/`complete`/`partial`/`unsupported`) to the result |
 | `functions` | binary, query/caller/callee/range_lo/range_hi or range_start/range_end, offset/limit, page_token? | List functions with rename-resolved names, filtered (`query` case-insensitive substring; `caller`/`callee` addresses resolving to call-graph neighbors; exactly one range pair: `range_lo` + `range_hi` bounding entries inclusive, or `range_start` + `range_end` bounding them half-open) and paged under the protocol-1 page envelope with an exact `total`; pages carry a `page_token` pinning the next page to the same snapshot (pass `page_token` to continue on it; `offset`, if given, must repeat the token's offset); rows carry the compact `calls_count` instead of the `calls` target array (use `callees` at `depth` 1 for the targets; the `envelope` parameter is accepted but ignored) |
 | `func` | binary, addr | Compact metadata of one function: entry, name, block/insn/call counts, discovery `reasons` |
 | `blocks` | binary, addr, offset?/limit? | Block summaries of the containing function by block start, under the page envelope |
@@ -38,6 +38,7 @@ preserves other servers/settings; a changed existing file is backed up to
 | `cfg` | binary, addr | Control-flow graph of one function: block nodes plus block edges; `inferred_edges` holds provenance-marked indirect-jump resolutions (single-slot absolutes in raw mappings and guard-bounded switch tables; same-function targets only); `query_addr` echoes the address passed in `addr` |
 | `structure` | binary, addr | Approximate control-flow structure of one function: syntactic loops (back-edge headers with latches) and ifs (two-successor branch sites with then/else targets) plus an approximation warning; `addr` snaps to its containing function, `query_addr` echoes it |
 | `pseudo` | binary, addr | Approximate pseudo-C of one function: one lossy C-like line per IR row plus assembled text, with an approximation warning; `addr` snaps to its containing function, `query_addr` echoes it |
+| `decompile` | binary, addr | Decompiled C of one function with basic types (see [Decompiler](decompiler.md)): `entry`/`containing_entry`/`query_addr` twins plus `cached` and a `decompile` object (`arch`, `conv`, `status` `complete`/`partial`/`unsupported`, `signature`, `lines`, `text`, `warnings`); `addr` snaps to its containing function; read-only — serves the `load` cache row when its key matches, never writes the binary or the sidecar; also a `batch` op with `addr` |
 | `callees` | binary, addr, depth?/offset?/limit? | Transitive callees out to `depth` hops (direct are depth 1), ordered by entry with shortest distance, under the page envelope; `addr` snaps to its containing function |
 | `callers` | binary, addr, depth?/offset?/limit? | Transitive callers out to `depth` hops, ordered by entry with shortest distance, under the page envelope; `addr` snaps to its containing function |
 | `slice` | binary, addr, depth?/offset?/limit? | Backward slice of `addr`: every instruction that can reach it via xref edges (any kind) and intra-function CFG predecessors out to `depth` hops (direct are depth 1, default 8, zero yields an empty page, past the 64-hop cap is an `Invalid` error), ordered by address with shortest distance, under the page envelope; any mapped address is a valid root (unmapped roots are a `NotFound` error) |
