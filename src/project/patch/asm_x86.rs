@@ -1149,7 +1149,7 @@ fn assemble_one_x86(bitness: u32, ip: u64, line: &str) -> Result<Vec<u8>> {
         if text.is_empty() {
             return Err(invalid("an operand is empty".to_string()));
         }
-        operands.push(asm_parse_operand(bitness, ip, text, branch).map_err(&invalid)?);
+        operands.push(asm_parse_operand(bitness, ip, text, branch).map_err(invalid)?);
     }
     if operands.len() > 3 {
         return Err(invalid("at most three operands".to_string()));
