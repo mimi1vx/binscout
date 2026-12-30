@@ -249,6 +249,20 @@ name = "foldhash"
 version = "0.2"
 reason = "blocked on upstream: fallout of the hashbrown split, hashbrown 0.16/0.17 pull foldhash 0.2; unresolvable by cargo update"
 
+# windows-link 0.2 vs 0.101: tokio 1.55 moved to windows-link 0.101 while
+# windows-sys 0.61 (anstream, mio, socket2) and windows-core still pin 0.2.
+# Only in the graph on Windows targets. Unfixable by `cargo update`.
+# Upstream: https://github.com/microsoft/windows-rs
+[[bans.skip]]
+name = "windows-link"
+version = "0.2"
+reason = "blocked on upstream: windows-sys 0.61 and windows-core pin windows-link 0.2 while tokio 1.55 uses 0.101; unresolvable by cargo update"
+
+[[bans.skip]]
+name = "windows-link"
+version = "0.101"
+reason = "blocked on upstream: tokio 1.55 uses windows-link 0.101 while windows-sys 0.61 and windows-core pin 0.2; unresolvable by cargo update"
+
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
