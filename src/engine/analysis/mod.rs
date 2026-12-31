@@ -161,9 +161,7 @@ pub(crate) use paging::{count_string_hits, decoded_string_hits, filter_string_hi
 
 use self::imports::{collect_stubs, macho_import_stubs};
 use self::indirect::resolve_indirect_jumps;
-use self::noreturn::{
-    Flow, block_control, flow_of, inferred_map, is_noreturn_import, plan_noreturn, walk_function,
-};
+use self::noreturn::{Flow, block_control, flow_of, is_noreturn_import, plan_noreturn};
 use self::seeds::arm_seed;
 use self::seeds::{
     AddrSpace, authoritative_seeds, locate_hit, normalize_arm_seed, pointer_seeds, prologue_seeds,
@@ -679,7 +677,7 @@ pub fn analyze_with_options(
             seeds.insert(site);
         }
     }
-    let plan = plan_noreturn(&functions, &flows, &seeds);
+    let plan = plan_noreturn(&functions, &flows, &seeds, &owner);
     // Block-end lookup for edge targets.
     let keys: Vec<u64> = functions.keys().copied().collect();
     let mut cfg_edges: Vec<(u64, u64, u64)> = Vec::new();
@@ -691,18 +689,10 @@ pub fn analyze_with_options(
             continue;
         };
         for (start, block) in &f.blocks {
-            let Some(ctrl) = block_control(arch, block) else {
+            // Reuse the solver's flow to preserve Thumb IT predicates and MIPS delay-slot handling.
+            let Some(&flow) = flows.get(&(entry, *start)) else {
                 continue;
             };
-            // Stored walker flow, never a fresh flow_of: Thumb instructions
-            // inside an IT block decode without a condition suffix, so only
-            // the walker's predicated flow keeps the fallthrough edge. On
-            // MIPS32 `ctrl` is the branch (see `block_control`), whose
-            // stored flow is the branch's own.
-            let flow = decoded
-                .get(&ctrl.addr)
-                .map(|d| d.flow)
-                .unwrap_or_else(|| flow_of(arch, ctrl));
             let end = block.end();
             match flow {
                 Flow::Branch { target: Some(t) } => {
@@ -750,27 +740,10 @@ pub fn analyze_with_options(
             }
         }
     }
-    // Prune blocks reachable only through cut fall-throughs: they hold
-    // bytes the walker decoded past noreturn calls (padding or data),
-    // never real continuations. Blocks reachable without cuts (inferred
-    // targets included) stay.
-    let code: BTreeSet<u64> = functions
-        .values()
-        .flat_map(|f| f.blocks.keys().copied())
-        .collect();
-    let inf = inferred_map(&functions);
-    let no_inf: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
-    let mut pruned: Vec<(u64, u64)> = Vec::new();
-    for (entry, f) in &functions {
-        let fi = inf.get(entry).unwrap_or(&no_inf);
-        let (uncut, _) = walk_function(f, &flows, fi, &plan.noreturn, &owner, &code, false);
-        let (cut, _) = walk_function(f, &flows, fi, &plan.noreturn, &owner, &code, true);
-        pruned.extend(uncut.difference(&cut).map(|b| (*entry, *b)));
-    }
-    for (entry, start) in &pruned {
-        if let Some(f) = functions.get_mut(entry) {
-            f.blocks.remove(start);
-            f.cfg.remove_node(*start);
+    for (entry, start) in plan.prune {
+        if let Some(f) = functions.get_mut(&entry) {
+            f.blocks.remove(&start);
+            f.cfg.remove_node(start);
         }
     }
     for f in functions.values_mut() {

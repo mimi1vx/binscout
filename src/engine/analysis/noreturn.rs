@@ -89,13 +89,15 @@ pub(super) fn is_noreturn_import(name: &str) -> bool {
         .is_some_and(|rest| NORETURN.contains(&rest))
 }
 
-/// Noreturn plan: which functions never return and which call
-/// fall-throughs to cut (see [`plan_noreturn`]).
+/// Noreturn plan: which functions never return, which call fall-throughs
+/// to cut, and which blocks those cuts orphan (see [`plan_noreturn`]).
 pub(super) struct NoreturnPlan {
     /// Entries with no return-reachable exit.
     pub(super) noreturn: BTreeSet<u64>,
     /// `(func, block)` call sites whose fall-through edge is cut.
     pub(super) cuts: BTreeSet<(u64, u64)>,
+    /// `(func, block)` pairs that become unreachable after the cuts.
+    pub(super) prune: Vec<(u64, u64)>,
 }
 
 /// Shared context for [`end_facts`]: the noreturn set under
@@ -184,8 +186,8 @@ fn end_facts(
 /// Blocks reachable from the entry over `func`'s blocks, following
 /// [`end_facts`] successors plus `inferred` edges with or without
 /// noreturn cuts, and whether any reached block end poisons (a possible
-/// return or unknown exit; the prune pass ignores the flag).
-pub(super) fn walk_function(
+/// return or unknown exit; pruning ignores the flag).
+fn walk_function(
     func: &Function,
     flows: &BTreeMap<(u64, u64), Flow>,
     inferred: &BTreeMap<u64, Vec<u64>>,
@@ -226,11 +228,9 @@ pub(super) fn walk_function(
 
 /// Inferred block edges per function: entry to `from_block` to targets.
 ///
-/// Shared by [`plan_noreturn`] and delta pruning so both follow the same
+/// Shared by the solver and pruning so both follow the same
 /// same-function resolutions.
-pub(super) fn inferred_map(
-    functions: &BTreeMap<u64, Function>,
-) -> BTreeMap<u64, BTreeMap<u64, Vec<u64>>> {
+fn inferred_map(functions: &BTreeMap<u64, Function>) -> BTreeMap<u64, BTreeMap<u64, Vec<u64>>> {
     let mut map: BTreeMap<u64, BTreeMap<u64, Vec<u64>>> = BTreeMap::new();
     for (e, f) in functions {
         for (a, b) in f.inferred_edges() {
@@ -240,33 +240,22 @@ pub(super) fn inferred_map(
     map
 }
 
-/// Find functions that never return and the call fall-throughs to cut.
-///
-/// A function is noreturn when no path from its entry reaches a return
-/// or an unknown exit; every terminating path instead ends in a call to
-/// a noreturn target or a tail jump to one. `seeds` are import-stub
-/// entries for known-noreturn imports (`exit@plt` and friends); direct
-/// callers and tail jumps propagate to a fixpoint bounded by
-/// [`MAX_NORETURN_ROUNDS`]. Anything unproven stays returning: a cut is
-/// only ever added on positive evidence.
-///
-/// `flows` carries each block's end flow: stored walker flows in
-/// [`analyze`], fresh lifts in [`rebuild`]. Both run this over the same
-/// block ends, so fresh and cached analyses flag identically: pruning
-/// only drops blocks no cut-graph path reaches, and verdicts only
-/// consult cut-graph-reachable blocks.
-pub(super) fn plan_noreturn(
+/// The noreturn fixpoint shared by [`plan_noreturn`] and
+/// [`noreturn_verdicts`]: the seeded import-stub entries plus every
+/// function no path from whose entry reaches a return or an unknown
+/// exit (every terminating path instead ends in a call to a noreturn
+/// target or a tail jump to one). Direct callers and tail jumps
+/// propagate to a fixpoint bounded by [`MAX_NORETURN_ROUNDS`]; anything
+/// unproven stays returning.
+fn solve_noreturn(
     functions: &BTreeMap<u64, Function>,
     flows: &BTreeMap<(u64, u64), Flow>,
     seeds: &BTreeSet<u64>,
-) -> NoreturnPlan {
-    let entries: Vec<u64> = functions.keys().copied().collect();
-    let owner = |va: u64| function_owner(&entries, va);
-    let code: BTreeSet<u64> = functions
-        .values()
-        .flat_map(|f| f.blocks.keys().copied())
-        .collect();
-    let inferred = inferred_map(functions);
+    entries: &[u64],
+    code: &BTreeSet<u64>,
+    inferred: &BTreeMap<u64, BTreeMap<u64, Vec<u64>>>,
+) -> BTreeSet<u64> {
+    let owner = |va: u64| function_owner(entries, va);
     // Reverse callgraph for dirty propagation: callee to callers. Only
     // direct-target calls matter here; import-noreturn sites are static.
     let mut callers: BTreeMap<u64, BTreeSet<u64>> = BTreeMap::new();
@@ -298,7 +287,7 @@ pub(super) fn plan_noreturn(
             let f = &functions[&e];
             let empty: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
             let inf = inferred.get(&e).unwrap_or(&empty);
-            let (_, poison) = walk_function(f, flows, inf, &noreturn, &owner, &code, true);
+            let (_, poison) = walk_function(f, flows, inf, &noreturn, &owner, code, true);
             if !poison {
                 fresh.push(e);
             }
@@ -314,6 +303,52 @@ pub(super) fn plan_noreturn(
             }
         }
     }
+    noreturn
+}
+
+/// Noreturn verdicts only: the fixpoint set, with no cut or pruning
+/// walks. Persisted rebuilds run this over graphs that already exclude
+/// cut fall-throughs and pruned blocks, so the verdicts reproduce a
+/// fresh analysis without re-deriving its pruning decisions.
+pub(super) fn noreturn_verdicts(
+    functions: &BTreeMap<u64, Function>,
+    flows: &BTreeMap<(u64, u64), Flow>,
+    seeds: &BTreeSet<u64>,
+) -> BTreeSet<u64> {
+    let entries: Vec<u64> = functions.keys().copied().collect();
+    let code: BTreeSet<u64> = functions
+        .values()
+        .flat_map(|f| f.blocks.keys().copied())
+        .collect();
+    let inferred = inferred_map(functions);
+    solve_noreturn(functions, flows, seeds, &entries, &code, &inferred)
+}
+
+/// Find functions that never return, the call fall-throughs to cut, and
+/// the blocks reachable only without those cuts.
+///
+/// A cut is only ever added on positive evidence (see
+/// [`solve_noreturn`]). `flows` carries each block's end flow (stored
+/// walker flows in fresh analysis), and verdicts only consult
+/// cut-graph-reachable blocks, so pruning only drops blocks no
+/// cut-graph path reaches.
+///
+/// Pruning uses the original entry list, which can include entries removed
+/// from `functions` because they had no blocks. Inference uses surviving entries.
+pub(super) fn plan_noreturn(
+    functions: &BTreeMap<u64, Function>,
+    flows: &BTreeMap<(u64, u64), Flow>,
+    seeds: &BTreeSet<u64>,
+    prune_owner: &dyn Fn(u64) -> Option<u64>,
+) -> NoreturnPlan {
+    let entries: Vec<u64> = functions.keys().copied().collect();
+    let owner = |va: u64| function_owner(&entries, va);
+    let code: BTreeSet<u64> = functions
+        .values()
+        .flat_map(|f| f.blocks.keys().copied())
+        .collect();
+    let inferred = inferred_map(functions);
+    let noreturn = solve_noreturn(functions, flows, seeds, &entries, &code, &inferred);
     let ctx = EndCtx {
         noreturn: &noreturn,
         owner: &owner,
@@ -332,5 +367,18 @@ pub(super) fn plan_noreturn(
             }
         }
     }
-    NoreturnPlan { noreturn, cuts }
+    // Solver rounds skip proven functions, so recompute reachability with the final verdicts.
+    let empty: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+    let mut prune = Vec::new();
+    for (entry, f) in functions {
+        let inf = inferred.get(entry).unwrap_or(&empty);
+        let (uncut, _) = walk_function(f, flows, inf, &noreturn, prune_owner, &code, false);
+        let (cut, _) = walk_function(f, flows, inf, &noreturn, prune_owner, &code, true);
+        prune.extend(uncut.difference(&cut).map(|b| (*entry, *b)));
+    }
+    NoreturnPlan {
+        noreturn,
+        cuts,
+        prune,
+    }
 }

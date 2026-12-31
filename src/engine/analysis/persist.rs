@@ -1,7 +1,7 @@
 use super::graph::{Analysis, BasicBlock, Function};
 use super::imports::{collect_stubs, import_index, import_slots, macho_import_stubs};
 use super::model::{Diagnostics, DiscoveryReason, Xref};
-use super::noreturn::{Flow, flow_of, is_noreturn_import, plan_noreturn};
+use super::noreturn::{Flow, flow_of, is_noreturn_import, noreturn_verdicts};
 use super::seeds::AddrSpace;
 use super::{MAX_DIAGNOSTICS, MAX_FUNCTIONS};
 use crate::arch::Arch;
@@ -256,7 +256,8 @@ pub fn rebuild(
         // Noreturn flags over the replayed graphs: the persisted edges
         // already exclude cut fall-throughs and pruned blocks are absent,
         // so the same fixpoint over fresh lifts reproduces the flags of
-        // a fresh analysis (see `plan_noreturn`).
+        // a fresh analysis with no pruning pass (see
+        // `noreturn_verdicts`).
         let mut flows: BTreeMap<(u64, u64), Flow> = BTreeMap::new();
         for (entry, f) in &analysis.functions {
             let func_arch = f.decode_arch.unwrap_or(arch);
@@ -275,9 +276,9 @@ pub fn rebuild(
                 seeds.insert(site);
             }
         }
-        let plan = plan_noreturn(&analysis.functions, &flows, &seeds);
+        let noreturn = noreturn_verdicts(&analysis.functions, &flows, &seeds);
         for (entry, f) in analysis.functions.iter_mut() {
-            f.noreturn = plan.noreturn.contains(entry);
+            f.noreturn = noreturn.contains(entry);
         }
         analysis.import_stubs = stubs;
         analysis
