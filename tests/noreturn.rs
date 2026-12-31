@@ -139,6 +139,26 @@ fn noreturn_propagates_to_callers() {
     assert_eq!(cut_sites(&a), vec![CODE_VA, die]);
 }
 
+#[test]
+fn noreturn_cut_preserves_return_reachable_by_another_branch() {
+    let call = CODE_VA + 2;
+    let ret = call + 5;
+    let stub = ret + 1;
+    let mut code = vec![0x74, 0x05]; // je skips the call and reaches the same ret.
+    code.extend(rel_call(call, stub));
+    code.push(0xC3);
+    code.extend(jmp_slot(SLOT_VA, stub));
+    let bin = image_with_import(BinaryFormat::Elf, "abort", code);
+
+    let a = analyze(&bin).expect("branch image analyzes");
+    let entry = &a.functions[&CODE_VA];
+    assert_eq!(cut_sites(&a), vec![call]);
+    assert!(entry.successors(call).is_empty());
+    assert!(entry.successors(CODE_VA).contains(&ret));
+    assert!(entry.blocks.contains_key(&ret));
+    assert!(!entry.noreturn);
+}
+
 /// A call to a returning import keeps its fall-through: no cut, no flag.
 #[test]
 fn returning_import_keeps_fallthrough() {
