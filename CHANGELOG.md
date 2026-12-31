@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.2](https://github.com/mimi1vx/binscout/compare/v0.11.1...v0.11.2) - 2026-12-31
+
+### Other
+
+- *(analysis)* centralize pruning in the noreturn solver
+- *(analysis)* cover alternate returns across noreturn cuts
+- *(deny)* skip the duplicate windows-link versions
+- *(patch)* drop needless borrow flagged by clippy 1.101
+
 ## [0.11.1](https://github.com/mimi1vx/binscout/compare/v0.11.0...v0.11.1) - 2026-12-16
 
 ### Added
